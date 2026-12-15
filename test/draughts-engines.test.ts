@@ -84,3 +84,10 @@ test('motore Hub aggiunto dal disco: riconosciuto dal nome o provando, avviato c
   await m.addCustom(writeExe(join(reg.dir, 'mio'), script('Mio 1')));
   assert.equal(reg.data.engines[2].game, undefined);
 });
+
+test('un file che si chiama scan ma non risponde in Hub: l\'errore dice cosa non va col protocollo Hub', { skip: !posix }, async () => {
+  const reg = new Registry(tmp()), m = new Manager(reg);
+  await m.addCustom(writeExe(join(reg.dir, 'scan'), '#!/bin/sh\nexit 3\n'));
+  assert.match(m.state().tasks[0].error!, /sembra Scan, ma non risponde come motore Hub \(.+\)/);
+  assert.equal(reg.data.engines.length, 0);
+});

@@ -27,7 +27,7 @@ Una GUI di analisi scacchistica migliore di quelle esistenti, costruita guardand
 - **Versione fissa e provata** per ogni motore (`core/tested.json`): l'app installa quella senza chiedere nulla a GitHub. L'interfaccia dipende da versione e opzioni del motore: una versione nuova (es. Stockfish 20 con opzioni nuove) compare come "Prova la …", e dopo averla verificata si fissa con `npm run provata -- <motore>`.
 - Niente raffiche di richieste a GitHub: elenco versioni in cache 6 ore.
 - Sicurezza: eseguibile installato solo se lo SHA-256 corrisponde a quello di GitHub e supera un collaudo (si presenta e gioca una mossa legale nella posizione iniziale del suo gioco). Se il progetto non pubblica lo SHA-256 (Fairy‑Stockfish), lo calcola `npm run provata` e lo fissa in `tested.json`; le versioni più nuove senza firma non si installano.
-- Un motore aggiunto dal disco è di scacchi, salvo Pikafish (riconosciuto dal nome), che è di xiangqi, i motori USI, che sono di shogi, e i motori Hub, che sono di dama (Scan si riconosce dal nome o dal suo `scan.ini`; gli altri si provano dopo UCI e USI).
+- Un motore aggiunto dal disco è di scacchi, salvo Pikafish (riconosciuto dal nome), che è di xiangqi, i motori USI, che sono di shogi, e i motori Hub, che sono di dama (Scan si riconosce dal nome; gli altri si provano dopo UCI e USI).
 - Lc0 su Linux non ha un eseguibile ufficiale: si indica un `lc0` già presente, o si compila con `scripts/lc0-linux.sh`.
 - Si possono aggiungere motori dal disco. Ogni motore ha le sue impostazioni (thread, memoria, opzioni UCI che dichiara).
 

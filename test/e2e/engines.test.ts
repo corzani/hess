@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Release } from '../../core/catalog.ts';
-import { alive, fake, logOf, maias, posix, script, serve, tmp, until, writeExe } from '../support/util.ts';
+import { alive, fake, hubScript, logOf, maias, posix, script, serve, tmp, until, writeExe } from '../support/util.ts';
 import { launch, tab, verdict, type Page } from './app.ts';
 
 const opt = { timeout: 60_000 };
@@ -72,6 +72,15 @@ test('motore dal disco: aggiunto, usato, e rimosso solo dopo conferma senza tocc
   await p.getByRole('button', { name: 'Confermi la rimozione?' }).click(); await until(() => !data().engines.length, 'rimosso'); assert.ok(readFileSync(file).length);
   await pick('/bin/true');
   await p.getByRole('button', { name: 'Aggiungi da file…' }).click(); await p.locator('nav [role=alert]', { hasText: 'non sembra un motore UCI' }).waitFor();
+});
+test('Scan dal disco nella dama: l\'app lo avvia con "hub", lo collauda e lo usa per l\'analisi', { ...opt, skip: !posix }, async t => {
+  const { pick, p, data } = await launch(t, { game: 'draughts' }), file = writeExe(join(tmp(), 'scan'), hubScript('--name', 'Scan'));
+  await pick(file);
+  if (!await p.locator('dialog[open]').isVisible()) await p.getByRole('button', { name: 'Gestisci motori' }).click();
+  await p.getByRole('button', { name: 'Aggiungi da file…' }).click();
+  await until(() => data().engines?.[0]?.name === 'Scan 3.0' && data().engines[0], 'Scan in elenco', 20_000);
+  assert.deepEqual([data().engines[0].args, data().engines[0].game], [['hub'], 'draughts']);
+  await p.keyboard.press('Escape'); await p.locator('.engine', { hasText: 'Scan 3.0' }).locator('ol > li').first().waitFor();
 });
 test('Leela su Linux: spiega cosa manca, e le reti si sbloccano indicando lc0', { ...opt, skip: process.platform !== 'linux' }, async t => {
   const { pick, p } = await launch(t), file = writeExe(join(tmp(), 'lc0'), script('Lc0 v0.32.1', '--weights'));
