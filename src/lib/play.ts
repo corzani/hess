@@ -23,7 +23,7 @@ const won = (winner: Side): Result['score'] => (winner === 'white' ? '1-0' : '0-
  * tripla ripetizione e 50 mosse.
  */
 export function outcome(r: Rules, path: TreeNode[]): Result | null {
-  const end = r.outcome(path.map(n => n.fen));
+  const end = r.outcome(path.map(n => n.fen), path.slice(1).map(n => n.uci));
   return end && { score: end.winner ? won(end.winner) : '1/2-1/2', why: end.why };
 }
 

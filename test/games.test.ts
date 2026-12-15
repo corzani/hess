@@ -4,11 +4,10 @@ import { chess } from '../shared/games/chess.ts';
 import { GAMES, gameDef, isGame, rulesFor } from '../shared/games/index.ts';
 import { START } from './support/util.ts';
 
-test('elenco dei giochi: scacchi pronti, xiangqi e shogi annunciati', () => {
+test('elenco dei giochi: scacchi e xiangqi pronti, shogi annunciato', () => {
   assert.deepEqual(GAMES.map(g => g.id), ['chess', 'xiangqi', 'shogi']);
   assert.equal(rulesFor('chess'), chess);
-  assert.throws(() => rulesFor('xiangqi'), /Xiangqi: non ancora disponibile/);
-  assert.throws(() => rulesFor('shogi'), /Shogi/);
+  assert.throws(() => rulesFor('shogi'), /Shogi: non ancora disponibile/);
   assert.deepEqual(gameDef('xiangqi').sides, { white: 'Rosso', black: 'Nero' });
   assert.ok(gameDef('chess').maia && !gameDef('xiangqi').maia && !gameDef('shogi').worth);
   for (const x of ['chess', 'shogi']) assert.ok(isGame(x));
@@ -49,10 +48,10 @@ test('scacchi: fine partita dalla posizione e dalla storia', () => {
   // La ripetizione conta solo con la storia; la posizione da sola non basta.
   const a = START, b = chess.play(a, 'g1f3')!.fen, c = chess.play(b, 'g8f6')!.fen, d = chess.play(c, 'f3g1')!.fen;
   const dance = [a, b, c, d];
-  assert.equal(chess.outcome([...dance, a]), null);
-  assert.deepEqual(chess.outcome([...dance, ...dance, a]), { winner: null, why: 'Tripla ripetizione' });
+  assert.equal(chess.outcome([...dance, a], []), null);
+  assert.deepEqual(chess.outcome([...dance, ...dance, a], []), { winner: null, why: 'Tripla ripetizione' });
   assert.equal(chess.ending('4k3/8/8/8/8/8/8/R3K3 b - - 100 80'), null);
-  assert.equal(chess.outcome(['4k3/8/8/8/8/8/8/R3K3 b - - 100 80'])!.why, '50 mosse senza catture né mosse di pedone');
+  assert.equal(chess.outcome(['4k3/8/8/8/8/8/8/R3K3 b - - 100 80'], [])!.why, '50 mosse senza catture né mosse di pedone');
 });
 
 test('scacchi: per la minaccia passa il tratto e toglie la presa al varco', () => {

@@ -5,10 +5,10 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import type { Release } from '../core/catalog.ts';
+import { ENGINES, type Release } from '../core/catalog.ts';
 import { Manager } from '../core/manager.ts';
 import { Registry } from '../core/registry.ts';
-import { fake, logOf, posix, script, serve, sleep, tmp, until, writeExe } from './support/util.ts';
+import { fake, logOf, make7z, posix, script, serve, sleep, tmp, until, writeExe } from './support/util.ts';
 
 const linux = (...flags: string[]) => ({ platform: 'linux', arch: 'x64', flags: new Set(flags) });
 const sha = (b: Buffer) => 'sha256:' + createHash('sha256').update(b).digest('hex');
@@ -119,7 +119,7 @@ test('GitHub irraggiungibile o al limite: lo si dice, e la versione provata rest
 test('cache delle versioni rovinata: si riparte da zero', () => {
   for (const text of ['{', 'null', '{"a":1}', '[1,2]']) {
     const reg = new Registry(tmp()); writeFileSync(join(reg.dir, 'versioni.json'), text);
-    assert.equal(new Manager(reg, linux()).state().engines.length, 7, text);
+    assert.equal(new Manager(reg, linux()).state().engines.length, ENGINES.length, text);
   }
 });
 test('impostazioni: limiti rispettati, predefinite non salvate, sconosciute ignorate, ripristino', async () => {
@@ -144,4 +144,45 @@ test('motore che non risponde quando se ne apre la scheda: errore nella scheda, 
   reg.put({ id: 'x', name: 'X', path: process.execPath, args: ['-e', 'process.exit(1)'] });
   await m.loadOptions('x'); await sleep(0);
   assert.match(m.state().entries[0].optionsError!, /uscito con codice 1/);
+});
+test('Pikafish da un archivio 7z per tutti i sistemi: l\'eseguibile giusto, la rete accanto, e lo xiangqi come gioco', { skip: !posix }, async () => {
+  const z = await make7z({
+    'Pikafish-Linux-x86-64-universal': script('Pikafish 2026-09-06', '--ranks0'),
+    'Pikafish-MacOS-universal': '#!/bin/sh\nexit 1\n', 'Pikafish-Windows-x86-64-universal.exe': 'x', 'pikafish.nnue': 'rete',
+  });
+  const f = { 'Pikafish.2026-09-06.7z': z }, s = await serve(byPath(f));
+  const reg = new Registry(tmp()), m = new Manager(reg, linux(), { pikafish: [release('Pikafish-2026-09-06', s.url, f)] });
+  assert.equal(m.state().engines.find(e => e.id === 'pikafish')!.game, 'xiangqi');
+  await m.install('pikafish');
+  assert.deepEqual(m.state().tasks, []);
+  const e = reg.data.engines[0];
+  assert.deepEqual([e.name, e.version, e.game, e.dialect], ['Pikafish 2026-09-06', '2026-09-06', 'xiangqi', { ranksFromZero: true }]);
+  assert.match(e.path, /Pikafish-Linux-x86-64-universal$/);
+  assert.equal(readFileSync(join(reg.abs(e.path), '..', 'pikafish.nnue'), 'utf8'), 'rete');
+  assert.equal(m.state().entries[0].game, 'xiangqi');
+  s.close();
+});
+test('Fairy-Stockfish: senza UCI_Variant non saprebbe giocare a xiangqi; il collaudo la imposta e controlla la mossa', { skip: !posix }, async () => {
+  const f = files({ 'fairy-stockfish-largeboard_x86-64': script('Fairy-Stockfish 14.0.1 XQ', '--variants') }), s = await serve(byPath(f));
+  const reg = new Registry(tmp()), m = new Manager(reg, linux(), { fairy: [release('fairy_sf_14_0_1_xq', s.url, f)] });
+  await m.install('fairy');
+  assert.deepEqual(m.state().tasks, []);
+  const e = reg.data.engines[0];
+  assert.deepEqual([e.version, e.game, e.dialect], ['14.0.1', 'xiangqi', { variant: 'xiangqi' }]);
+  s.close();
+});
+test('collaudo dello xiangqi: un motore che risponde con traverse sbagliate non viene installato', { skip: !posix }, async () => {
+  // Conta le traverse da 1 mentre l'app, per Pikafish, si aspetta da 0: la mossa arriva spostata e non è legale.
+  const z = await make7z({ 'Pikafish-Linux-x86-64-universal': script('Pikafish finto') });
+  const f = { 'Pikafish.2026-09-06.7z': z }, s = await serve(byPath(f));
+  const reg = new Registry(tmp()), m = new Manager(reg, linux(), { pikafish: [release('Pikafish-2026-09-06', s.url, f)] });
+  await m.install('pikafish');
+  assert.match(m.state().tasks[0].error!, /mossa valida/); assert.equal(reg.data.engines.length, 0);
+  s.close();
+});
+test('Pikafish aggiunto dal disco: riconosciuto dal nome, diventa un motore di xiangqi', { skip: !posix }, async () => {
+  const reg = new Registry(tmp()), m = new Manager(reg, linux());
+  await m.addCustom(writeExe(join(reg.dir, 'pikafish'), script('Pikafish 2026-09-06', '--ranks0')));
+  assert.deepEqual(m.state().tasks, []);
+  assert.deepEqual([reg.data.engines[0].game, reg.data.engines[0].dialect], ['xiangqi', { ranksFromZero: true }]);
 });

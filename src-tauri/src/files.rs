@@ -112,6 +112,18 @@ pub fn extract(file: &Path, name: &str, dir: &Path) -> Result<Vec<String>, Strin
             if let Some(d) = out.parent() { fs::create_dir_all(d).map_err(text)?; }
             io::copy(&mut e, &mut fs::File::create(&out).map_err(text)?).map_err(|e| bad(text(e)))?;
         }
+    } else if name.ends_with(".7z") {
+        let mut z = sevenz_rust2::ArchiveReader::new(fs::File::open(file).map_err(text)?, sevenz_rust2::Password::empty()).map_err(|e| bad(text(e)))?;
+        z.for_each_entries(|e, r| {
+            // Solo percorsi normali, sempre dentro la cartella; i collegamenti diventano file qualsiasi, mai seguiti.
+            let rel = Path::new(e.name());
+            if rel.components().any(|c| !matches!(c, Component::Normal(_))) { return Err(sevenz_rust2::Error::Other("percorso".into())); }
+            let out = dir.join(rel);
+            if e.is_directory() { fs::create_dir_all(&out)?; return Ok(true); }
+            if let Some(d) = out.parent() { fs::create_dir_all(d)?; }
+            io::copy(r, &mut fs::File::create(&out)?)?;
+            Ok(true)
+        }).map_err(|e| bad(text(e)))?;
     } else if name.ends_with(".tar.gz") {
         let mut t = tar::Archive::new(flate2::read::GzDecoder::new(fs::File::open(file).map_err(text)?));
         for e in t.entries().map_err(|e| bad(text(e)))? {
@@ -221,9 +233,16 @@ mod tests {
         fs::write(&f, z.finish().unwrap().into_inner()).unwrap();
         assert_eq!(extract(&f, "a.zip", &t.path().join("y")).unwrap_err(), "archivio non valido");
         assert!(!t.path().join("fuori").exists());
+        // 7z come quello di Pikafish: la rete resta accanto al motore; un "../" viene rifiutato
+        let fx = Path::new(env!("CARGO_MANIFEST_DIR")).join("../test/fixtures");
+        let mut got = extract(&fx.join("buono.7z"), "Pikafish.7z", &t.path().join("p")).unwrap(); got.sort();
+        assert_eq!(got, ["pf/pikafish", "pf/pikafish.nnue"]);
+        assert_eq!(fs::read(t.path().join("p/pf/pikafish")).unwrap(), b"ciao");
+        assert_eq!(extract(&fx.join("fuori.7z"), "a.7z", &t.path().join("q/r")).unwrap_err(), "archivio non valido");
+        assert!(!t.path().join("q/fuori").exists());
         // rotti, e nomi strani
         fs::write(&f, b"non un archivio").unwrap();
-        for n in ["a.zip", "a.tar.gz"] { assert_eq!(extract(&f, n, &t.path().join("z")).unwrap_err(), "archivio non valido"); }
+        for n in ["a.zip", "a.tar.gz", "a.7z"] { assert_eq!(extract(&f, n, &t.path().join("z")).unwrap_err(), "archivio non valido"); }
         assert!(extract(&f, "../a", &out).is_err());
         assert_eq!(extract(&f, "motore", &t.path().join("w")).unwrap(), ["motore"]);
     }

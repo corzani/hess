@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { chmod, copyFile, mkdir, readdir } from 'node:fs/promises';
-import { join, resolve, sep } from 'node:path';
+import { chmod, copyFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { dirname, join, resolve, sep } from 'node:path';
 import { Readable, Transform, Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip } from 'node:zlib';
@@ -50,10 +51,44 @@ function unzip(file: string, dir: string): Promise<void> {
   }));
 }
 
+/** 7-Zip in WebAssembly, tutto in memoria: sul disco finiscono solo file normali dentro la cartella. */
+async function un7z(file: string, dir: string): Promise<void> {
+  const req = createRequire(import.meta.url);
+  const SevenZip = (await import('7z-wasm')).default;
+  // Emscripten scrive il codice d'uscita di 7-Zip in quello di Node: lo si prende e si rimette com'era.
+  let code = 0;
+  const z = await SevenZip({
+    wasmBinary: (await readFile(req.resolve('7z-wasm/7zz.wasm'))).buffer as ArrayBuffer,
+    print: () => {}, printErr: () => {}, quit: c => { code = c; throw new Error('fine'); },
+  });
+  z.FS.writeFile('/a.7z', await readFile(file));
+  z.FS.mkdir('/out');
+  const before = process.exitCode;
+  try { z.callMain(['x', '-y', '-snl-', '-o/out', '/a.7z']); } catch { /* da quit */ } finally { process.exitCode = before; }
+  const files: [string, Uint8Array][] = [];
+  const walk = (at: string, rel: string) => {
+    for (const n of z.FS.readdir(at) as string[]) {
+      if (n === '.' || n === '..') continue;
+      const p = `${at}/${n}`, mode = z.FS.lstat(p).mode;
+      if (z.FS.isDir(mode)) walk(p, `${rel}${n}/`);
+      else if (z.FS.isFile(mode)) files.push([rel + n, z.FS.readFile(p)]);
+    }
+  };
+  walk('/out', '');
+  if (code || !files.length) throw new Error('archivio non valido');
+  for (const [rel, data] of files) {
+    const out = resolve(dir, rel);
+    if (!out.startsWith(resolve(dir) + sep)) throw new Error('archivio non valido');
+    await mkdir(dirname(out), { recursive: true });
+    await writeFile(out, data);
+  }
+}
+
 /** Estrae (o copia, se è già un eseguibile) e restituisce il percorso dell'eseguibile. */
 export async function unpack(file: string, assetName: string, dir: string, exe: RegExp, windows: boolean): Promise<string> {
   await mkdir(dir, { recursive: true });
   if (assetName.endsWith('.zip')) await unzip(file, dir);
+  else if (assetName.endsWith('.7z')) await un7z(file, dir);
   else if (assetName.endsWith('.tar.gz')) await tar.x({ file, cwd: dir, filter: (_p, e) => !('type' in e) || e.type === 'File' || e.type === 'Directory' });
   else await copyFile(file, join(dir, assetName));
   const all = (await readdir(dir, { recursive: true, withFileTypes: true })).filter(e => e.isFile());

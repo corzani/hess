@@ -12,9 +12,11 @@
 
   /** Le scelte possibili, come testo per la tendina: "maia:1500", "eng:<id>:<elo o vuoto>". */
   const engines = $derived(s.engines.filter(e => e.available && !e.human));
+  /** i livelli di un motore che sa giocare più debole: quelli dentro i suoi limiti, più la piena forza */
+  const levels = (e: (typeof engines)[number]) => SF_LEVELS.filter(l => l === null || (l >= e.strength!.min && l <= e.strength!.max));
   const choices = $derived([
     ...(s.def.maia ? s.levels.map(elo => `maia:${elo}`) : []),
-    ...engines.flatMap(e => e.id === s.auxId ? SF_LEVELS.map(l => `eng:${e.id}:${l ?? ''}`) : [`eng:${e.id}:`]),
+    ...engines.flatMap(e => e.strength ? levels(e).map(l => `eng:${e.id}:${l ?? ''}`) : [`eng:${e.id}:`]),
   ]);
   const parse = (c: string): Opponent => {
     const [k, a, b] = c.split(':');
@@ -49,19 +51,19 @@
           <optgroup label="Come una persona (Maia)">{#each s.levels as elo (elo)}<option value="maia:{elo}">Maia {elo}</option>{/each}</optgroup>
         {/if}
         {#each engines as e (e.id)}
-          {#if e.id === s.auxId}
-            <optgroup label={e.name}>{#each SF_LEVELS as l (l)}<option value="eng:{e.id}:{l ?? ''}">{l ? `${e.name} · Elo ${l}` : `${e.name} · piena forza`}</option>{/each}</optgroup>
+          {#if e.strength}
+            <optgroup label={e.name}>{#each levels(e) as l (l)}<option value="eng:{e.id}:{l ?? ''}">{l ? `${e.name} · Elo ${l}` : `${e.name} · piena forza`}</option>{/each}</optgroup>
           {/if}
         {/each}
-        {#if engines.some(e => e.id !== s.auxId)}
-          <optgroup label="Altri motori, a piena forza">{#each engines.filter(e => e.id !== s.auxId) as e (e.id)}<option value="eng:{e.id}:">{e.name}</option>{/each}</optgroup>
+        {#if engines.some(e => !e.strength)}
+          <optgroup label="Altri motori, a piena forza">{#each engines.filter(e => !e.strength) as e (e.id)}<option value="eng:{e.id}:">{e.name}</option>{/each}</optgroup>
         {/if}
       </select>
     </label>
     <p class="note">
       {#if who.startsWith('maia:')}Sceglie le mosse come le giocherebbe una persona di quel livello (Elo Lichess): sbaglia come sbagliano le persone.
       {:else if who.endsWith(':')}A piena forza un motore non perde: serve per mettersi alla prova, non per vincere.
-      {:else}Stockfish con la forza limitata: gioca più debole, ma i suoi errori non somigliano a quelli di una persona.{/if}
+      {:else}{engines.find(e => who.startsWith(`eng:${e.id}:`))?.name ?? 'Il motore'} con la forza limitata: gioca più debole, ma i suoi errori non somigliano a quelli di una persona.{/if}
       {#if s.def.maia && !s.levels.length}<br><button class="bare link" onclick={() => { open = false; s.openManager('lc0'); }}>Installa le reti Maia</button> per un avversario che gioca come una persona.{/if}
     </p>
     <div class="row">Giochi con il

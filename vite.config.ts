@@ -1,6 +1,7 @@
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { resolve } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
+import { removeEval } from './scripts/ffish-noeval.ts';
 
 /**
  * Due versioni dallo stesso codice.
@@ -18,6 +19,11 @@ const app: Plugin = {
   },
   transformIndexHtml: { order: 'pre', handler: html => html.replace('/src/main.ts', '/host/tauri/main.ts') },
 };
+/** ffish.js senza eval: la pagina non lo permette (vedi scripts/ffish-noeval.ts). */
+const noEval: Plugin = {
+  name: 'ffish-noeval',
+  transform(code, id) { return id.replaceAll('\\', '/').endsWith('/ffish-es6/ffish.js') ? removeEval(code) : undefined; },
+};
 export default defineConfig(({ mode }) => mode === 'browser'
-  ? { plugins: [svelte()], build: { outDir: 'dist/web', emptyOutDir: true } }
-  : { plugins: [app, svelte()], build: { outDir: 'dist/app', emptyOutDir: true, target: 'safari16.4' } });
+  ? { plugins: [noEval, svelte()], build: { outDir: 'dist/web', emptyOutDir: true } }
+  : { plugins: [app, noEval, svelte()], build: { outDir: 'dist/app', emptyOutDir: true, target: 'safari16.4' } });

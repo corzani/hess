@@ -20,7 +20,8 @@ App desktop leggera (Tauri: circa 3 MB da scaricare, 7 MB installata), che funzi
     test/         prove; test/e2e/ pilota la finestra vera
     pronto/       l'app costruita
 
-- Ogni gioco (`shared/games/`) ha le sue regole dietro la stessa interfaccia `Rules`: posizione, mosse, notazione, fine partita, formato delle partite. L'interfaccia non usa chessops direttamente: passa da `s.rules`. Gli scacchi usano chessops (`shared/games/chess.ts`).
+- Ogni gioco (`shared/games/`) ha le sue regole dietro la stessa interfaccia `Rules`: posizione, mosse, notazione, fine partita, formato delle partite. L'interfaccia non usa chessops direttamente: passa da `s.rules`. Gli scacchi usano chessops (`shared/games/chess.ts`); lo xiangqi usa ffish (Fairy‑Stockfish in WebAssembly, `shared/games/xiangqi.ts`), compilato senza `eval` perché la CSP di Tauri lo vieta (`scripts/ffish-noeval.ts`).
+- Un motore che non parla come l'app ha un dialetto (`shared/games/dialect.ts`): Pikafish conta le traverse da 0, Fairy‑Stockfish vuole `UCI_Variant`. La traduzione avviene in un solo punto, il processo del motore.
 - `core/` prende file e processi da `#host/…`. Con Node li dà `package.json` (`host/node`); per l'app `vite.config.ts` usa `host/tauri`, e anche `node:path` e `node:events` lì dentro.
 - `vite build` crea `dist/app`, l'app; `vite build --mode browser` (`npm run build`) crea `dist/web`, la pagina del browser.
 - Rust di scacchi non sa nulla. La pagina non può scrivere fuori dalla cartella dati, scaricare da siti fuori catalogo, né avviare programmi che l'utente non ha installato o scelto.
@@ -49,7 +50,8 @@ App desktop leggera (Tauri: circa 3 MB da scaricare, 7 MB installata), che funzi
 Si gestiscono da **Gestisci motori**: download, aggiornamenti, reti per Leela e Maia, motori aggiunti dal disco, thread e memoria.
 
 - Il catalogo è in `core/catalog.ts`: solo release ufficiali, con i file per ogni sistema dal più veloce al più compatibile.
-- Un eseguibile si installa solo se corrisponde allo SHA-256 pubblicato su GitHub e supera un collaudo (si presenta e gioca una mossa).
+- Un eseguibile si installa solo se corrisponde allo SHA-256 pubblicato su GitHub (o fissato in `tested.json` da `npm run provata`, se il progetto non lo pubblica) e supera un collaudo (si presenta e gioca una mossa legale del suo gioco).
+- Archivi: zip, tar.gz e 7z (Pikafish). Nell'app li apre Rust (`sevenz-rust2` per il 7z), nel server Node `7z-wasm`.
   Le reti non hanno una firma pubblicata: se ne controllano integrità e formato.
 - Lc0 non ha un eseguibile ufficiale per Linux: lì va indicato un `lc0` già presente; le reti si scaricano comunque.
   Per compilarne uno dai sorgenti ufficiali (solo CPU, serve Podman): `scripts/lc0-linux.sh`.

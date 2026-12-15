@@ -23,7 +23,7 @@ test('il saluto elenca i motori e dice quale risponde alle domande brevi', () =>
   const t = setup(fake('a', 'Reckless 1'), fake('sf'), { ...fake('x'), path: '/non/esiste' });
   const h = t.all('hello')[0];
   assert.deepEqual(h.engines.map(e => [e.id, e.available, e.slot]), [['a', true, 1], ['sf', true, 2], ['x', false, 3]]);
-  assert.equal(h.aux, 'sf');
+  assert.deepEqual(h.aux, { chess: 'sf' });
   t.s.close();
 });
 test('analisi con due motori: i thread si dividono, i punteggi sono sempre del bianco', async () => {
@@ -137,7 +137,7 @@ test('revisione fermata: non arriva più nulla; con una mossa illegale si chiude
 });
 test('senza Stockfish le domande brevi spiegano cosa manca', async () => {
   const t = setup(fake('a', 'Reckless 1'));
-  assert.equal(t.all('hello')[0].aux, null);
+  assert.deepEqual(t.all('hello')[0].aux, {});
   t.s.receive({ t: 'threat', job: 1, fen: START });
   assert.match((await t.wait('error')).message, /serve Stockfish/);
   t.s.close();

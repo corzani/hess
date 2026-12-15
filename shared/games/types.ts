@@ -40,8 +40,8 @@ export interface Rules {
   isCheck(fen: string): boolean;
   /** Fine decisa dalla sola posizione (matto, stallo…). */
   ending(fen: string): Ending | null;
-  /** Fine decisa da tutta la partita: anche ripetizioni e regole sul numero di mosse. */
-  outcome(fens: string[]): Ending | null;
+  /** Fine decisa da tutta la partita: anche ripetizioni e regole sul numero di mosse. fens[i + 1] = fens[i] dopo moves[i]. */
+  outcome(fens: string[], moves: string[]): Ending | null;
   /** Stessa posizione con l'altro a muovere: per chiedere al motore cosa minaccia l'avversario. */
   passTurn(fen: string): string;
   /** Mossa scritta per le persone, come va mostrata (es. figurine). */

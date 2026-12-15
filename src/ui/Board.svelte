@@ -1,7 +1,10 @@
 <script lang="ts">
   import { Chessground } from 'chessground';
+  import { Chessground as ChessgroundX } from 'chessgroundx';
   import type { Api } from 'chessground/api';
   import type { Key } from 'chessground/types';
+  import { gameDef } from '../../shared/games';
+  import { useXiangqiCss } from '../lib/xiangqiArt';
   import { untrack } from 'svelte';
   import type { Xray } from '../../shared/types';
   import { layoutArrows, type Arrow } from '../lib/arrows';
@@ -18,6 +21,13 @@
 
   let el: HTMLDivElement;
   let api: Api | undefined;
+  // La scacchiera si crea per un gioco e non cambia: cambiando gioco si ricrea tutta la pagina.
+  const game = untrack(() => rules.id), size = gameDef(game).size;
+  const wide = game !== 'chess';
+  /** chessgroundx scrive la decima traversa come ":" (a: = a10). */
+  const toKey = (sq: string) => (wide ? sq.replace('10', ':') : sq) as Key;
+  const fromKey = (k: string) => (wide ? k.replace(':', '10') : k);
+  if (game === 'xiangqi') useXiangqiCss();
   let promo = $state<{ from: string; to: string; color: 'white' | 'black' } | null>(null);
   const turn = $derived(rules.turn(fen));
 
@@ -26,7 +36,8 @@
     green: brush('green', '#15781B'), red: brush('red', '#882020'), blue: brush('blue', '#003088'), yellow: brush('yellow', '#e68f00'),
   };
 
-  function moved(from: Key, to: Key) {
+  function moved(fk: Key, tk: Key) {
+    const from = fromKey(fk), to = fromKey(tk);
     if (rules.promotions(fen, from, to).length) promo = { from, to, color: turn };
     else onmove(from + to);
   }
@@ -37,15 +48,18 @@
     const sq = last ? rules.squares(last) : null;
     api?.set({
       fen, orientation, turnColor: turn, check: rules.isCheck(fen),
-      lastMove: sq ? (sq as Key[]) : undefined,
-      movable: { free: false, color: frozen || locked ? undefined : turn, dests: frozen || locked ? new Map() : (rules.dests(fen) as Map<Key, Key[]>) },
+      lastMove: sq ? sq.map(toKey) : undefined,
+      movable: { free: false, color: frozen || locked ? undefined : turn, dests: frozen || locked ? new Map() : new Map([...rules.dests(fen)].map(([f, t]) => [toKey(f), t.map(toKey)])) },
     });
   }
   $effect(() => {
-    api = untrack(() => Chessground(el, {
+    const config = {
       animation: { duration: 140 }, premovable: { enabled: false }, highlight: { check: true, lastMove: true },
       drawable: { brushes }, movable: { events: { after: moved } },
-    }));
+    };
+    api = untrack(() => wide
+      ? ChessgroundX(el, { ...config, dimensions: { width: size.files, height: size.ranks } } as never) as never as Api
+      : Chessground(el, config));
     const ro = new ResizeObserver(() => api?.redrawAll());
     ro.observe(el);
     return () => { ro.disconnect(); api?.destroy(); };
@@ -53,7 +67,7 @@
   $effect(() => { promo = null; place(); });
   const path = (pts: [number, number][]) => pts.map(p => p.map(n => n.toFixed(3)).join()).join(' ');
   const ink = (a: Arrow) => a.color === 'threat' ? '#d12f2f' : `var(--e${a.color})`;
-  const drawn = $derived(layoutArrows(arrows, orientation === 'black'));
+  const drawn = $derived(layoutArrows(arrows, orientation === 'black', size.files, size.ranks));
 
   const placed = <T extends { sq: string }>(w: T) => {
     const file = w.sq.charCodeAt(0) - 97, rank = Number(w.sq[1]) - 1;
@@ -77,9 +91,9 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="wrap" class:frozen onpointermove={over} onpointerdowncapture={() => (hover = '')} onpointerleave={() => (hover = '')}>
+<div class="wrap" class:xq={game === 'xiangqi'} style:aspect-ratio="{size.files} / {size.ranks}" class:frozen onpointermove={over} onpointerdowncapture={() => (hover = '')} onpointerleave={() => (hover = '')}>
   <div class="cg" bind:this={el}></div>
-  <svg class="arrows" viewBox="0 0 8 8" aria-hidden="true">
+  <svg class="arrows" viewBox="0 0 {size.files} {size.ranks}" aria-hidden="true">
     {#each drawn as a (a.uci + a.color)}<polygon points={path(a.points)} data-move={a.uci} data-color={a.color} fill={ink(a)} />{/each}
     {#each drawn as a (a.uci + a.color)}<polygon points={path(a.head)} fill={ink(a)} />{/each}
   </svg>

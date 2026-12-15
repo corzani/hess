@@ -1,6 +1,7 @@
 import { Tracker, parseInfo } from '../shared/uci.ts';
 import type { EngineStatus, Snapshot } from '../shared/types.ts';
 import { UciProcess } from '#host/process.ts';
+import type { Dialect } from '../shared/games/dialect.ts';
 
 export interface Job {
   id: number; fen: string; moves: string[]; black: boolean;
@@ -30,7 +31,8 @@ export class AnalysisEngine {
 
   private options: Record<string, string>;
 
-  constructor(path: string, args: string[], options: Record<string, string>, ev: Events) { this.path = path; this.args = args; this.options = options; this.ev = ev; }
+  private dialect?: Dialect;
+  constructor(path: string, args: string[], options: Record<string, string>, ev: Events, dialect?: Dialect) { this.path = path; this.args = args; this.options = options; this.ev = ev; this.dialect = dialect; }
 
   analyse(job: Job) {
     this.next = job;
@@ -66,7 +68,7 @@ export class AnalysisEngine {
     const token = this.token;
     if (!this.proc || this.proc.dead) {
       this.ev.status(job.id, 'starting');
-      const fresh = this.proc = new UciProcess(this.path, this.args);
+      const fresh = this.proc = new UciProcess(this.path, this.args, this.dialect);
       this.applied = '';
       await fresh.init();
       if (this.disposed) return;

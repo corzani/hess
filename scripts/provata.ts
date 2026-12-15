@@ -3,7 +3,10 @@
  *   npm run provata -- stockfish            ultima stabile
  *   npm run provata -- stockfish@sf_20      una precisa
  * Prima provala dall'app ("Prova la …"): qui la dichiari buona per tutti.
+ * Se il progetto non pubblica lo SHA-256 di un file (Fairy-Stockfish), lo si calcola qui scaricandolo:
+ * l'app poi installa solo un file identico a quello provato.
  */
+import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { ENGINES, pickAssets, type Release } from '../core/catalog.ts';
 
@@ -29,6 +32,14 @@ for (const arg of args) {
     keep.set(p.tag, r);
   }
   if (!keep.size) { console.error(`${id}: niente da fissare`); process.exit(1); }
+  for (const a of [...keep.values()].flatMap(r => r.assets)) if (!a.digest) {
+    const f = await fetch(a.browser_download_url, { headers: { 'user-agent': 'chess-gui' } });
+    if (!f.ok) { console.error(`${a.name}: il server ha risposto ${f.status}`); process.exit(1); }
+    const body = Buffer.from(await f.arrayBuffer());
+    if (body.length !== a.size) { console.error(`${a.name}: scaricato incompleto`); process.exit(1); }
+    a.digest = `sha256:${createHash('sha256').update(body).digest('hex')}`;
+    console.log(`  ${a.name}: firma calcolata qui`);
+  }
   tested[id] = all.flatMap(r => keep.get(r.tag_name) ?? []);
   console.log(`${id}: ${tested[id].map(r => r.tag_name).join(', ')}`);
 }

@@ -1,5 +1,7 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 
+import { fromEngine, toEngine, type Dialect } from '../../shared/games/dialect.ts';
+
 type Event = { lines: string[] } | { exit: string };
 
 /** Stessa interfaccia di host/node/process.ts, ma il processo lo tiene Rust. */
@@ -13,11 +15,14 @@ export class UciProcess {
   private listeners = new Set<(line: string) => void>();
   private exitListeners = new Set<() => void>();
 
-  constructor(path: string, args: string[]) {
+  private dialect?: Dialect;
+  constructor(path: string, args: string[], dialect?: Dialect) {
+    this.dialect = dialect;
     const ch = new Channel<Event>();
     ch.onmessage = e => {
       if ('exit' in e) return this.die(e.exit);
-      for (const l of e.lines) {
+      for (const raw of e.lines) {
+        const l = fromEngine(this.dialect, raw);
         if (l.startsWith('option name ')) this.options.add(l.slice(12).split(' type ')[0]);
         for (const f of [...this.listeners]) f(l);
       }
@@ -31,7 +36,7 @@ export class UciProcess {
   }
 
   /** Due invoke in volo possono arrivare in ordine inverso: si spedisce un blocco per volta. */
-  send(cmd: string) { if (this.dead) return; this.outbox += cmd + '\n'; void this.flush(); }
+  send(cmd: string) { if (this.dead) return; this.outbox += toEngine(this.dialect, cmd) + '\n'; void this.flush(); }
   private async flush() {
     if (this.flushing) return;
     this.flushing = true;
@@ -54,7 +59,10 @@ export class UciProcess {
       this.send(cmd);
     });
   }
-  async init() { await this.request('uci', l => l.trim() === 'uciok', 30_000); }
+  async init() {
+    await this.request('uci', l => l.trim() === 'uciok', 30_000);
+    if (this.dialect?.variant) this.setOption('UCI_Variant', this.dialect.variant);
+  }
   ready() { return this.request('isready', l => l.trim() === 'readyok', 180_000); }
   /** Rust manda "quit" e, se dopo mezzo secondo è ancora vivo, lo chiude. */
   kill() { void this.id.then(id => { if (id !== null && !this.dead) void invoke('engine_stop', { id }); }); }
