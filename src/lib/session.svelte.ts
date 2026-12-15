@@ -127,7 +127,8 @@ class Session {
     switch (m.t) {
       case 'hello':
         this.allEngines = m.engines; this.threads = m.threads; this.auxes = m.aux; this.levels = m.levels;
-        if (!this.fixActive() && !this.connected) this.openManager();
+        // Prima della scelta del gioco non si sa quali motori servono: ci pensa choose().
+        if (this.game && !this.fixActive() && !this.connected && !this.installedAny) this.openManager();
         this.connected = true;
         break;
       case 'snap':
@@ -160,6 +161,7 @@ class Session {
   }
 
   /** Primo avvio, o il motore scelto non c'è più: si accende il primo disponibile. false = nessun motore. */
+  private get installedAny() { return this.allEngines.some(e => e.available); }
   private fixActive() {
     const all = this.engines;
     if (all.some(e => e.available && this.active.includes(e.id))) return true;
@@ -318,7 +320,8 @@ class Session {
     if (saved.pgn && this.load(saved.pgn)) { this.last(); this.match = saved.match ?? null; }
     this.orientation = this.match?.side ?? 'white';
     this.error = '';
-    this.fixActive();
+    // La prima volta, senza nessun motore installato, si apre il gestore.
+    if (!this.fixActive() && this.connected && !this.installedAny) this.openManager();
     this.game = g;
   }
   /** Torna alla finestra di scelta del gioco: i motori si fermano. */

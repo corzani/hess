@@ -434,5 +434,50 @@
     }
    ]
   }
+ ],
+ "fairy-shogi": [
+  {
+   "tag_name": "fairy_sf_14_0_1_xq",
+   "draft": false,
+   "prerelease": false,
+   "assets": [
+    {
+     "name": "fairy-stockfish-largeboard_x86-64-bmi2",
+     "size": 25001768,
+     "digest": "sha256:432ce4325533fa40bb4dfeb03ce7338bd8c994c602cad65b5452b1e8a6dfbaf3",
+     "browser_download_url": "https://github.com/fairy-stockfish/Fairy-Stockfish/releases/download/fairy_sf_14_0_1_xq/fairy-stockfish-largeboard_x86-64-bmi2"
+    },
+    {
+     "name": "fairy-stockfish-largeboard_x86-64-modern",
+     "size": 25035432,
+     "digest": "sha256:6009e907051b95a39cedfd7ba2e08ee3d6d8ba58a3fd3817763704830f91e1cc",
+     "browser_download_url": "https://github.com/fairy-stockfish/Fairy-Stockfish/releases/download/fairy_sf_14_0_1_xq/fairy-stockfish-largeboard_x86-64-modern"
+    },
+    {
+     "name": "fairy-stockfish-largeboard_x86-64",
+     "size": 25060208,
+     "digest": "sha256:7584bbf366f4be1c88ed37ded80c496dd561ddf0c5b4f5a710702500aa49dc56",
+     "browser_download_url": "https://github.com/fairy-stockfish/Fairy-Stockfish/releases/download/fairy_sf_14_0_1_xq/fairy-stockfish-largeboard_x86-64"
+    },
+    {
+     "name": "fairy-stockfish-largeboard_x86-64-bmi2.exe",
+     "size": 24401920,
+     "digest": "sha256:3e95f29fc5ce4d8f7fb3df433bc8323f4ff0386cfa1bd8195316e7db35d3d503",
+     "browser_download_url": "https://github.com/fairy-stockfish/Fairy-Stockfish/releases/download/fairy_sf_14_0_1_xq/fairy-stockfish-largeboard_x86-64-bmi2.exe"
+    },
+    {
+     "name": "fairy-stockfish-largeboard_x86-64-modern.exe",
+     "size": 24434688,
+     "digest": "sha256:f894e6db3e5f2842da57dbeab33505aabf976f55afccd30bb87c78cb8bcf2bb3",
+     "browser_download_url": "https://github.com/fairy-stockfish/Fairy-Stockfish/releases/download/fairy_sf_14_0_1_xq/fairy-stockfish-largeboard_x86-64-modern.exe"
+    },
+    {
+     "name": "fairy-stockfish-largeboard_x86-64.exe",
+     "size": 24458752,
+     "digest": "sha256:38c173576c13407b610a03da8c31144bbdee9f49d9d789c4e7b681cc18d36221",
+     "browser_download_url": "https://github.com/fairy-stockfish/Fairy-Stockfish/releases/download/fairy_sf_14_0_1_xq/fairy-stockfish-largeboard_x86-64.exe"
+    }
+   ]
+  }
  ]
 }

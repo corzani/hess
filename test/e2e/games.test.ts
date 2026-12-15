@@ -1,17 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fake, logOf, until, xfake } from '../support/util.ts';
+import { fake, logOf, sfake, until, xfake } from '../support/util.ts';
 import { launch, loadText, move, moves, pickGame, verdict } from './app.ts';
 
 const opt = { timeout: 60_000 };
 const card = (p: Awaited<ReturnType<typeof launch>>['p'], id: string) => p.locator(`.picker [data-game="${id}"]`);
 
-test('all\'avvio si sceglie il gioco: scacchi e xiangqi pronti, shogi in arrivo, e nessun motore al lavoro prima', opt, async t => {
+test('all\'avvio si sceglie il gioco: scacchi, xiangqi e shogi, e nessun motore al lavoro prima', opt, async t => {
   const { p, log } = await launch(t, { engines: [fake('sf', 'Stockfish 19', '--prefer', 'e2e4')], game: false });
   await p.getByText('A che cosa giochi?').waitFor();
-  for (const g of ['chess', 'xiangqi']) assert.ok(await card(p, g).isEnabled(), g);
-  assert.ok(await card(p, 'shogi').isDisabled());
-  assert.match(await card(p, 'shogi').innerText(), /In arrivo/);
+  for (const g of ['chess', 'xiangqi', 'shogi']) assert.ok(await card(p, g).isEnabled(), g);
+  assert.match(await card(p, 'shogi').innerText(), /scacchi giapponesi/);
   assert.equal(await p.locator('.boardrow').count(), 0, 'niente scacchiera prima della scelta');
   // Tasti e FEN incollate non fanno nulla finché non si è scelto.
   await p.keyboard.press('a'); await p.waitForTimeout(500);
@@ -143,4 +142,83 @@ test('xiangqi con i suoi motori: analisi di Pikafish e Fairy-Stockfish, minaccia
   await p.locator('.match', { hasText: 'Tocca a te' }).waitFor();
   assert.equal((await moves(p))[0], '1.Che3');
   assert.ok(logOf(log).includes('setoption name UCI_Elo value 1400'));
+});
+
+async function spoint(p: Awaited<ReturnType<typeof launch>>['p'], sq: string) {
+  const b = (await p.locator('cg-board').boundingBox())!, w = b.width / 9, h = b.height / 9;
+  return [b.x + (sq.charCodeAt(0) - 97 + .5) * w, b.y + (9 - Number(sq.slice(1)) + .5) * h] as const;
+}
+async function smove(p: Awaited<ReturnType<typeof launch>>['p'], from: string, to: string) {
+  await p.mouse.click(...await spoint(p, from)); await p.mouse.click(...await spoint(p, to));
+}
+
+test('shogi: scacchiera 9×9 con i pezzi in mano, promozione a scelta, paracadutaggio, KIF incollato', opt, async t => {
+  const { p, resize } = await launch(t, { engines: [fake('sf')], game: 'shogi' });
+  assert.equal(await p.locator('dialog[open]').count(), 0, 'il gestore non si apre: ci sono motori (degli scacchi)');
+  assert.equal(await p.locator('cg-board piece').count(), 40);
+  assert.deepEqual(await p.evaluate(() => [...document.querySelectorAll('.pocket')].map(x => x.querySelectorAll('piece').length)), [7, 7]);
+  const w = (await p.locator('.boardrow .wrap').boundingBox())!;
+  assert.ok(Math.abs(w.width / w.height - 9 / 11) < .02, `9 colonne e 9+2 righe: ${w.width}×${w.height}`);
+  for (const [x, y] of [[1366, 768], [1400, 900], [1920, 1080]]) {
+    await resize(x, y); await p.waitForTimeout(200);
+    const over = await p.evaluate(() => { const l = document.querySelector('.left')!; return [l.scrollHeight - l.clientHeight, l.scrollWidth - l.clientWidth]; });
+    assert.deepEqual(over.map(v => v <= 1), [true, true], `colonna della scacchiera a ${x}×${y}: ${over}`);
+  }
+  // Come si legge: 9…1 da sinistra a destra in alto, a…i dall'alto in basso a destra.
+  const at = await p.evaluate(() => Object.fromEntries([...document.querySelectorAll('coords coord')].map(c => { const r = c.getBoundingClientRect(); return [(c as HTMLElement).innerText.trim(), [r.x, r.y]]; })));
+  assert.ok(at['9'][0] < at['1'][0] && at['a'][1] < at['i'][1], JSON.stringify(at));
+  await verdict(p).getByText('Nessun motore installato per Shogi').waitFor();
+
+  await smove(p, 'c3', 'c4'); await p.locator('.moves .cur', { hasText: 'P-7f' }).waitFor();
+  await smove(p, 'g7', 'g6'); await p.locator('.moves .cur', { hasText: 'P-3d' }).waitFor();
+  // L'alfiere entra nella zona: si sceglie se promuovere.
+  await smove(p, 'b2', 'h8');
+  await p.getByRole('dialog', { name: 'Promuovere il pezzo?' }).getByRole('button', { name: 'Promuovi', exact: true }).click();
+  await p.locator('.moves .cur', { hasText: 'Bx2b+' }).waitFor();
+  await smove(p, 'g9', 'h8'); await p.locator('.moves .cur', { hasText: 'Sx2b' }).waitFor();
+  // Il Sente ha un alfiere in mano e lo paracaduta in 5e.
+  const hand = p.locator('.pocket.bottom piece.b-piece');
+  assert.equal(await hand.getAttribute('data-nb'), '1');
+  await hand.click(); await p.mouse.click(...await spoint(p, 'e5'));
+  await p.locator('.moves .cur', { hasText: 'B*5e' }).waitFor();
+  assert.equal(await hand.getAttribute('data-nb'), '0');
+  assert.deepEqual(await moves(p), ['1.P-7f', 'P-3d', '2.Bx2b+', 'Sx2b', '3.B*5e']);
+  const saved = () => p.evaluate(() => JSON.parse(localStorage.getItem('chess-gui-shogi') ?? '{}').pgn as string | undefined);
+  await until(async () => /Variant "shogi"[\s\S]*B\*5e/.test(await saved() ?? ''), 'partita salvata');
+
+  await loadText(p, '手合割：平手\n先手：山田\n後手：田中\n   1 ７六歩(77)\n   2 ３四歩(33)\n   3 ２二角成(88)\n   4 同　銀(31)\n   5 投了\n');
+  assert.deepEqual(await moves(p), ['1.P-7f', 'P-3d', '2.Bx2b+', 'Sx2b']);
+  await loadText(p, 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1');
+  await p.getByText('Questa non è una posizione di Shogi.').waitFor();
+});
+
+test('shogi con i suoi motori: un motore USI e Fairy-Stockfish analizzano, e si gioca contro il computer', opt, async t => {
+  const { p, log } = await launch(t, { engines: [sfake('yane', 'usi'), sfake('fairy', 'fairy'), fake('sf', 'Stockfish 19')], game: 'shogi' });
+  assert.deepEqual((await p.locator('.chips > button').allInnerTexts()).map(x => x.trim()).filter(Boolean).sort(), ['Fairy-Stockfish 14', 'YaneuraOu 9']);
+  await p.locator('.engine', { hasText: 'YaneuraOu 9' }).locator('ol > li').first().waitFor();
+  await p.locator('.chips > button', { hasText: 'Fairy-Stockfish 14' }).click();
+  await p.locator('.engine', { hasText: 'Fairy-Stockfish 14' }).locator('ol > li').first().waitFor();
+  await until(() => logOf(log).some(l => l.startsWith('position sfen lnsgkgsnl/1r5b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 1')), 'il motore USI riceve lo SFEN');
+  assert.ok(logOf(log).includes('setoption name UCI_Variant value shogi'));
+  await p.keyboard.press('1');
+  await p.waitForFunction(() => document.querySelectorAll('.moves .mv').length === 1);
+
+  await p.getByRole('button', { name: 'Gioca', exact: true }).click();
+  const d = p.locator('dialog[open]');
+  const options = await d.getByLabel('Avversario').locator('option').allInnerTexts();
+  assert.ok(options.includes('Fairy-Stockfish 14 · Elo 1400') && options.includes('YaneuraOu 9'), options.join(' | '));
+  await d.getByLabel('Avversario').selectOption('eng:yane:');
+  await d.getByRole('button', { name: 'Sente', exact: true }).click();
+  await d.getByRole('button', { name: 'Inizia', exact: true }).click();
+  await p.locator('.match', { hasText: 'Tocca a te' }).waitFor();
+  await smove(p, 'c3', 'c4');
+  await p.waitForFunction(() => document.querySelectorAll('.moves .mv').length === 2);
+  await p.locator('.match', { hasText: 'Tocca a te' }).waitFor();
+  assert.equal((await moves(p))[0], '1.P-7f');
+});
+
+test('solo motori di shogi: alla scelta del gioco il gestore non si apre da sé', opt, async t => {
+  const { p } = await launch(t, { engines: [sfake('yane', 'usi')], game: 'shogi' });
+  await p.locator('.engine', { hasText: 'YaneuraOu 9' }).locator('ol > li').first().waitFor();
+  assert.equal(await p.locator('dialog[open]').count(), 0);
 });

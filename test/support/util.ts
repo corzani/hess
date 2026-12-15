@@ -24,6 +24,10 @@ export const fake = (id: string, name = 'Stockfish 19', ...flags: string[]): Omi
 export const xfake = (id: string, kind: 'pikafish' | 'fairy', ...flags: string[]): Omit<Entry, 'slot'> => kind === 'pikafish'
   ? { ...fake(id, 'Pikafish 2026', '--ranks0', ...flags), game: 'xiangqi', dialect: { ranksFromZero: true } }
   : { ...fake(id, 'Fairy-Stockfish 14', '--variants', ...flags), source: 'fairy', game: 'xiangqi', dialect: { variant: 'xiangqi' } };
+/** Finto motore di shogi: come YaneuraOu (USI) o come Fairy-Stockfish (UCI con UCI_Variant). */
+export const sfake = (id: string, kind: 'usi' | 'fairy', ...flags: string[]): Omit<Entry, 'slot'> => kind === 'usi'
+  ? { ...fake(id, 'YaneuraOu 9', '--usi', ...flags), game: 'shogi', dialect: { usi: true } }
+  : { ...fake(id, 'Fairy-Stockfish 14', '--variants', ...flags), source: 'fairy-shogi', game: 'shogi', dialect: { variant: 'shogi' } };
 /** Le reti Maia indicate, tutte sullo stesso finto lc0. I file delle reti vengono creati in `dir`. */
 export const maias = (dir: string, elos: number[], ...flags: string[]): Omit<Entry, 'slot'>[] => elos.map(elo => {
   const file = join(dir, `maia-${elo}.pb.gz`); writeFileSync(file, '');

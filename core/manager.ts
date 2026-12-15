@@ -14,10 +14,10 @@ import type { Entry, Registry } from './registry.ts';
 import { cores, exists, getJson, mkdir, randomId, readText, remove, rename, thisMachine, writeText } from '#host/sys.ts';
 
 /** Collaudo: il motore deve presentarsi e cercare davvero, nel suo gioco. Con la CPU sbagliata muore qui, non in mano all'utente. */
-async function probe(path: string, args: string[], o: { options?: Record<string, string>; search: boolean; game?: GameId; dialect?: Dialect }): Promise<{ name: string; options: Set<string>; defs: OptionDef[]; noEval: boolean }> {
+async function probe(path: string, args: string[], o: { options?: Record<string, string>; search: boolean; game?: GameId; dialect?: Dialect; helloMs?: number }): Promise<{ name: string; options: Set<string>; defs: OptionDef[]; noEval: boolean }> {
   const p = new UciProcess(path, args, o.dialect);
   try {
-    const hello = await p.request('uci', l => l.trim() === 'uciok', 30_000);
+    const hello = await p.request('uci', l => l.trim() === 'uciok', o.helloMs ?? 30_000);
     const name = hello.find(l => l.startsWith('id name '))?.slice(8).trim() ?? basename(path);
     if (o.dialect?.variant) p.setOption('UCI_Variant', o.dialect.variant);
     for (const [k, v] of Object.entries(o.options ?? {})) p.setOption(k, v);
@@ -264,7 +264,20 @@ export class Manager extends EventEmitter {
   addCustom(path: string) {
     return this.task('custom', basename(path), async t => {
       t.phase = 'Collaudo'; this.changed();
-      const { name, options } = await probe(path, [], { search: false }).catch(e => { throw new Error(`non sembra un motore UCI (${(e as Error).message})`); });
+      // Prima UCI; chi non risponde potrebbe parlare USI (motori di shogi come YaneuraOu).
+      let usi = false;
+      const { name, options } = await probe(path, [], { search: false, helloMs: 5_000 }).catch(async first => {
+        const r = await probe(path, [], { search: false, dialect: { usi: true } })
+          .catch(() => { throw new Error(`non sembra un motore UCI né USI (${(first as Error).message})`); });
+        usi = true;
+        return r;
+      });
+      if (usi) {
+        const shogi = { game: 'shogi' as const, dialect: { usi: true } };
+        await probe(path, [], { search: true, ...shogi });
+        this.reg.put({ id: `custom-${randomId(4)}`, name, path, ...shogi });
+        return;
+      }
       if (options.has('WeightsFile')) {
         const lc0 = ENGINES.find(e => e.nets)!;
         this.adopt(lc0, path, name, cleanVersion(name), undefined);

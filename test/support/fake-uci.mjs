@@ -10,9 +10,10 @@
  *   --maia           come lc0 con una rete Maia: probabilità per mossa, e gli stessi difetti di quello vero
  *                    (senza "ucinewgame" risponde con la memoria della rete precedente)
  *   --slow MS         ritardo prima di "uciok"       --single       niente MultiPV
- *   --variants        dichiara UCI_Variant (chess, xiangqi), come Fairy-Stockfish
+ *   --variants        dichiara UCI_Variant (chess, xiangqi, shogi), come Fairy-Stockfish
  *   --ranks0          per lo xiangqi conta le traverse da 0 (a0–i9), come Pikafish
- * Lo xiangqi (FEN con 10 traverse) usa le regole di ffish: le stesse dell'app.
+ *   --usi             parla USI, come YaneuraOu: "usi"/"usiok", SFEN, mosse "7g7f" e "P*5e", tempo con "byoyomi"
+ * Xiangqi (FEN con 10 traverse) e shogi (9) usano le regole di ffish: le stesse dell'app.
  */
 import { appendFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
@@ -21,6 +22,7 @@ import { INITIAL_FEN, makeFen, parseFen } from 'chessops/fen';
 import { makeUci, parseUci } from 'chessops/util';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { moveFromUsi, moveToUsi, sfenFromText } from '../../shared/games/usi.ts';
 
 const argv = process.argv.slice(2);
 const flag = k => argv.includes('--' + k);
@@ -34,14 +36,15 @@ const material = pos => { let t = 0; for (const [, p] of pos.board) t += p.color
 const opts = { PolicyTemperature: '1.359', VerboseMoveStats: 'false', WeightsFile: '' }, memory = new Map();
 let pos = Chess.default(), multipv = 1, deaf = Number(val('deaf', 0)), timer = null, finish = null;
 
-// Xiangqi: variante, posizione come FEN + mosse, rigiocata con ffish a ogni domanda.
+// Xiangqi e shogi: variante, posizione come FEN + mosse, rigiocata con ffish a ogni domanda.
 let xq = null, ffish = null;
-const ranks0 = flag('ranks0');
+const ranks0 = flag('ranks0'), usi = flag('usi');
 const shift = (u, by) => u.replace(/\d+/g, n => String(Number(n) + by));
 const VALUES = {
   xiangqi: { p: 100, c: 450, r: 900, n: 400, b: 200, a: 200, k: 0 },
+  shogi: { p: 100, l: 300, n: 300, s: 450, g: 500, b: 700, r: 800, k: 0 },
 };
-const variantOf = fen => ({ 10: 'xiangqi' })[fen.split(' ')[0].replace(/\[.*$/, '').split('/').length];
+const variantOf = fen => ({ 10: 'xiangqi', 9: 'shogi' })[fen.split(' ')[0].replace(/\[.*$/, '').split('/').length];
 async function loadFfish() {
   if (ffish) return ffish;
   const req = createRequire(import.meta.url), Module = (await import(req.resolve('ffish-es6'))).default;
@@ -86,8 +89,8 @@ function go(words) {
   const crash = val('crash-on');
   if (crash && (xq ? xq.fen : makeFen(pos.toSetup())).includes(crash)) process.exit(3);
   const num = k => (words.includes(k) ? Number(words[words.indexOf(k) + 1]) : 0);
-  const out = m => (xq && ranks0 ? shift(m, -1) : m);
-  const moves = (xq ? xRanked() : ranked()).map(m => ({ ...m, uci: out(m.uci), reply: m.reply.map(out) })), t0 = Date.now(), nodes = num('nodes'), time = num('movetime');
+  const out = m => (xq && ranks0 ? shift(m, -1) : usi ? moveToUsi(m) : m);
+  const moves = (xq ? xRanked() : ranked()).map(m => ({ ...m, uci: out(m.uci), reply: m.reply.map(out) })), t0 = Date.now(), nodes = num('nodes'), time = num('movetime') || num('byoyomi');
   const maxDepth = nodes ? (nodes <= 1000 ? 1 : 3) : Infinity;
   let depth = 0;
   if (flag('maia')) {
@@ -115,12 +118,12 @@ function go(words) {
 createInterface({ input: process.stdin }).on('line', l => {
   log(l);
   const w = l.trim().split(/\s+/);
-  if (w[0] === 'uci') setTimeout(() => {
+  if (w[0] === (usi ? 'usi' : 'uci')) setTimeout(() => {
     say(`id name ${val('name', 'Stockfish 19')}`);
     say('option name Threads type spin default 1 min 1 max 1024');
     say('option name Hash type spin default 16 min 1 max 65536');
     if (!flag('single')) say('option name MultiPV type spin default 1 min 1 max 256');
-    if (flag('variants')) say('option name UCI_Variant type combo default chess var chess var xiangqi');
+    if (flag('variants')) say('option name UCI_Variant type combo default chess var chess var xiangqi var shogi');
     say('option name UCI_ShowWDL type check default false');
     say('option name UCI_LimitStrength type check default false');
     say('option name UCI_Elo type spin default 1320 min 1320 max 3190');
@@ -128,15 +131,17 @@ createInterface({ input: process.stdin }).on('line', l => {
     say('option name SyzygyPath type string default <empty>');
     if (flag('weights')) say('option name WeightsFile type string default <autodiscover>');
     if (flag('maia')) { say('option name WeightsFile type string default <autodiscover>'); say('option name VerboseMoveStats type check default false'); say('option name PolicyTemperature type string default 1.359000'); }
-    say('uciok');
+    say(usi ? 'usiok' : 'uciok');
   }, Number(val('slow', 0)));
   else if (w[0] === 'isready') say('readyok');
   else if (w[0] === 'setoption') { const m = /^setoption name MultiPV value (\d+)$/.exec(l); if (m) multipv = Number(m[1]); const o = /^setoption name (\S+) value (.*)$/.exec(l); if (o) opts[o[1]] = o[2]; }
-  else if (w[0] === 'ucinewgame') memory.clear();
+  else if (w[0] === 'ucinewgame' || w[0] === 'usinewgame') memory.clear();
   else if (w[0] === 'position') {
     const i = w.indexOf('moves');
-    const fen = w[1] === 'fen' ? w.slice(2, i < 0 ? undefined : i).join(' ') : INITIAL_FEN;
-    const moves = i < 0 ? [] : w.slice(i + 1);
+    const SHOGI = 'lnsgkgsnl/1r5b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 1';
+    const text = w[1] === 'fen' || w[1] === 'sfen' ? w.slice(2, i < 0 ? undefined : i).join(' ') : usi ? SHOGI : INITIAL_FEN;
+    const fen = usi ? sfenFromText(text) : text;
+    const moves = (i < 0 ? [] : w.slice(i + 1)).map(m => (usi ? moveFromUsi(m) : m));
     const variant = variantOf(fen);
     if (variant) {
       // Un motore di soli scacchi non saprebbe leggerla: qui si fa finta di essere Fairy-Stockfish senza variante scelta.

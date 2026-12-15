@@ -186,3 +186,13 @@ test('Pikafish aggiunto dal disco: riconosciuto dal nome, diventa un motore di x
   assert.deepEqual(m.state().tasks, []);
   assert.deepEqual([reg.data.engines[0].game, reg.data.engines[0].dialect], ['xiangqi', { ranksFromZero: true }]);
 });
+test('Fairy-Stockfish per lo shogi: lo stesso file, collaudato con UCI_Variant shogi', { skip: !posix }, async () => {
+  const f = files({ 'fairy-stockfish-largeboard_x86-64': script('Fairy-Stockfish 14.0.1 XQ', '--variants') }), s = await serve(byPath(f));
+  const reg = new Registry(tmp()), m = new Manager(reg, linux(), { 'fairy-shogi': [release('fairy_sf_14_0_1_xq', s.url, f)] });
+  assert.equal(m.state().engines.find(e => e.id === 'fairy-shogi')!.game, 'shogi');
+  await m.install('fairy-shogi');
+  assert.deepEqual(m.state().tasks, []);
+  const e = reg.data.engines[0];
+  assert.deepEqual([e.id, e.game, e.dialect], ['fairy-shogi', 'shogi', { variant: 'shogi' }]);
+  s.close();
+});

@@ -5,6 +5,7 @@
   import type { Key } from 'chessground/types';
   import { gameDef } from '../../shared/games';
   import { useXiangqiCss } from '../lib/xiangqiArt';
+  import { useShogiCss } from '../lib/shogiArt';
   import { untrack } from 'svelte';
   import type { Xray } from '../../shared/types';
   import { layoutArrows, type Arrow } from '../lib/arrows';
@@ -28,6 +29,11 @@
   const toKey = (sq: string) => (wide ? sq.replace('10', ':') : sq) as Key;
   const fromKey = (k: string) => (wide ? k.replace(':', '10') : k);
   if (game === 'xiangqi') useXiangqiCss();
+  if (game === 'shogi') useShogiCss();
+  /** Shogi: una riga sopra e una sotto la scacchiera per i pezzi in mano. */
+  const hands = !!gameDef(game).hands, rows = size.ranks + (hands ? 2 : 0);
+  let handTop = $state<HTMLDivElement>(), handBottom = $state<HTMLDivElement>();
+  const HAND = ['p', 'l', 'n', 's', 'g', 'b', 'r'].map(r => `${r}-piece`);
   let promo = $state<{ from: string; to: string; color: 'white' | 'black' } | null>(null);
   const turn = $derived(rules.turn(fen));
 
@@ -37,10 +43,14 @@
   };
 
   function moved(fk: Key, tk: Key) {
-    const from = fromKey(fk), to = fromKey(tk);
-    if (rules.promotions(fen, from, to).length) promo = { from, to, color: turn };
+    const from = fromKey(fk), to = fromKey(tk), choices = rules.promotions(fen, from, to);
+    // Una sola possibilità (lo shogi quando la promozione è obbligata): niente domanda.
+    if (choices.length === 1) onmove(from + to + choices[0]);
+    else if (choices.length) promo = { from, to, color: turn };
     else onmove(from + to);
   }
+  /** Paracadutaggio dello shogi: chessgroundx dà il pezzo ({ role: 'b-piece' }); la mossa è "B@" + casa. */
+  const dropped = (piece: { role: string }, tk: Key) => onmove(`${piece.role.replace(/-piece$/, '').toUpperCase()}@${fromKey(tk)}`);
   function choose(r: string) { const p = promo!; promo = null; onmove(p.from + p.to + r); }
   function cancel() { promo = null; place(); }
 
@@ -57,8 +67,11 @@
       animation: { duration: 140 }, premovable: { enabled: false }, highlight: { check: true, lastMove: true },
       drawable: { brushes }, movable: { events: { after: moved } },
     };
+    // Shogi: pezzi in mano e coordinate alla giapponese (numeri in alto, lettere a destra: notazione 1 di chessgroundx).
+    // chessgroundx legge i pezzi in mano dalla posizione: gliene serve una già all'avvio.
+    const extra = hands ? { pocketRoles: { white: HAND, black: HAND }, notation: 1, fen: untrack(() => fen), movable: { events: { after: moved, afterNewPiece: dropped } } } : {};
     api = untrack(() => wide
-      ? ChessgroundX(el, { ...config, dimensions: { width: size.files, height: size.ranks } } as never) as never as Api
+      ? ChessgroundX(el, { ...config, ...extra, dimensions: { width: size.files, height: size.ranks } } as never, handTop, handBottom) as never as Api
       : Chessground(el, config));
     const ro = new ResizeObserver(() => api?.redrawAll());
     ro.observe(el);
@@ -91,7 +104,10 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="wrap" class:xq={game === 'xiangqi'} style:aspect-ratio="{size.files} / {size.ranks}" class:frozen onpointermove={over} onpointerdowncapture={() => (hover = '')} onpointerleave={() => (hover = '')}>
+<div class="wrap" class:xq={game === 'xiangqi'} class:sh={game === 'shogi'} style:aspect-ratio="{size.files} / {rows}" class:frozen onpointermove={over} onpointerdowncapture={() => (hover = '')} onpointerleave={() => (hover = '')}>
+  <!-- chessgroundx riscrive lo stile dei contenitori dei pezzi in mano: l'altezza la dà il contenitore esterno. -->
+  {#if hands}<div class="hand top" style:height="{100 / rows}%"><div bind:this={handTop}></div></div><div class="hand bottom" style:height="{100 / rows}%"><div bind:this={handBottom}></div></div>{/if}
+  <div class="field" style:top="{hands ? 100 / rows : 0}%" style:bottom="{hands ? 100 / rows : 0}%">
   <div class="cg" bind:this={el}></div>
   <svg class="arrows" viewBox="0 0 {size.files} {size.ranks}" aria-hidden="true">
     {#each drawn as a (a.uci + a.color)}<polygon points={path(a.points)} data-move={a.uci} data-color={a.color} fill={ink(a)} />{/each}
@@ -114,7 +130,13 @@
       <ul>{#each why.facts as f (f)}<li>{f}</li>{/each}</ul>
     </div>
   {/if}
-  {#if promo}
+  {#if promo && game === 'shogi'}
+    <div class="promo words" role="dialog" aria-label="Promuovere il pezzo?">
+      <button onclick={() => choose('+')}>Promuovi</button>
+      <button onclick={() => choose('')}>Non promuovere</button>
+      <button class="x" onclick={cancel}>Annulla</button>
+    </div>
+  {:else if promo}
     <div class="promo" role="dialog" aria-label="Scegli il pezzo">
       {#each [['q', '♛', 'Donna'], ['n', '♞', 'Cavallo'], ['r', '♜', 'Torre'], ['b', '♝', 'Alfiere']] as [r, g, n] (r)}
         <button onclick={() => choose(r)} aria-label={n}>{g}</button>
@@ -122,11 +144,15 @@
       <button class="x" onclick={cancel}>Annulla</button>
     </div>
   {/if}
+  </div>
 </div>
 
 <style>
   .wrap { position: relative; width: 100%; aspect-ratio: 1; }
   .cg { position: absolute; inset: 0; }
+  .field { position: absolute; left: 0; right: 0; }
+  .hand { position: absolute; left: 0; right: 0; padding: 3px 0; background: #c9a466; border-radius: 4px; box-sizing: border-box; }
+  .hand.top { top: 0; } .hand.bottom { bottom: 0; }
   .frozen { outline: 3px dashed var(--accent); outline-offset: 2px; border-radius: 4px; }
   .arrows { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 4; pointer-events: none; }
   .arrows polygon { fill-opacity: .82; stroke: rgb(0 0 0 / .45); stroke-width: .018; stroke-linejoin: round; }
@@ -152,4 +178,5 @@
   }
   .promo button { font-size: 34px; line-height: 1; padding: 6px 10px; }
   .promo .x { font-size: 13px; }
+  .promo.words button { font-size: 15px; padding: 8px 14px; }
 </style>
