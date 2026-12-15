@@ -1,0 +1,91 @@
+# Scacchiera di analisi
+
+App desktop leggera (Tauri: circa 3 MB da scaricare, 7 MB installata), che funziona anche nel browser. Cosa deve fare e perché: [SPECIFICHE.md](SPECIFICHE.md).
+
+    npm install
+    npm run dist                     # costruisce l'app in pronto/ (serve Podman): programma, .deb e .rpm
+    npm run app                      # la avvia
+
+    npm run build && npm start       # in alternativa, nel browser: http://localhost:5180
+
+## Com'è fatto
+
+    src/          interfaccia (Svelte): scacchiera, pannelli, sessione
+    shared/       tipi e funzioni comuni a interfaccia e motori (UCI, punteggi, mosse)
+    core/         motori: analisi, controprova, Maia, gestore, registro, catalogo e versioni provate
+    host/node/    file, processi e download con Node, più il server web della versione browser
+    host/tauri/   gli stessi file per l'app: chiedono a Rust. Più l'avvio dell'app (main.ts)
+    src-tauri/    Rust: files.rs file e archivi, net.rs download, engines.rs processi, main.rs finestra
+    scripts/      costruisci.sh e Containerfile, provata.ts, lc0-linux.sh
+    test/         prove; test/e2e/ pilota la finestra vera
+    pronto/       l'app costruita
+
+- `core/` prende file e processi da `#host/…`. Con Node li dà `package.json` (`host/node`); per l'app `vite.config.ts` usa `host/tauri`, e anche `node:path` e `node:events` lì dentro.
+- `vite build` crea `dist/app`, l'app; `vite build --mode browser` (`npm run build`) crea `dist/web`, la pagina del browser.
+- Rust di scacchi non sa nulla. La pagina non può scrivere fuori dalla cartella dati, scaricare da siti fuori catalogo, né avviare programmi che l'utente non ha installato o scelto.
+- La barra del titolo è nella pagina (`src/lib/winbar.ts`, `src/ui/WinButtons.svelte`). Su Linux GTK tiene ombra e bordi (`hide_titlebar` in `main.rs`); su macOS restano i pulsanti del sistema.
+- Su Linux richiede WebKitGTK 4.1. Windows e macOS: il codice li prevede, ma vanno costruiti su quei sistemi e non sono mai stati provati.
+- La cache di compilazione sta in `~/.cache/chess-gui-tauri` e può diventare di qualche GB: si può cancellare.
+
+## Test
+
+    npm test                 # logica, motori, server, installazione: pochi secondi
+    npm run test:e2e         # la finestra vera, sull'app già costruita in pronto/ (Linux; servono mutter e WebKitWebDriver)
+    npm run test:all         # tipi + tutto
+    npm run test:coverage    # quali righe restano scoperte
+    CHESS_APP=/percorso/chess-gui npm run test:e2e   # su un altro eseguibile
+    scripts/costruisci.sh cargo test                 # la parte Rust
+    scripts/costruisci.sh cargo test -- --ignored    # l'unico che esce in rete: un download vero da GitHub
+
+- Nessun test esce in rete: i download arrivano da un server locale.
+- Quasi tutti usano `test/support/fake-uci.mjs`, un finto motore deterministico che si può far crashare, tacere o insistere.
+  `aux.test.ts`, `engine.test.ts` e l'ultimo di `human.test.ts` usano i binari veri in `engines/`, e si saltano se mancano.
+- `test/fixtures/` contiene output registrati dai motori veri.
+- La finestra dei test vive in un compositore invisibile. `CHESS_DATA=cartella` fa partire l'app in modo prova: altri dati, nessuna rete esterna, nessuna finestra di sistema.
+
+## Motori
+
+Si gestiscono da **Gestisci motori**: download, aggiornamenti, reti per Leela e Maia, motori aggiunti dal disco, thread e memoria.
+
+- Il catalogo è in `core/catalog.ts`: solo release ufficiali, con i file per ogni sistema dal più veloce al più compatibile.
+- Un eseguibile si installa solo se corrisponde allo SHA-256 pubblicato su GitHub e supera un collaudo (si presenta e gioca una mossa).
+  Le reti non hanno una firma pubblicata: se ne controllano integrità e formato.
+- Lc0 non ha un eseguibile ufficiale per Linux: lì va indicato un `lc0` già presente; le reti si scaricano comunque.
+  Per compilarne uno dai sorgenti ufficiali (solo CPU, serve Podman): `scripts/lc0-linux.sh`.
+- Le reti Maia giocano con un solo nodo: con la ricerca smetterebbero di imitare una persona.
+- «Chi la trova?» mostra la probabilità di ogni mossa per livello (`core/human.ts`). Elo di Lichess, che di solito è più alto di quello FIDE.
+- `core/tested.json` fissa la versione provata di ogni motore: è quella che l'app installa, senza chiedere nulla a GitHub.
+  Le più nuove compaiono come "Prova la …" e si può tornare indietro. Dopo averne verificata una: `npm run provata -- stockfish`.
+- "Valore pezzi" confronta le case con `eval`, che non è UCI standard. Il collaudo lo controlla: se cambia formato spariscono solo ▲▼ e il confronto, il resto usa normali ricerche.
+- Il valore viene da una ricerca di 10.000 nodi senza il pezzo, non da `eval`: quella statica a inizio partita dà 4,9 alla donna bianca e 8,8 alla nera, solo perché muove il Bianco. `eval` serve solo per confrontare le case fra loro.
+- Il metro non è il valore da manuale: oltre un certo vantaggio la scala di Stockfish si schiaccia, e a inizio partita donna e torre risultano vicine. ▲▼ confrontano il pezzo con sé stesso su una casa media.
+- Passando su un pezzo si vede perché vale così: lo si prova su tutte le altre case libere e si separa quanto conta la casa da quanto conta il tipo di pezzo. Togliere gli altri pezzi uno alla volta invece non spiega nulla: domina lo squilibrio di materiale.
+- Ogni motore ha le sue impostazioni: thread, memoria e le opzioni UCI che dichiara. Non influenzano controprova, minaccia e revisione.
+- L'elenco delle versioni resta in cache sei ore: GitHub concede 60 richieste l'ora per indirizzo IP.
+- I dati stanno nella cartella dell'utente (su Linux `~/.config/chess-gui`); con `npm start` in `data/`.
+- `engines.json` serve solo in sviluppo, per importare al primo avvio i binari in `engines/`.
+
+## Tasti
+
+← → mosse · ↑ ↓ inizio/fine · 1–8 gioca la linea n · A pausa · M minaccia · V valore pezzi · U scheda «Chi la trova?» · F gira.
+FEN e PGN si incollano o si trascinano ovunque nella pagina.
+
+## Cosa fanno davvero i motori, e come si comporta la GUI
+
+| Osservato nei log | Scelta |
+|---|---|
+| Le righe `lowerbound`/`upperbound` hanno spesso una PV di 1-2 mosse | Non sostituiscono mai la variante buona: appaiono a lato come dubbio in corso |
+| Lo stesso punteggio vale probabilità diverse da un motore all'altro | Fra motori si confrontano mosse e posti in classifica, non i centesimi |
+| Con un matto trovato arrivano ~250 righe in pochi ms | Il server le accorpa e aggiorna al massimo ogni 80 ms |
+| Il `bestmove` può contraddire l'ultima PV, o venire da una ricerca meno profonda | Viene segnalato |
+| Stockfish 19 multi-thread può proporre una mossa che prende matto in 2 | Controprova: si gioca la mossa e si cerca dalla posizione dopo |
+| Lc0 riusa memoria e albero quando si cambia rete o si torna indietro: livelli diversi davano numeri identici | `ucinewgame` prima di ogni domanda a Maia |
+| Lc0 appiattisce le probabilità (temperatura 1,359) | Per Maia si usa 1, come nell'addestramento |
+| PlentyChess 8 va in segfault se la posizione è uno stallo | Ogni posizione è validata prima di raggiungere un motore |
+| Reckless 0.9 ignora uno `stop` che arriva subito dopo il `go` | Lo `stop` viene ripetuto finché il motore non risponde |
+| Viridithas e GNU Chess non hanno MultiPV; alcuni non danno WDL | L'interfaccia mostra solo ciò che il motore sa dare |
+
+Posizione del matto mancato: `4kb1r/p2B1ppp/4qn2/4p1B1/4P3/1Q6/PPP2PPP/2KR4 b k - 0 15`
+
+L'app desktop non apre porte: finestra e motori si parlano dentro il programma. In versione browser il server ascolta solo su 127.0.0.1 e rifiuta richieste da altre origini. chessground e chessops sono GPL-3.0:
+se distribuisci il programma, va distribuito con la stessa licenza.

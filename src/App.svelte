@@ -1,0 +1,276 @@
+<script lang="ts">
+  import type { Score } from '../shared/types';
+  import { showScore, winPctFor } from '../shared/score';
+  import { engineArrows } from './lib/arrows';
+  import { insights, judgeGame, refuted, type Glyph } from './lib/insight';
+  import { fig, sanOf, toPgn } from './lib/tree';
+  import { posOf } from './lib/tree';
+  import { s, type Tab } from './lib/session.svelte';
+  import Board from './ui/Board.svelte';
+  import Consensus from './ui/Consensus.svelte';
+  import Engine from './ui/Engine.svelte';
+  import EvalBar from './ui/EvalBar.svelte';
+  import Evolution from './ui/Evolution.svelte';
+  import Humans from './ui/Humans.svelte';
+  import Manager from './ui/Manager.svelte';
+  import Mistakes from './ui/Mistakes.svelte';
+  import Moves from './ui/Moves.svelte';
+  import Review from './ui/Review.svelte';
+  import WinButtons from './ui/WinButtons.svelte';
+  import { dragBar } from './lib/winbar';
+
+  const titleBar = window.engineBridge?.bar;
+  s.restore();
+  $effect(() => { s.connect(); });
+  $effect(() => s.sync());
+  $effect(() => s.syncThreat());
+  $effect(() => s.syncXray());
+  $effect(() => s.syncHuman());
+  $effect(() => s.persist());
+
+  let importing = $state(false), text = $state(''), toast = $state(''), bar = $state(48);
+
+  const on = $derived(s.engines.filter(e => s.active.includes(e.id) && e.available));
+  const lead = $derived(s.primary ? s.views[s.primary]?.snap : undefined);
+  const white = $derived(s.node.fen.split(' ')[1] === 'w');
+  const bestMove = $derived(lead?.lines[0]?.pv[0]);
+  const check = $derived(bestMove ? s.verdicts[bestMove] : undefined);
+  const failed = $derived(!!check && !!lead && refuted(lead.lines[0].score, check.score, white));
+  // Controprova: aspetta che la prima scelta resti ferma un attimo, poi la mette alla prova una volta.
+  $effect(() => {
+    const m = bestMove;
+    if (!m || !s.hasAux || s.ended || check) return;
+    const t = setTimeout(() => s.verify(m), 600);
+    return () => clearTimeout(t);
+  });
+  const notes = $derived(insights(s.node.fen, lead, on.filter(e => e.id !== s.primary).flatMap(e => {
+    const snap = s.views[e.id]?.snap; return snap ? [{ name: e.name, snap, human: e.human }] : [];
+  }), check));
+
+  const threatGain = $derived.by(() => {
+    const t = s.threat?.threat;
+    return t ? winPctFor(t.after, !white) - winPctFor(t.before, !white) : 0;
+  });
+
+  const arrows = $derived.by(() => {
+    if (s.preview || !s.running) return [];
+    const p = on.find(e => e.id === s.primary);
+    const out = engineArrows(p && { slot: p.slot, snap: lead }, on.filter(e => e !== p).map(e => ({ slot: e.slot, move: s.views[e.id]?.snap?.lines[0]?.pv[0] })), white);
+    if (s.threat?.threat && threatGain >= 8) out.push({ uci: s.threat.threat.pv[0], color: 'threat', width: .17 });
+    return out;
+  });
+
+  const game = $derived(judgeGame(s.review, s.reviewLine, s.tree.root.ply));
+  const judged = $derived(game.moves);
+  const glyphs = $derived(new Map<number, Glyph>(judged.flatMap(j => j.glyph ? [[j.id, j.glyph] as const] : [])));
+
+  const ended = $derived.by((): Score | undefined => {
+    if (!s.ended) return undefined;
+    return posOf(s.node.fen).isCheckmate() ? { mate: white ? -1 : 1 } : { cp: 0 };
+  });
+  const ending = $derived.by(() => {
+    if (!s.ended) return '';
+    const p = posOf(s.node.fen);
+    return p.isCheckmate() ? `Scacco matto: vince il ${white ? 'nero' : 'bianco'}.` : p.isStalemate() ? 'Stallo: patta.' : 'Patta per materiale insufficiente.';
+  });
+
+  function load(t: string) { if (s.load(t)) { importing = false; text = ''; } }
+  async function copy(t: string, what: string) {
+    try { await navigator.clipboard.writeText(t); toast = `${what} copiato`; } catch { toast = 'Copia non riuscita'; }
+    setTimeout(() => (toast = ''), 1800);
+  }
+  async function drop(e: DragEvent) {
+    const f = e.dataTransfer?.files[0];
+    if (!f) return;
+    e.preventDefault();
+    load(await f.text());
+  }
+  const typing = (e: Event) => e.target instanceof HTMLElement && !!e.target.closest('textarea, select, input');
+  function paste(e: ClipboardEvent) { if (!s.managing && !typing(e)) load(e.clipboardData?.getData('text') ?? ''); }
+  // Un archivio di partite intero non ha senso nella casella di testo: si carica subito.
+  function pasteBig(e: ClipboardEvent) {
+    const t = e.clipboardData?.getData('text') ?? '';
+    if (t.length > 20_000) { e.preventDefault(); load(t); }
+  }
+  const TABS: [Tab, string, string][] = [
+    ['human', 'Chi la trova?', 'Quali mosse giocherebbe una persona, livello per livello (U)'],
+    ['compare', 'Confronto', 'Quali mosse vuole ogni motore'],
+    ['time', 'Nel tempo', 'Come cambia idea ogni motore mentre pensa'],
+    ['game', 'Partita', 'Revisione della partita: grafico ed errori'],
+  ];
+  function key(e: KeyboardEvent) {
+    if (s.managing || typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
+    const line = /^[1-8]$/.test(e.key) ? lead?.lines[Number(e.key) - 1] : undefined;
+    if (line) s.play(line.pv[0]);
+    else if (e.key === 'ArrowLeft') s.go(s.node.parent);
+    else if (e.key === 'ArrowRight') s.go(s.node.children[0]);
+    else if (e.key === 'ArrowUp' || e.key === 'Home') s.first();
+    else if (e.key === 'ArrowDown' || e.key === 'End') s.last();
+    else if (e.key === 'f') s.orientation = s.orientation === 'white' ? 'black' : 'white';
+    else if (e.key === 'a') s.running = !s.running;
+    else if (e.key === 'm') s.threatOn = !s.threatOn;
+    else if (e.key === 'u') s.tab = s.shown === 'human' ? 'time' : 'human';
+    else if (e.key === 'v' && (s.hasAux || s.xrayOn)) s.xrayOn = !s.xrayOn;
+    else return;
+    e.preventDefault();
+  }
+</script>
+
+<svelte:window onkeydown={key} onpaste={paste} ondrop={drop} ondragover={e => e.preventDefault()} />
+
+<Manager />
+<main style:--bar="{bar}px" class:titled={titleBar} class:mac={titleBar?.native}>
+  <section class="panel setup" aria-label="Motori" bind:offsetHeight={bar} use:dragBar={titleBar}>
+    <div class="chips">
+      {#each s.engines as e (e.id)}
+        <button aria-pressed={s.active.includes(e.id)} disabled={!e.available} onclick={() => s.toggle(e.id)} title={e.available ? '' : 'File non trovato: apri Gestisci motori'}>
+          <i class="dot" style:background="var(--e{e.slot})"></i>{e.name}</button>
+      {/each}
+      <button class="quiet" onclick={() => s.openManager()}>Gestisci motori</button>
+    </div>
+    <div class="opts">
+      <label>Linee <select bind:value={s.multipv}>{#each [1, 2, 3, 4, 5, 8] as n (n)}<option value={n}>{n}</option>{/each}</select></label>
+      <label>Tempo <select bind:value={s.movetime}>
+        <option value={5000}>5 s</option><option value={30000}>30 s</option><option value={120000}>2 min</option><option value={null}>Senza limite</option></select></label>
+      <button class:primary={!s.running} onclick={() => (s.running = !s.running)} title="A">{s.running ? 'Pausa' : 'Analizza'}</button>
+    </div>
+    <WinButtons />
+  </section>
+  <div class="left">
+    <div class="boardrow">
+      <EvalBar score={ended ?? (failed ? check?.score : lead?.lines[0]?.score)} orientation={s.orientation} />
+      <Board fen={s.preview?.fen ?? s.node.fen} last={s.preview?.uci ?? s.node.uci} orientation={s.orientation} {arrows}
+        xray={s.preview || !s.xrayOn || !s.xray?.values ? null : s.xray} frozen={!!s.preview} onmove={u => s.play(u)} />
+    </div>
+    <div class="controls">
+      <button onclick={() => s.first()} aria-label="Inizio">⏮</button>
+      <button onclick={() => s.go(s.node.parent)} aria-label="Indietro">◀</button>
+      <button onclick={() => s.go(s.node.children[0])} aria-label="Avanti">▶</button>
+      <button onclick={() => s.last()} aria-label="Fine">⏭</button>
+      <button onclick={() => (s.orientation = s.orientation === 'white' ? 'black' : 'white')} title="F">Gira</button>
+      <span class="sp"></span>
+      <button aria-pressed={s.threatOn} disabled={!s.hasAux} onclick={() => (s.threatOn = !s.threatOn)} title="Cosa farebbe l'avversario se toccasse a lui (M)">Minaccia</button>
+      <button aria-pressed={s.xrayOn} disabled={!s.hasAux && !s.xrayOn} onclick={() => (s.xrayOn = !s.xrayOn)} title={s.hasAux ? 'Quanto vale ogni pezzo in questa posizione (V)' : 'Serve Stockfish'}>Valore pezzi</button>
+    </div>
+    {#if s.threatOn && s.threat}
+      <p class="hint">
+        {#if s.threat.threat}
+          {#if threatGain >= 8}<b class="badt">Minaccia {fig(sanOf(s.node.fen.replace(/ [wb] /, white ? ' b ' : ' w ').replace(/ [a-h][36] /, ' - '), s.threat.threat.pv[0]))}</b>: guadagnerebbe {threatGain.toFixed(0)} punti.
+          {:else}Nessuna minaccia seria.{/if}
+        {:else}{s.threat.reason}{/if}
+      </p>
+    {/if}
+    {#if s.xrayOn && s.xray}
+      <p class="hint" title="Valore in pedoni, ricavato togliendo il pezzo. “Matto”: senza quel pezzo c’è matto. I decimali ballano un po’.">{s.xray.values ? `Passa su un pezzo per sapere perché vale così. ${s.xray.compared ? '▲ sta meglio lì che altrove, ▼ peggio.' : 'Questa versione di Stockfish non permette il confronto fra case: mancano ▲ e ▼.'}` : s.xray.reason}</p>
+    {/if}
+  </div>
+
+  <div class="mid">
+    {#if !s.connected}<p class="panel msg">Collegamento al server…</p>{/if}
+    {#if s.error}<p class="panel msg badt" role="alert">{s.error} <button class="bare" onclick={() => (s.error = '')}>Chiudi</button></p>{/if}
+
+    <section class="panel analysis">
+    <div class="verdict" aria-live="off">
+      {#if ending}<p class="lead">{ending}</p>
+      {:else if !on.length}<p>{s.engines.length ? 'Scegli almeno un motore qui sopra.' : 'Nessun motore installato: scaricane uno da «Gestisci motori».'}</p>
+      {:else if !s.running}<p>Analisi in pausa.</p>
+      {:else if lead?.lines[0]}
+        <p class="lead" class:struck={failed}><span class="num">{showScore(lead.lines[0].score, !!on.find(e => e.id === s.primary)?.human)}</span> {fig(sanOf(s.node.fen, lead.lines[0].pv[0]))}</p>
+        {#each notes as n (n.text)}<p class={n.tone}>{n.text}</p>{/each}
+      {:else}<p class="muted">Sto pensando…</p>{/if}
+    </div>
+
+    {#if !s.ended && s.running}
+      {#each on as e (e.id)}<Engine info={e} view={s.views[e.id]} />{/each}
+    {/if}
+    </section>
+  </div>
+
+  <div class="right">
+    <section class="panel game">
+      <header>
+        <button class="quiet" onclick={() => (importing = !importing)} aria-expanded={importing}>Importa</button>
+        <button class="quiet" onclick={() => copy(toPgn(s.tree), 'PGN')}>Copia PGN</button>
+        <button class="quiet" onclick={() => copy(s.node.fen, 'FEN')}>Copia FEN</button>
+        <button class="quiet" onclick={() => s.reset()}>Nuova</button>
+        {#if toast}<span class="muted small" role="status">{toast}</span>{/if}
+      </header>
+      {#if importing}
+        <div class="import">
+          <textarea bind:value={text} onpaste={pasteBig} rows="5" placeholder="Incolla una FEN o un PGN, oppure trascina un file"></textarea>
+          <button class="primary" disabled={!text.trim()} onclick={() => load(text)}>Carica</button>
+        </div>
+      {/if}
+      {#if s.games.length}
+        <select class="games" aria-label="Partita" onchange={e => s.games[Number(e.currentTarget.value)].load()}>
+          {#each s.games as g, i (i)}<option value={i}>{g.label}</option>{/each}</select>
+      {:else if s.tree.headers.get('White') && s.tree.headers.get('White') !== '?'}
+        <p class="names">{s.tree.headers.get('White')} – {s.tree.headers.get('Black')} {s.tree.headers.get('Result') ?? ''}</p>
+      {/if}
+      <Moves {glyphs} />
+    </section>
+    <section class="panel extra">
+      <nav class="tabs" aria-label="Approfondimenti">
+        {#each TABS as [id, name, title] (id)}<button aria-pressed={s.shown === id} onclick={() => (s.tab = id)} {title}>{name}</button>{/each}
+      </nav>
+      <div class="body">
+        {#if s.shown === 'game'}
+          {#if s.tree.root.children.length}<Review {judged} values={game.values} /><Mistakes {judged} />
+          {:else}<p class="muted">Gioca qualche mossa o importa una partita: qui la puoi far analizzare tutta.</p>{/if}
+        {:else if s.ended}<p class="muted">La partita è finita: non c’è più nulla da analizzare.</p>
+        {:else if s.shown === 'human'}
+          {#if s.levels.length}<Humans {lead} />
+          {:else}<p class="muted">Mostra quali mosse giocherebbe una persona, livello per livello. Servono le reti Maia.</p><button onclick={() => s.openManager('lc0')}>Installa le reti Maia</button>{/if}
+        {:else if !s.running}<p class="muted">Analisi in pausa.</p>
+        {:else if s.shown === 'compare'}
+          {#if on.length > 1}<Consensus engines={on} />{:else}<p class="muted">Accendi un secondo motore, in alto, per confrontare le loro scelte.</p>{/if}
+        {:else if on.length}<Evolution engines={on} />
+        {:else}<p class="muted">Nessun motore acceso.</p>{/if}
+      </div>
+    </section>
+  </div>
+</main>
+
+<style>
+  /* Tre blocchi alti uguali: scacchiera, analisi, partita. Scorre il contenuto, mai la pagina, e nulla si sposta mentre i motori pensano. */
+  main {
+    display: grid; grid-template-columns: max(340px, calc(round(down, min(100vh - 124px - var(--bar), 46vw - 32px, 100vw - 728px), 8px) + 32px)) minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr);
+    gap: 12px 16px; padding: 12px; height: 100vh;
+  }
+  /* La larghezza della scacchiera è un multiplo di 8, come la disegna chessground: così i bordi combaciano. */
+  /* Con tanti motori la barra va a capo, e la scacchiera si regola sulla sua altezza. */
+  .setup { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; padding: 6px 8px; }
+  .chips, .opts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; } .opts { margin-left: auto; gap: 14px; } .opts label { color: var(--ink2); } .opts select { color: var(--ink); margin-left: 2px; }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; } .chips [aria-pressed=false] .dot { opacity: .45; }
+  .left { min-width: 0; overflow: hidden auto; }
+  .boardrow { display: grid; grid-template-columns: 24px 1fr; gap: 8px; }
+  .controls { display: flex; gap: 4px; margin: 8px 0 0 32px; } .sp { flex: 1; }
+  .hint { margin: 6px 0 0 32px; font-size: 12px; line-height: 1.4; color: var(--ink2); }
+  .mid, .right { display: flex; flex-direction: column; gap: 12px; min-height: 0; min-width: 0; }
+  .analysis { flex: 1; min-height: 0; overflow-y: auto; }
+  .verdict { padding: 14px 16px; min-height: 136px; } .verdict p { margin: 3px 0; } .verdict .lead { font-size: 26px; font-weight: 650; line-height: 1.2; margin: 0 0 6px; }
+  .struck { text-decoration: line-through; text-decoration-color: var(--bad); text-decoration-thickness: 2px; }
+  .good { color: var(--good); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+  .small { font-size: 12px; } .msg { margin: 0; padding: 9px 11px; } .badt { color: var(--bad); }
+  .game { display: flex; flex-direction: column; flex: 1; min-height: 0; } .game header { display: flex; flex-wrap: wrap; align-items: center; padding: 6px 8px; border-bottom: 1px solid var(--line); } .game header button { padding-inline: 6px; }
+  .import { padding: 10px 14px 0; display: grid; gap: 6px; } textarea { width: 100%; background: var(--sunken); border: 1px solid var(--line); border-radius: 6px; padding: 7px; resize: vertical; }
+  .games { margin: 10px 14px 0; min-width: 0; } .names { margin: 10px 14px 0; font-weight: 600; }
+  .extra { display: flex; flex-direction: column; flex: 0 0 clamp(240px, 44%, 400px); min-height: 0; }
+  .tabs { display: flex; flex-wrap: wrap; padding: 0 6px; border-bottom: 1px solid var(--line); }
+  .tabs button { background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 7px; margin-bottom: -1px; color: var(--ink2); font-size: 13px; }
+  .tabs button:hover { color: var(--ink); } .tabs [aria-pressed=true] { color: var(--ink); font-weight: 600; border-color: var(--accent); }
+  .body { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 14px; } .body > p { margin: 0 0 10px; }
+  /* La barra fa anche da barra del titolo: attaccata ai bordi e sempre in vista. */
+  .titled .setup { position: sticky; top: 0; z-index: 30; margin: -12px -12px 0; padding: 0 0 0 10px; border-width: 0 0 1px; border-radius: 0; flex-wrap: nowrap; align-items: flex-start; user-select: none; cursor: default; }
+  .titled .chips { flex: 1; min-width: 0; padding: 7px 0; } .titled .opts { flex-wrap: nowrap; padding: 7px 0; white-space: nowrap; }
+  .titled { grid-template-columns: max(340px, calc(round(down, min(100vh - 112px - var(--bar), 46vw - 32px, 100vw - 728px), 8px) + 32px)) minmax(0, 1fr) minmax(0, 1fr); }
+  .mac .setup { padding: 0 10px 0 84px; }
+  /* Finestra stretta: tutto in una colonna accanto alla scacchiera, che resta ferma in vista. */
+  @media (max-width: 1080px) {
+    main, .titled { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: none; height: auto; align-items: start; }
+    .left { grid-row: 2 / span 2; position: sticky; top: 12px; } .mid, .right { grid-column: 2; } .game { max-height: 320px; } .extra { flex: none; min-height: 240px; }
+    .titled .left { top: calc(var(--bar) + 12px); }
+  }
+  @media (max-width: 900px) { .titled .setup { flex-wrap: wrap; row-gap: 0; } .titled .chips { order: 3; flex: 1 1 100%; padding-top: 0; } .titled .opts { margin-left: 0; flex: 1; } }
+  @media (max-width: 760px) { main, .titled { grid-template-columns: minmax(0, 1fr); } .left { grid-row: auto; position: static; } .mid, .right { grid-column: 1; } }
+</style>

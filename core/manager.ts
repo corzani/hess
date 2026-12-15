@@ -1,0 +1,331 @@
+import { EventEmitter } from 'node:events';
+import { basename, dirname, join } from 'node:path';
+import type { ClientMsg, ManagerState, ManagerTask, OptionDef } from '../shared/types.ts';
+import { cleanOption, parseOption } from '../shared/uci.ts';
+import TESTED from './tested.json' with { type: 'json' };
+import { staticEval } from './aux.ts';
+import { ENGINES, NETS, cleanVersion, compareVersions, pickAssets, platformKey, type Build, type CatalogEngine, type CatalogNet, type CpuTarget, type Release } from './catalog.ts';
+import { checkNet, download, unpack } from '#host/download.ts';
+import { UciProcess } from '#host/process.ts';
+import type { Entry, Registry } from './registry.ts';
+import { cores, exists, getJson, mkdir, randomId, readText, remove, rename, thisMachine, writeText } from '#host/sys.ts';
+
+/** Collaudo: il motore deve presentarsi e cercare davvero. Con la CPU sbagliata muore qui, non in mano all'utente. */
+async function probe(path: string, args: string[], o: { options?: Record<string, string>; search: boolean }): Promise<{ name: string; options: Set<string>; defs: OptionDef[]; noEval: boolean }> {
+  const p = new UciProcess(path, args);
+  try {
+    const hello = await p.request('uci', l => l.trim() === 'uciok', 30_000);
+    const name = hello.find(l => l.startsWith('id name '))?.slice(8).trim() ?? basename(path);
+    for (const [k, v] of Object.entries(o.options ?? {})) p.setOption(k, v);
+    if (o.search) {
+      await p.request('isready', l => l.trim() === 'readyok', 180_000);
+      const out = await p.request('position startpos\ngo nodes 50', l => l.startsWith('bestmove'), 120_000);
+      if (!/^bestmove [a-h][1-8]/.test(out.at(-1)!)) throw new Error('non ha proposto una mossa');
+    }
+    let noEval = false;
+    // Il resto dell'app si basa su UCI; "eval" no. Se cambia, "Valore pezzi" perde solo il confronto fra case.
+    if (o.search && /^Stockfish\b/.test(name)) noEval = await staticEval(p, START).then(v => v === null, () => true);
+    return { noEval, name, options: new Set(p.options), defs: hello.flatMap(l => parseOption(l) ?? []) };
+  } finally { p.kill(); }
+}
+
+// GitHub concede 60 richieste l'ora per indirizzo IP: l'elenco delle versioni si tiene su disco.
+const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+const CACHE_MS = 6 * 60 * 60_000;
+
+/** Installa, aggiorna e rimuove motori e reti. Uno solo per processo; emette "state". */
+export class Manager extends EventEmitter {
+  canPick = false;
+  private reg: Registry;
+  private target: CpuTarget;
+  private tasks = new Map<string, ManagerTask & { abort?: AbortController }>();
+  private releases = new Map<string, { at: number; list: Release[] }>();
+  /** opzioni dichiarate, per eseguibile: cambiano solo se cambia il file */
+  private defs = new Map<string, { list: OptionDef[]; error?: string }>();
+  private cacheFile: string;
+  private lc0Turn: Promise<void> = Promise.resolve();
+  private checking = false;
+  private offline = '';
+  private lastEmit = 0;
+  private timer: NodeJS.Timeout | null = null;
+
+  private tested: Record<string, Release[]>;
+
+  constructor(reg: Registry, target = thisMachine(), tested: Record<string, Release[]> = TESTED) {
+    super();
+    this.setMaxListeners(0);
+    this.reg = reg; this.target = target; this.tested = tested;
+    this.cacheFile = join(reg.dir, 'versioni.json');
+    try { this.releases = new Map(JSON.parse(readText(this.cacheFile) ?? '[]')); } catch { /* prima volta */ }
+    reg.on('change', () => this.changed());
+  }
+
+  private changed() { this.emit('state'); this.lastEmit = Date.now(); }
+  private soon() { // avanzamento: al massimo cinque volte al secondo
+    if (this.timer) return;
+    this.timer = setTimeout(() => { this.timer = null; this.changed(); }, Math.max(0, 200 - (Date.now() - this.lastEmit)));
+  }
+
+  state(): ManagerState {
+    const { engines, lc0, threads, hash } = this.reg.data;
+    return {
+      engines: ENGINES.map(c => {
+        const mine = c.nets ? lc0 && { ...lc0, managed: this.reg.owns(lc0.path), ok: exists(this.reg.abs(lc0.path)) }
+          : (e => e && { noEval: e.noEval, version: e.version, build: e.build, managed: this.reg.owns(e.path), ok: this.reg.available(e) })(engines.find(e => e.id === c.id));
+        const builds = c.builds.filter(b => b.assets[platformKey(this.target)]).map(b => {
+          const { tested: p, newer: n } = this.choices(c, b);
+          return { id: b.id, label: b.label, version: p && cleanVersion(p.tag), mb: p && p.assets[0].size / 1e6, newer: n && cleanVersion(n.tag), newerMb: n && n.assets[0].size / 1e6 };
+        });
+        const good = (builds.find(b => b.id === mine?.build) ?? builds[0])?.version;
+        const d = mine?.version && good ? Math.sign(compareVersions(mine.version, good)) : null;
+        return {
+          id: c.id, name: c.name, about: c.about, license: c.license, home: `https://github.com/${c.repo}`, nets: !!c.nets, builds,
+          blocked: builds.length ? undefined : c.unsupported?.[this.target.platform] ?? 'Nessuna versione pubblicata per questo sistema.',
+          installed: mine ? { version: mine.version, managed: mine.managed, ok: mine.ok, build: mine.build, noEval: 'noEval' in mine && !!mine.noEval, vs: d === null ? 'unknown' as const : d < 0 ? 'older' as const : d > 0 ? 'newer' as const : 'tested' as const } : undefined,
+        };
+      }),
+      nets: NETS.map(n => ({ id: n.id, name: n.name, group: n.group, about: n.about, mb: n.mb, recommended: !!n.recommended, installed: engines.some(e => e.net === n.id) })),
+      entries: engines.map(e => {
+        const d = this.defs.get(e.path);
+        return {
+          id: e.id, name: e.name, path: this.reg.abs(e.path), ok: this.reg.available(e), parent: e.net && 'lc0', net: e.net,
+          custom: !e.source && !ENGINES.some(c => c.id === e.id), threads: e.threads ?? null, hash: e.hash ?? null, fixedNodes: !!e.nodes,
+          options: d?.list.map(o => ({ ...o, value: e.options?.[o.name] ?? o.def })), optionsError: d?.error,
+        };
+      }),
+      tasks: [...this.tasks.values()].map(({ abort: _a, ...t }) => t),
+      threads, hash, cores: cores(), checking: this.checking, offline: this.offline, canPick: this.canPick, dir: this.reg.dir,
+    };
+  }
+
+  /** La versione provata è scritta nell'app; quella più nuova, se c'è, la dice GitHub. */
+  private choices(c: CatalogEngine, b: Build) {
+    const tested = pickAssets(b, this.tested[c.id] ?? [], this.target);
+    const last = pickAssets(b, this.releases.get(c.repo)?.list ?? [], this.target);
+    const newer = last && (!tested || compareVersions(cleanVersion(last.tag), cleanVersion(tested.tag)) > 0) ? last : null;
+    return { tested: tested ?? undefined, newer: newer ?? undefined };
+  }
+
+  /** Chiede a GitHub se ci sono versioni più nuove. Succede solo quando si apre il gestore, e può fallire senza danni. */
+  async refresh() {
+    if (this.checking) return;
+    this.checking = true; this.offline = ''; this.changed();
+    const wanted = ENGINES.filter(c => c.builds.some(b => b.assets[platformKey(this.target)]));
+    const r = await Promise.allSettled(wanted.map(c => this.releasesOf(c)));
+    const bad = r.find(x => x.status === 'rejected');
+    this.checking = false;
+    this.offline = bad ? String((bad.reason as Error).message) : '';
+    this.changed();
+  }
+  private async releasesOf(c: CatalogEngine): Promise<Release[]> {
+    const hit = this.releases.get(c.repo);
+    if (hit && Date.now() - hit.at < CACHE_MS) return hit.list;
+    let res: { status: number; json: unknown };
+    try { res = await getJson(`https://api.github.com/repos/${c.repo}/releases?per_page=10`); }
+    catch { throw new Error('GitHub non è raggiungibile: controlla la connessione.'); }
+    if (res.status === 403 || res.status === 429) throw new Error('GitHub ha messo un limite temporaneo alle richieste: riprova fra un\'ora.');
+    if (!res.json) throw new Error(`GitHub ha risposto ${res.status}.`);
+    const list = (res.json as Release[]).filter(r => !r.draft && !r.prerelease).map((r): Release => ({
+      tag_name: r.tag_name, draft: false, prerelease: false,
+      assets: r.assets.map(a => ({ name: a.name, size: a.size, digest: a.digest, browser_download_url: a.browser_download_url })),
+    }));
+    this.releases.set(c.repo, { at: Date.now(), list });
+    try { writeText(this.cacheFile, JSON.stringify([...this.releases])); } catch { /* è solo una cache */ }
+    return list;
+  }
+
+  private async task(id: string, label: string, f: (t: ManagerTask, s: AbortSignal) => Promise<void>) {
+    const old = this.tasks.get(id);
+    if (old && !old.error) return;
+    const abort = new AbortController();
+    const t: ManagerTask & { abort?: AbortController } = { id, label, phase: 'Preparo', done: 0, total: 0, abort };
+    this.tasks.set(id, t); this.changed();
+    try { await f(t, abort.signal); this.tasks.delete(id); }
+    catch (e) {
+      if (abort.signal.aborted) this.tasks.delete(id);
+      else { t.error = (e as Error).message; t.abort = undefined; }
+    }
+    this.changed();
+  }
+  cancel(id: string) {
+    const t = this.tasks.get(id);
+    if (!t) return;
+    if (t.error) { this.tasks.delete(id); this.changed(); } else t.abort?.abort();
+  }
+
+  install(id: string, buildId?: string, newer = false) {
+    const c = ENGINES.find(e => e.id === id);
+    const b = c?.builds.find(x => x.id === (buildId ?? c.builds[0].id));
+    if (!c || !b) return Promise.resolve();
+    return this.task(id, c.name, (t, s) => this.doInstall(c, b, t, s, newer));
+  }
+
+  private async doInstall(c: CatalogEngine, b: Build, t: ManagerTask, signal: AbortSignal, newer = false) {
+    const pick = this.choices(c, b)[newer ? 'newer' : 'tested'];
+    if (!pick) throw new Error('nessun file adatto a questo computer nelle ultime versioni');
+    const version = cleanVersion(pick.tag);
+    const tmp = join(this.reg.dir, 'tmp', randomId(6));
+    await mkdir(tmp);
+    try {
+      let last: Error | null = null;
+      for (const a of pick.assets) {
+        const sha256 = /^sha256:([0-9a-f]{64})$/i.exec(a.digest ?? '')?.[1];
+        if (!sha256) { last = new Error('il progetto non pubblica la firma SHA-256 di questo file: non lo installo'); continue; }
+        t.phase = 'Scarico'; t.done = 0; t.total = a.size;
+        const file = join(tmp, 'file');
+        await download(a.browser_download_url, file, { sha256, signal, progress: (d, n) => { t.done = d; t.total = n || a.size; this.soon(); } });
+        t.phase = 'Collaudo'; this.changed();
+        const out = join(tmp, 'x');
+        await remove(out);
+        try {
+          const exe = await unpack(file, a.name, out, c.exe, this.target.platform === 'win32');
+          // Leela senza rete non può cercare: qui basta che si presenti, la ricerca si prova con la rete.
+          const { name, noEval } = await probe(exe, [], { search: !c.nets });
+          signal.throwIfAborted();
+          const home = join(this.reg.dir, 'engines', `${c.id}-${version}-${randomId(3)}`);
+          await mkdir(dirname(home));
+          await rename(out, home);
+          this.adopt(c, join(home, exe.slice(out.length + 1)), name, version, b.id, noEval);
+          return;
+        } catch (e) { if (signal.aborted) throw e; last = new Error(`${a.name}: ${(e as Error).message}`); }
+      }
+      throw last ?? new Error('installazione non riuscita');
+    } finally { await remove(tmp).catch(() => {}); }
+  }
+
+  private adopt(c: CatalogEngine, exe: string, name: string, version: string | undefined, build: string | undefined, noEval = false) {
+    const path = this.reg.rel(exe);
+    if (c.nets) {
+      const old = this.reg.data.lc0?.path;
+      this.reg.data.lc0 = { path, version, build };
+      for (const e of this.reg.data.engines) if (e.net) e.path = path;
+      this.reg.commit();
+      if (old) void this.trash(old);
+    } else {
+      const old = this.reg.data.engines.find(e => e.id === c.id);
+      // Un aggiornamento non deve far perdere le impostazioni.
+      this.reg.put({ id: c.id, name, path, source: c.id, version, build, stockfish: c.id === 'stockfish', noEval: noEval || undefined, options: old?.options, threads: old?.threads, hash: old?.hash });
+      if (old) void this.trash(old.path);
+    }
+  }
+  /** Cancella solo ciò che l'app stessa ha installato, dopo aver lasciato ai processi il tempo di chiudersi. */
+  private async trash(path: string) {
+    if (!this.reg.owns(path)) return;
+    const [kind, first] = this.reg.rel(this.reg.abs(path)).split(/[\\/]/);
+    if (!first) return;
+    await new Promise(r => setTimeout(r, 1200));
+    await remove(join(this.reg.dir, kind, first)).catch(() => {});
+  }
+
+  /** Scarica una rete; se Leela manca ed è installabile, prima installa Leela. */
+  addNet(id: string, buildId?: string) {
+    const n = NETS.find(x => x.id === id);
+    if (!n) return Promise.resolve();
+    return this.task(id, n.name, async (t, signal) => {
+      // Più reti chieste insieme: Leela si installa una volta sola, le altre aspettano.
+      const before = this.lc0Turn; let free = () => {};
+      this.lc0Turn = new Promise(r => (free = r));
+      await before;
+      try { if (!this.reg.data.lc0 || !exists(this.reg.abs(this.reg.data.lc0.path))) {
+        const c = ENGINES.find(e => e.nets)!;
+        const b = c.builds.find(x => x.id === buildId) ?? c.builds[0];
+        if (!b.assets[platformKey(this.target)]) throw new Error('prima indica il tuo eseguibile di Leela (lc0)');
+        await this.doInstall(c, b, t, signal);
+      } } finally { free(); }
+      signal.throwIfAborted();
+      await this.doNet(n, t, signal);
+    });
+  }
+  private async doNet(n: CatalogNet, t: ManagerTask, signal: AbortSignal) {
+    const tmp = join(this.reg.dir, 'tmp', randomId(6));
+    const file = join(this.reg.dir, 'nets', basename(new URL(n.url).pathname));
+    await mkdir(tmp); await mkdir(dirname(file));
+    try {
+      const part = join(tmp, 'net.pb.gz');
+      t.phase = 'Scarico la rete'; t.done = 0; t.total = n.mb * 1e6;
+      await download(n.url, part, { signal, progress: (d, all) => { t.done = d; t.total = all || t.total; this.soon(); } });
+      t.phase = 'Collaudo'; this.changed();
+      await checkNet(part);
+      const { path } = this.reg.data.lc0!;
+      await probe(this.reg.abs(path), [], { options: { WeightsFile: part }, search: true });
+      signal.throwIfAborted();
+      await rename(part, file);
+      this.reg.put({ id: `net-${n.id}`, name: n.name, path, source: 'lc0', net: n.id, options: { WeightsFile: this.reg.rel(file) }, maxThreads: 2, nodes: n.nodes });
+    } finally { await remove(tmp).catch(() => {}); }
+  }
+
+  /** Motore scelto dall'utente sul disco. Se accetta reti Leela, diventa il nostro lc0. */
+  addCustom(path: string) {
+    return this.task('custom', basename(path), async t => {
+      t.phase = 'Collaudo'; this.changed();
+      const { name, options } = await probe(path, [], { search: false }).catch(e => { throw new Error(`non sembra un motore UCI (${(e as Error).message})`); });
+      if (options.has('WeightsFile')) {
+        const lc0 = ENGINES.find(e => e.nets)!;
+        this.adopt(lc0, path, name, cleanVersion(name), undefined);
+        return;
+      }
+      const { noEval } = await probe(path, [], { search: true });
+      this.reg.put({ id: `custom-${randomId(4)}`, name, path, stockfish: /^Stockfish\b/.test(name), noEval: noEval || undefined });
+    });
+  }
+
+  remove(id: string) {
+    const isLc0 = ENGINES.find(e => e.nets)!.id === id;
+    if (isLc0) { // con Leela se ne vanno anche le voci che la usano, reti comprese
+      const { lc0, engines } = this.reg.data;
+      const gone = engines.filter(e => e.net);
+      this.reg.data.engines = engines.filter(e => !e.net);
+      delete this.reg.data.lc0;
+      this.reg.commit();
+      if (lc0) void this.trash(lc0.path);
+      for (const e of gone) void this.trash(e.options!.WeightsFile);
+      return;
+    }
+    const e = this.reg.data.engines.find(x => x.id === id || (x.net && x.net === id));
+    if (!e) return;
+    this.reg.remove(e.id);
+    void this.trash(e.net ? e.options!.WeightsFile : e.path);
+  }
+
+  /** Chiede al motore quali opzioni ha, la prima volta che se ne apre la scheda. */
+  async loadOptions(id: string) {
+    const e = this.reg.data.engines.find(x => x.id === id);
+    if (!e || !this.reg.available(e) || this.defs.get(e.path)?.list.length) return;
+    try { this.defs.set(e.path, { list: (await probe(this.reg.abs(e.path), e.args ?? [], { search: false })).defs }); }
+    catch (err) { this.defs.set(e.path, { list: [], error: (err as Error).message }); }
+    this.changed();
+  }
+  configure(m: Extract<ClientMsg, { t: 'mgr-config' }>) {
+    const e = this.reg.data.engines.find(x => x.id === m.id);
+    if (!e) return;
+    const int = (v: number | null, lo: number, hi: number) => v === null || !Number.isFinite(v) ? undefined : Math.min(hi, Math.max(lo, Math.trunc(v)));
+    if (m.threads !== undefined) e.threads = int(m.threads, 1, cores());
+    if (m.hash !== undefined) e.hash = int(m.hash, 16, 65536);
+    if (m.option) {
+      const d = this.defs.get(e.path)?.list.find(o => o.name === m.option!.name);
+      if (!d) return;
+      const v = m.option.value === null ? d.def : cleanOption(d, m.option.value);
+      const next = { ...e.options };
+      if (v === d.def) delete next[d.name];
+      else if (v !== null) next[d.name] = v;
+      e.options = next;
+    }
+    this.reg.commit();
+  }
+  resetConfig(id: string) {
+    const e = this.reg.data.engines.find(x => x.id === id);
+    if (!e) return;
+    delete e.threads; delete e.hash;
+    e.options = e.options?.WeightsFile ? { WeightsFile: e.options.WeightsFile } : undefined;
+    this.reg.commit();
+  }
+
+  settings(threads: number, hash: number) {
+    this.reg.data.threads = Math.min(cores(), Math.max(1, Math.trunc(threads) || 1));
+    this.reg.data.hash = Math.min(65536, Math.max(16, Math.trunc(hash) || 256));
+    this.reg.commit();
+  }
+}
+
+export const entryOptions = (reg: Registry, e: Entry): Record<string, string> =>
+  Object.fromEntries(Object.entries(e.options ?? {}).map(([k, v]) => [k, k === 'WeightsFile' ? reg.abs(v) : v]));

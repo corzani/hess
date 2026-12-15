@@ -1,0 +1,138 @@
+<script lang="ts">
+  import { Chessground } from 'chessground';
+  import type { Api } from 'chessground/api';
+  import type { Key } from 'chessground/types';
+  import { chessgroundDests } from 'chessops/compat';
+  import { untrack } from 'svelte';
+  import type { Xray } from '../../shared/types';
+  import { layoutArrows, type Arrow } from '../lib/arrows';
+  import { posOf } from '../lib/tree';
+  import { explain, round, vital, worths } from '../lib/worth';
+
+  let { fen, last, orientation, arrows, xray, frozen, onmove }: {
+    fen: string; last: string; orientation: 'white' | 'black'; arrows: Arrow[];
+    xray: Xray | null; frozen: boolean;
+    onmove: (uci: string) => void;
+  } = $props();
+
+  let el: HTMLDivElement;
+  let api: Api | undefined;
+  let promo = $state<{ from: string; to: string; color: 'white' | 'black' } | null>(null);
+  const pos = $derived(posOf(fen));
+
+  const brush = (key: string, color: string, opacity = .85) => ({ key, color, opacity, lineWidth: 10 });
+  const brushes = {
+    green: brush('green', '#15781B'), red: brush('red', '#882020'), blue: brush('blue', '#003088'), yellow: brush('yellow', '#e68f00'),
+  };
+
+  function moved(from: Key, to: Key) {
+    const piece = pos.board.get((from.charCodeAt(0) - 97) + (Number(from[1]) - 1) * 8);
+    if (piece?.role === 'pawn' && (to[1] === '8' || to[1] === '1')) promo = { from, to, color: piece.color };
+    else onmove(from + to);
+  }
+  function choose(r: string) { const p = promo!; promo = null; onmove(p.from + p.to + r); }
+  function cancel() { promo = null; place(); }
+
+  function place() {
+    api?.set({
+      fen, orientation, turnColor: pos.turn, check: pos.isCheck(),
+      lastMove: last ? [last.slice(0, 2) as Key, last.slice(2, 4) as Key] : undefined,
+      movable: { free: false, color: frozen ? undefined : pos.turn, dests: frozen ? new Map() : (chessgroundDests(pos) as Map<Key, Key[]>) },
+    });
+  }
+  $effect(() => {
+    api = untrack(() => Chessground(el, {
+      animation: { duration: 140 }, premovable: { enabled: false }, highlight: { check: true, lastMove: true },
+      drawable: { brushes }, movable: { events: { after: moved } },
+    }));
+    const ro = new ResizeObserver(() => api?.redrawAll());
+    ro.observe(el);
+    return () => { ro.disconnect(); api?.destroy(); };
+  });
+  $effect(() => { promo = null; place(); });
+  const path = (pts: [number, number][]) => pts.map(p => p.map(n => n.toFixed(3)).join()).join(' ');
+  const ink = (a: Arrow) => a.color === 'threat' ? '#d12f2f' : `var(--e${a.color})`;
+  const drawn = $derived(layoutArrows(arrows, orientation === 'black'));
+
+  const placed = <T extends { sq: string }>(w: T) => {
+    const file = w.sq.charCodeAt(0) - 97, rank = Number(w.sq[1]) - 1;
+    return { ...w, x: orientation === 'white' ? file : 7 - file, y: orientation === 'white' ? 7 - rank : rank };
+  };
+  const badges = $derived(xray ? worths(pos, xray).map(placed) : []);
+  const mates = $derived(xray ? vital(xray).map(placed) : []);
+
+  let hover = $state('');
+  function over(e: PointerEvent) {
+    const r = el.getBoundingClientRect(), x = Math.floor((e.clientX - r.left) / r.width * 8), y = Math.floor((e.clientY - r.top) / r.height * 8);
+    // Col tasto premuto si sta trascinando un pezzo: il riquadro darebbe solo fastidio.
+    hover = e.buttons || x < 0 || x > 7 || y < 0 || y > 7 ? '' : orientation === 'white' ? 'abcdefgh'[x] + (8 - y) : 'abcdefgh'[7 - x] + (y + 1);
+  }
+  const at = $derived(badges.find(b => b.sq === hover));
+  const why = $derived(at && explain(pos, at, xray!));
+  const plain = (v: number) => round(v).toFixed(1).replace('-', '−');
+  const signed = (v: number) => (v < 0 ? '−' : '+') + Math.abs(v).toFixed(1);
+</script>
+
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div class="wrap" class:frozen onpointermove={over} onpointerdowncapture={() => (hover = '')} onpointerleave={() => (hover = '')}>
+  <div class="cg" bind:this={el}></div>
+  <svg class="arrows" viewBox="0 0 8 8" aria-hidden="true">
+    {#each drawn as a (a.uci + a.color)}<polygon points={path(a.points)} data-move={a.uci} data-color={a.color} fill={ink(a)} />{/each}
+    {#each drawn as a (a.uci + a.color)}<polygon points={path(a.head)} fill={ink(a)} />{/each}
+  </svg>
+  {#each badges as b (b.sq)}
+    <span class="badge num {b.tone}" style:left="{b.x * 12.5}%" style:top="{b.y * 12.5}%">
+      {plain(b.v)}{b.tone === 'up' ? '▲' : b.tone === 'down' ? '▼' : ''}
+    </span>
+  {/each}
+  {#each mates as m (m.sq)}<span class="badge mid" style:left="{m.x * 12.5}%" style:top="{m.y * 12.5}%" title="Se non ci fosse: matto in {m.mate}">matto</span>{/each}
+  {#if at && why && !promo}
+    <div class="why" role="tooltip" style:left={at.x < 4 ? `${(at.x + 1) * 12.5 + 1}%` : null} style:right={at.x >= 4 ? `${(8 - at.x) * 12.5 + 1}%` : null}
+      style:top={at.y < 4 ? `${at.y * 12.5}%` : null} style:bottom={at.y >= 4 ? `${(7 - at.y) * 12.5}%` : null}>
+      <p class="head"><b>{why.title}</b><b class="num">{plain(why.total)}</b></p>
+      <p>{why.verdict}</p>
+      <table><tbody>
+          {#each why.parts as r, i (r.label)}<tr><td>{r.label}</td><td class="num">{i ? signed(r.v) : plain(r.v)}</td></tr>{/each}
+      </tbody></table>
+      <ul>{#each why.facts as f (f)}<li>{f}</li>{/each}</ul>
+    </div>
+  {/if}
+  {#if promo}
+    <div class="promo" role="dialog" aria-label="Scegli il pezzo">
+      {#each [['q', '♛', 'Donna'], ['n', '♞', 'Cavallo'], ['r', '♜', 'Torre'], ['b', '♝', 'Alfiere']] as [r, g, n] (r)}
+        <button onclick={() => choose(r)} aria-label={n}>{g}</button>
+      {/each}
+      <button class="x" onclick={cancel}>Annulla</button>
+    </div>
+  {/if}
+</div>
+
+<style>
+  .wrap { position: relative; width: 100%; aspect-ratio: 1; }
+  .cg { position: absolute; inset: 0; }
+  .frozen { outline: 3px dashed var(--accent); outline-offset: 2px; border-radius: 4px; }
+  .arrows { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 4; pointer-events: none; }
+  .arrows polygon { fill-opacity: .82; stroke: rgb(0 0 0 / .45); stroke-width: .018; stroke-linejoin: round; }
+  .badge {
+    position: absolute; z-index: 5; pointer-events: none; margin: 2px; padding: 0 4px; border-radius: 4px; font-size: 11px; line-height: 16px; font-weight: 650;
+    background: #f4f6f3; color: #2c3430;
+  }
+  .badge.up { background: #0b6b1c; color: #fff; }
+  .badge.down { background: #a92223; color: #fff; }
+  .why {
+    position: absolute; z-index: 20; width: min(290px, 48%); min-width: 220px; pointer-events: none; padding: 10px 12px; font-size: 13px; line-height: 1.35;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 30px rgb(0 0 0 / .35);
+  }
+  .why p { margin: 0 0 6px; }
+  .why .head { display: flex; justify-content: space-between; font-size: 15px; }
+  .why table { width: 100%; border-collapse: collapse; border-block: 1px solid var(--line); margin-bottom: 6px; }
+  .why td { padding: 2px 0; text-align: left; vertical-align: top; }
+  .why td.num { text-align: right; padding-left: 10px; white-space: nowrap; }
+  .why ul { margin: 0; padding-left: 16px; }
+  .promo {
+    position: absolute; z-index: 30; top: 50%; left: 50%; transform: translate(-50%, -50%); display: flex; gap: 6px; padding: 10px;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 30px rgb(0 0 0 / .35);
+  }
+  .promo button { font-size: 34px; line-height: 1; padding: 6px 10px; }
+  .promo .x { font-size: 13px; }
+</style>

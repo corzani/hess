@@ -1,0 +1,378 @@
+{
+ "stockfish": [
+  {
+   "tag_name": "sf_19",
+   "draft": false,
+   "prerelease": false,
+   "assets": [
+    {
+     "name": "stockfish-linux-arm64-universal.tar.gz",
+     "size": 80181248,
+     "digest": "sha256:fe26cfd1d9db4c8af3d21e24d9ff34cacb31c1f940085a7583da11796f2bac01",
+     "browser_download_url": "https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-linux-arm64-universal.tar.gz"
+    },
+    {
+     "name": "stockfish-linux-riscv64-universal.tar.gz",
+     "size": 80240640,
+     "digest": "sha256:d4b4d118c003bc669a939d9fb208e3ef6b367730fd79a70dbc278b18475df3d1",
+     "browser_download_url": "https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-linux-riscv64-universal.tar.gz"
+    },
+    {
+     "name": "stockfish-linux-x86-64-universal.tar.gz",
+     "size": 81388544,
+     "digest": "sha256:9defc0d4e55d49c65a6d042f3e571a39fcea499ade6dbe741b53b8c65e03611f",
+     "browser_download_url": "https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-linux-x86-64-universal.tar.gz"
+    },
+    {
+     "name": "stockfish-macos-universal.tar.gz",
+     "size": 82323456,
+     "digest": "sha256:a1f0e3bcc5a6927a11fe6fc8e54a779754645f3c2bae2cf13420fd1957adaa77",
+     "browser_download_url": "https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-macos-universal.tar.gz"
+    },
+    {
+     "name": "stockfish-windows-arm64-universal.zip",
+     "size": 80190464,
+     "digest": "sha256:8372ad3f0d7276deb2c70f801f541ec7db463219fc6d9c7592864e542aa4f401",
+     "browser_download_url": "https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-windows-arm64-universal.zip"
+    },
+    {
+     "name": "stockfish-windows-x86-64-universal.zip",
+     "size": 81431552,
+     "digest": "sha256:3c8bf1f9ea66a09350a40df4f632288285ac206d99f33ab5842c408fc30b48a7",
+     "browser_download_url": "https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-windows-x86-64-universal.zip"
+    }
+   ]
+  }
+ ],
+ "lc0": [
+  {
+   "tag_name": "v0.32.1",
+   "draft": false,
+   "prerelease": false,
+   "assets": [
+    {
+     "name": "lc0-v0.32.1-windows-cpu-dnnl.zip",
+     "size": 24000512,
+     "digest": "sha256:b9cfcfbd3dabffbfd452f6e8e087c22273721bef48eba19640b6d92006c142f5",
+     "browser_download_url": "https://github.com/LeelaChessZero/lc0/releases/download/v0.32.1/lc0-v0.32.1-windows-cpu-dnnl.zip"
+    },
+    {
+     "name": "lc0-v0.32.1-windows-gpu-nvidia-cuda12.zip",
+     "size": 581969920,
+     "digest": "sha256:8d0ce17676eb15e303bea9e790742d31c94ce5d24107f6187adc58e820f6d2f7",
+     "browser_download_url": "https://github.com/LeelaChessZero/lc0/releases/download/v0.32.1/lc0-v0.32.1-windows-gpu-nvidia-cuda12.zip"
+    }
+   ]
+  },
+  {
+   "tag_name": "v0.32.0",
+   "draft": false,
+   "prerelease": false,
+   "assets": [
+    {
+     "name": "lc0-v0.32.0-macos_12.6.1",
+     "size": 5042416,
+     "digest": "sha256:2d276ad784fc0a9a00dc6e0a71d0340fb8805acf27a1874c769f3d8e7c60c81e",
+     "browser_download_url": "https://github.com/LeelaChessZero/lc0/releases/download/v0.32.0/lc0-v0.32.0-macos_12.6.1"
+    }
+   ]
+  }
+ ],
+ "stormphrax": [
+  {
+   "tag_name": "v8.0.0",
+   "draft": false,
+   "prerelease": false,
+   "assets": [
+    {
+     "name": "stormphrax-8.0.0-apple-m1",
+     "size": 57056256,
+     "digest": "sha256:5e6078f102af5bdd69e1b38ae7843581717fb42f2d0fe8d75f20ef8d097b3207",
+     "browser_download_url": "https://github.com/Ciekce/Stormphrax/releases/download/v8.0.0/stormphrax-8.0.0-apple-m1"
+    },
+    {
+     "name": "stormphrax-8.0.0-avx2-bmi2",
+     "size": 56784896,
+     "digest": "sha256:01aa7cfa6135a5ddd24ad80a85945b0b1c310d7f1f3fb41e3bea4951f38ef8f7",
+     "browser_download_url": "https://github.com/Ciekce/Stormphrax/releases/download/v8.0.0/stormphrax-8.0.0-avx2-bmi2"
+    },
+    {
+     "name": "stormphrax-8.0.0-avx2-bmi2.exe",
+     "size": 56999936,
+     "digest": "sha256:baf96b2a32c338f0bd3daa89f2fb6e7f6d0584e11843e52101d4b83128f8523c",
+     "browser_download_url": "https://github.com/Ciekce/Stormphrax/releases/download/v8.0.0/stormphrax-8.0.0-avx2-bmi2.exe"
+    },
+    {
+     "name": "stormphrax-8.0.0-avx512",
+     "size": 56790016,
+     "digest": "sha256:52fca8502216c16e71349b189ceccd06cd325f7e268cfd405c7a8e76ecf99592",
+     "browser_download_url": "https://github.com/Ciekce/Stormphrax/releases/download/v8.0.0/stormphrax-8.0.0-avx512"
+    },
+    {
+     "name": "stormphrax-8.0.0-avx512.exe",
+     "size": 56997888,
+     "digest": "sha256:7f276680e1afbdb859a19eef0b17f8ee9326c7e76127a674c608564f0a123614",
+     "browser_download_url": "https://github.com/Ciekce/Stormphrax/releases/download/v8.0.0/stormphrax-8.0.0-avx512.exe"
+    },
+    {
+     "name": "stormphrax-8.0.0-zen2",
+     "size": 56720384,
+     "digest": "sha256:ecee60443f1a6c098654048e941f068b59b2e506a09194f22ce0d10546bfbc4f",
+     "browser_download_url": "https://github.com/Ciekce/Stormphrax/releases/download/v8.0.0/stormphrax-8.0.0-zen2"
+    },
+    {
+     "name": "stormphrax-8.0.0-zen2.exe",
+     "size": 56961024,
+     "digest": "sha256:29189c74ac1b19a5b3d79e589bf04159e1eabb79915ccf505f63879ccff0a27a",
+     "browser_download_url": "https://github.com/Ciekce/Stormphrax/releases/download/v8.0.0/stormphrax-8.0.0-zen2.exe"
+    }
+   ]
+  }
+ ],
+ "plentychess": [
+  {
+   "tag_name": "b-v8.0.0",
+   "draft": false,
+   "prerelease": false,
+   "assets": [
+    {
+     "name": "PlentyChess-8.0.0-linux-avx2",
+     "size": 53608448,
+     "digest": "sha256:bd3e811ee696cb602d716c48601b3298dd1944624d71ed6f1e1db86c0f0980ee",
+     "browser_download_url": "https://github.com/Yoshie2000/PlentyChess/releases/download/b-v8.0.0/PlentyChess-8.0.0-linux-avx2"
+    },
+    {
+     "name": "PlentyChess-8.0.0-linux-avx512",
+     "size": 53580800,
+     "digest": "sha256:b1d56cebe5a0b54b1006f94cb49709829b56bd008a94430b778f50c43142104a",
+     "browser_download_url": "https://github.com/Yoshie2000/PlentyChess/releases/download/b-v8.0.0/PlentyChess-8.0.0-linux-avx512"
+    },
+    {
+     "name": "PlentyChess-8.0.0-linux-avx512vbmi2",
+     "size": 53575680,
+     "digest": "sha256:73737b1fb3b84f1d7c921fcee9a967f5414af4feebc08205fca5f616e8231602",
+     "browser_download_url": "https://github.com/Yoshie2000/PlentyChess/releases/download/b-v8.0.0/PlentyChess-8.0.0-linux-avx512vbmi2"
+    },
+    {
+     "name": "PlentyChess-8.0.0-linux-bmi2",
+     "size": 53601280,
+     "digest": "sha256:42ecf34dfb60c628921b67704cc0364b4444f5dfccfac7ea1d644ec5da27d904",
+     "browser_download_url": "https://github.com/Yoshie2000/PlentyChess/releases/download/b-v8.0.0/PlentyChess-8.0.0-linux-bmi2"
+    },
+    {
+     "name": "PlentyChess-8.0.0-linux-fma",
+     "size": 53538816,
+     "digest": "sha256:ab5accaccc21844dc619a01e5ae3ecb4da7963e68faab5bcdde5f684bffe5cb4",
+     "browser_download_url": "https://github.com/Yoshie2000/PlentyChess/releases/download/b-v8.0.0/PlentyChess-8.0.0-linux-fma"
+    },
+    {
+     "name": "PlentyChess-8.0.0-linux-generic",
+     "size": 53544960,
+     "digest": "sha256:60e552dfc6274f5bbf1ada171f721ec5e7c08019a031844c542d4e12c91f6f64",
+     "browser_download_url": "https://github.com/Yoshie2000/PlentyChess/releases/download/b-v8.0.0/PlentyChess-8.0.0-linux-generic"
+    },
+    {
+     "name": "PlentyChess-8.0.0-linux-neon",
+     "size": 53519360,
+     "digest": "sha256:8d996c32ea3252c0cb46e336b7a1d9cd0ce5a8888ed6f91a027bda66e271e814",
+     "browser_download_url": "https://github.com/Yoshie2000/PlentyChess/releases/download/b-v8.0.0/PlentyChess-8.0.0-linux-neon"
+    },
+    {
+     "name": "PlentyChess-8.0.0-linux-ssse3",
+     "size": 53543936,
+     "digest": "sha256:9440bedfd5373c5dc00b01e90b4a7acfb50057207b756f60690ccf2ba796d37f",
+     "browser_download_url": "https://github.com/Yoshie2000/PlentyChess/releases/download/b-v8.0.0/PlentyChess-8.0.0-linux-ssse3"
+    },
+    {
+     "name": "PlentyChess-8.0.0-macos-neon",
+     "size": 53908480,
+     "digest": "sha256:50c626206b8cff74c11c830bf583560abb96f9ea6b3f0a3c490f98dc46770b21",
+     "browser_download_url": "https://github.com/Yoshie2000/PlentyChess/releases/download/b-v8.0.0/PlentyChess-8.0.0-macos-neon"
+    },
+    {
+     "name": "PlentyChess-8.0.0-windows-avx2.exe",
+     "size": 53943296,
+     "digest": "sha256:64a3b305da9c17eab8d628f699d41149e0013ffd6d4cc10cceb5808d98a292e2",
+     "browser_download_url": "https://github.com/Yoshie2000/PlentyChess/releases/download/b-v8.0.0/PlentyChess-8.0.0-windows-avx2.exe"
+    },
+    {
+     "name": "PlentyChess-8.0.0-windows-avx512.exe",
+     "size": 53935104,
+     "digest": "sha256:9bfb9608cdf089fe59c9adbbb99558032540f318f5bb2f4d98ff0edfbcee3329",
+     "browser_download_url": "https://github.com/Yoshie2000/PlentyChess/releases/download/b-v8.0.0/PlentyChess-8.0.0-windows-avx512.exe"
+    },
+    {
+     "name": "PlentyChess-8.0.0-windows-avx512vbmi2.exe",
+     "size": 53929984,
+     "digest": "sha256:93a132013f7a208a202442d702dc1daf2bc04e0201b5580509e6c4703ea5a552",
+     "browser_download_url": "https://github.com/Yoshie2000/PlentyChess/releases/download/b-v8.0.0/PlentyChess-8.0.0-windows-avx512vbmi2.exe"
+    },
+    {
+     "name": "PlentyChess-8.0.0-windows-bmi2.exe",
+     "size": 53932032,
+     "digest": "sha256:4515ea009c81c633dc10837869967848117f68ac19283ce8cc086dc0da684d62",
+     "browser_download_url": "https://github.com/Yoshie2000/PlentyChess/releases/download/b-v8.0.0/PlentyChess-8.0.0-windows-bmi2.exe"
+    },
+    {
+     "name": "PlentyChess-8.0.0-windows-fma.exe",
+     "size": 55201792,
+     "digest": "sha256:66a49808e99c6f9c3c3f8bdcf4eddb7768f8bb62a30a3ac692e3d57a739bd000",
+     "browser_download_url": "https://github.com/Yoshie2000/PlentyChess/releases/download/b-v8.0.0/PlentyChess-8.0.0-windows-fma.exe"
+    },
+    {
+     "name": "PlentyChess-8.0.0-windows-generic.exe",
+     "size": 55204864,
+     "digest": "sha256:a29fb8be1edb4bc961290bda03d06acc38a4ed35c2cf9ab235c7c8db0da38ad6",
+     "browser_download_url": "https://github.com/Yoshie2000/PlentyChess/releases/download/b-v8.0.0/PlentyChess-8.0.0-windows-generic.exe"
+    },
+    {
+     "name": "PlentyChess-8.0.0-windows-ssse3.exe",
+     "size": 55204864,
+     "digest": "sha256:a95688cb63dc01d914d525a9611a5b853c81a5b1d75456ce374d6e1c25715343",
+     "browser_download_url": "https://github.com/Yoshie2000/PlentyChess/releases/download/b-v8.0.0/PlentyChess-8.0.0-windows-ssse3.exe"
+    }
+   ]
+  }
+ ],
+ "viridithas": [
+  {
+   "tag_name": "v20.0.0",
+   "draft": false,
+   "prerelease": false,
+   "assets": [
+    {
+     "name": "viridithas-20-linux-aarch64-dotprod",
+     "size": 56430592,
+     "digest": "sha256:aa1b92ceb9183fa693607ed19b91e024b659ecec8a449884bdaa2ada0efc373e",
+     "browser_download_url": "https://github.com/cosmobobak/viridithas/releases/download/v20.0.0/viridithas-20-linux-aarch64-dotprod"
+    },
+    {
+     "name": "viridithas-20-linux-aarch64-generic",
+     "size": 56430592,
+     "digest": "sha256:d8870b63517c7033754728b53130a0749cbc96d46d83fbbb2b4a448191044ea9",
+     "browser_download_url": "https://github.com/cosmobobak/viridithas/releases/download/v20.0.0/viridithas-20-linux-aarch64-generic"
+    },
+    {
+     "name": "viridithas-20-linux-x86-64-v3",
+     "size": 57799680,
+     "digest": "sha256:eb53de2fde546f3ba294407e3e8986dc3859bb1818f2ef4cf2fd85d077779973",
+     "browser_download_url": "https://github.com/cosmobobak/viridithas/releases/download/v20.0.0/viridithas-20-linux-x86-64-v3"
+    },
+    {
+     "name": "viridithas-20-linux-x86-64-v4",
+     "size": 57814016,
+     "digest": "sha256:226d650fc73a7a7c6cef56a495e55a1e8ea8b68d89fc2257c3c2c968c729ab17",
+     "browser_download_url": "https://github.com/cosmobobak/viridithas/releases/download/v20.0.0/viridithas-20-linux-x86-64-v4"
+    },
+    {
+     "name": "viridithas-20-macos-aarch64",
+     "size": 56911872,
+     "digest": "sha256:9ab84379f0241d94f926666eef8385ab032c585bb3055f27a3fbae423b75fd41",
+     "browser_download_url": "https://github.com/cosmobobak/viridithas/releases/download/v20.0.0/viridithas-20-macos-aarch64"
+    },
+    {
+     "name": "viridithas-20-win-x86-64-v3.exe",
+     "size": 56549376,
+     "digest": "sha256:c7fa86b2b46fe1c34b0ea3715ad3b4a61d3d984ec63d50b1d6b4f187332fbc51",
+     "browser_download_url": "https://github.com/cosmobobak/viridithas/releases/download/v20.0.0/viridithas-20-win-x86-64-v3.exe"
+    },
+    {
+     "name": "viridithas-20-win-x86-64-v4.exe",
+     "size": 56553472,
+     "digest": "sha256:b31bcce42ccd5c52d73276e51f921267e4c5fc8df7fd89ded3b4e1db948077ee",
+     "browser_download_url": "https://github.com/cosmobobak/viridithas/releases/download/v20.0.0/viridithas-20-win-x86-64-v4.exe"
+    }
+   ]
+  }
+ ],
+ "reckless": [
+  {
+   "tag_name": "v0.9.0",
+   "draft": false,
+   "prerelease": false,
+   "assets": [
+    {
+     "name": "reckless-linux-avx2",
+     "size": 65003520,
+     "digest": "sha256:09ba1634faaffec55d237a7efecfb27d5152f6f1400f24dd63af9bde00a054f6",
+     "browser_download_url": "https://github.com/codedeliveryservice/Reckless/releases/download/v0.9.0/reckless-linux-avx2"
+    },
+    {
+     "name": "reckless-linux-avx512",
+     "size": 65024000,
+     "digest": "sha256:0da69d9b7086bf5efe98602554769d83abe72adb2c2e92f189dc2af45e3dcd70",
+     "browser_download_url": "https://github.com/codedeliveryservice/Reckless/releases/download/v0.9.0/reckless-linux-avx512"
+    },
+    {
+     "name": "reckless-linux-generic",
+     "size": 64964608,
+     "digest": "sha256:a165c726227593a0364e4d52d9a5a635f1b6e2481d559f043b4563957fda8685",
+     "browser_download_url": "https://github.com/codedeliveryservice/Reckless/releases/download/v0.9.0/reckless-linux-generic"
+    },
+    {
+     "name": "reckless-macos",
+     "size": 65329152,
+     "digest": "sha256:b50eeea3519e7da0e583a255d9d9f86096c513384818e7f01b983c14026a6a0b",
+     "browser_download_url": "https://github.com/codedeliveryservice/Reckless/releases/download/v0.9.0/reckless-macos"
+    },
+    {
+     "name": "reckless-windows-avx2.exe",
+     "size": 64664576,
+     "digest": "sha256:b74ead5648cfa7a7a9f51d04566cf00f56dcf90dacd1252990906223bf1891b8",
+     "browser_download_url": "https://github.com/codedeliveryservice/Reckless/releases/download/v0.9.0/reckless-windows-avx2.exe"
+    },
+    {
+     "name": "reckless-windows-avx512.exe",
+     "size": 64680960,
+     "digest": "sha256:f486cf26b746b4385180db0a26318b143725a7c70490a49fa22f8bbc40d0673f",
+     "browser_download_url": "https://github.com/codedeliveryservice/Reckless/releases/download/v0.9.0/reckless-windows-avx512.exe"
+    },
+    {
+     "name": "reckless-windows-generic.exe",
+     "size": 64625664,
+     "digest": "sha256:26f4eb1382fb1b3fff5fa599545ec38a9e6375bf48df3f3038b7cb5a7e685c34",
+     "browser_download_url": "https://github.com/codedeliveryservice/Reckless/releases/download/v0.9.0/reckless-windows-generic.exe"
+    }
+   ]
+  }
+ ],
+ "berserk": [
+  {
+   "tag_name": "14",
+   "draft": false,
+   "prerelease": false,
+   "assets": [
+    {
+     "name": "berserk-14-avx2-pext.exe",
+     "size": 26609664,
+     "digest": "sha256:0a4f120db51b8416bc200d510fb355448406a9bd073f064adf7d2671cbbc36f2",
+     "browser_download_url": "https://github.com/jhonnold/berserk/releases/download/14/berserk-14-avx2-pext.exe"
+    },
+    {
+     "name": "berserk-14-avx2.exe",
+     "size": 26566656,
+     "digest": "sha256:129df854a536d72143d431d1b764ddbd7e50e2f54c28e6ac9ffb50d7a85d6462",
+     "browser_download_url": "https://github.com/jhonnold/berserk/releases/download/14/berserk-14-avx2.exe"
+    },
+    {
+     "name": "berserk-14-avx512-pext.exe",
+     "size": 26660864,
+     "digest": "sha256:fcfdf6f07dcf18b98b174dfd8f984241ae977bef0f95f8e2d56efae8f6210cf3",
+     "browser_download_url": "https://github.com/jhonnold/berserk/releases/download/14/berserk-14-avx512-pext.exe"
+    },
+    {
+     "name": "berserk-14-sse41.exe",
+     "size": 26578944,
+     "digest": "sha256:4d8c09227e1b847d6152907ddc12148ac19cbbc4b3a5da394df4be98b89c873b",
+     "browser_download_url": "https://github.com/jhonnold/berserk/releases/download/14/berserk-14-sse41.exe"
+    },
+    {
+     "name": "berserk-14-x86-64.exe",
+     "size": 26536960,
+     "digest": "sha256:84572e3f3c8fb345aebdc63a7658508edce16a6b5d4d144e5bd3d1bfdb909dbe",
+     "browser_download_url": "https://github.com/jhonnold/berserk/releases/download/14/berserk-14-x86-64.exe"
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,61 @@
+import { Channel, invoke } from '@tauri-apps/api/core';
+
+type Event = { lines: string[] } | { exit: string };
+
+/** Stessa interfaccia di host/node/process.ts, ma il processo lo tiene Rust. */
+export class UciProcess {
+  readonly options = new Set<string>();
+  dead = false;
+  exitReason = '';
+  private id: Promise<number | null>;
+  private outbox = '';
+  private flushing = false;
+  private listeners = new Set<(line: string) => void>();
+  private exitListeners = new Set<() => void>();
+
+  constructor(path: string, args: string[]) {
+    const ch = new Channel<Event>();
+    ch.onmessage = e => {
+      if ('exit' in e) return this.die(e.exit);
+      for (const l of e.lines) {
+        if (l.startsWith('option name ')) this.options.add(l.slice(12).split(' type ')[0]);
+        for (const f of [...this.listeners]) f(l);
+      }
+    };
+    this.id = invoke<number>('engine_start', { path, args, on: ch }).catch(e => { this.die(String(e)); return null; });
+  }
+  private die(why: string) {
+    if (this.dead) return;
+    this.dead = true; this.exitReason = why;
+    for (const f of [...this.exitListeners]) f();
+  }
+
+  /** Due invoke in volo possono arrivare in ordine inverso: si spedisce un blocco per volta. */
+  send(cmd: string) { if (this.dead) return; this.outbox += cmd + '\n'; void this.flush(); }
+  private async flush() {
+    if (this.flushing) return;
+    this.flushing = true;
+    const id = await this.id;
+    while (this.outbox && id !== null && !this.dead) { const text = this.outbox; this.outbox = ''; await invoke('engine_write', { id, text }).catch(() => {}); }
+    this.flushing = false;
+  }
+  onLine(f: (l: string) => void) { this.listeners.add(f); return () => { this.listeners.delete(f); }; }
+  onExit(f: () => void) { this.exitListeners.add(f); return () => { this.exitListeners.delete(f); }; }
+  setOption(name: string, value: string | number) { if (this.options.has(name)) this.send(`setoption name ${name} value ${value}`); }
+
+  request(cmd: string, until: (l: string) => boolean, timeoutMs = 15000): Promise<string[]> {
+    return new Promise((ok, fail) => {
+      if (this.dead) return fail(new Error(this.exitReason));
+      const lines: string[] = [];
+      const done = (err?: Error) => { off(); offExit(); clearTimeout(timer); if (err) fail(err); else ok(lines); };
+      const off = this.onLine(l => { lines.push(l); if (until(l)) done(); });
+      const offExit = this.onExit(() => done(new Error(this.exitReason)));
+      const timer = setTimeout(() => done(new Error(`nessuna risposta a "${cmd.split('\n')[0]}"`)), timeoutMs);
+      this.send(cmd);
+    });
+  }
+  async init() { await this.request('uci', l => l.trim() === 'uciok', 30_000); }
+  ready() { return this.request('isready', l => l.trim() === 'readyok', 180_000); }
+  /** Rust manda "quit" e, se dopo mezzo secondo è ancora vivo, lo chiude. */
+  kill() { void this.id.then(id => { if (id !== null && !this.dead) void invoke('engine_stop', { id }); }); }
+}
