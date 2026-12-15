@@ -18,6 +18,7 @@ for (const arg of args) {
   const [id, tag] = arg.split('@');
   const c = ENGINES.find(e => e.id === id);
   if (!c) { console.error(`Motore sconosciuto: ${id}`); process.exit(1); }
+  if (c.same) { console.error(`${id} usa lo stesso file di ${c.same}: fissa quello`); process.exit(1); }
   const res = await fetch(`https://api.github.com/repos/${c.repo}/releases?per_page=30`, { headers: { 'user-agent': 'chess-gui' } });
   if (!res.ok) { console.error(`GitHub ha risposto ${res.status}`); process.exit(1); }
   const all = (await res.json() as Release[]).filter(r => tag ? r.tag_name === tag : !r.prerelease && !r.draft);

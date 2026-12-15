@@ -1,5 +1,6 @@
 import type { Dialect } from '../shared/games/dialect.ts';
 import { AuxEngine } from './aux.ts';
+import { ENGINES } from './catalog.ts';
 import type { Entry } from './registry.ts';
 import type { UciProcess } from '#host/process.ts';
 
@@ -7,7 +8,9 @@ import type { UciProcess } from '#host/process.ts';
 export const SF_ELO = { min: 1320, max: 3190 };
 export const FAIRY_ELO = { min: 500, max: 2850 };
 /** Chi sa giocare a forza ridotta, e fra quali Elo. */
-export const strengthOf = (e: Entry) => e.stockfish ? SF_ELO : e.source === 'fairy' || e.source === 'fairy-shogi' ? FAIRY_ELO : undefined;
+/** Il programma di una voce del catalogo: Fairy-Stockfish per lo shogi è "fairy". */
+const programOf = (source?: string) => source && (ENGINES.find(c => c.id === source)?.same ?? source);
+export const strengthOf = (e: Entry) => e.stockfish ? SF_ELO : programOf(e.source) === 'fairy' ? FAIRY_ELO : undefined;
 /** Tempo per mossa del computer: basta per giocare bene, e non si aspetta troppo. */
 export const MOVE_MS = 1000;
 
