@@ -1,16 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fake, logOf, sfake, until, xfake } from '../support/util.ts';
+import { dfake, fake, logOf, sfake, until, xfake } from '../support/util.ts';
 import { launch, loadText, move, moves, pickGame, verdict } from './app.ts';
 
 const opt = { timeout: 60_000 };
 const card = (p: Awaited<ReturnType<typeof launch>>['p'], id: string) => p.locator(`.picker [data-game="${id}"]`);
 
-test('all\'avvio si sceglie il gioco: scacchi, xiangqi e shogi, e nessun motore al lavoro prima', opt, async t => {
+test('all\'avvio si sceglie il gioco: scacchi, xiangqi, shogi e dama, e nessun motore al lavoro prima', opt, async t => {
   const { p, log } = await launch(t, { engines: [fake('sf', 'Stockfish 19', '--prefer', 'e2e4')], game: false });
   await p.getByText('A che cosa giochi?').waitFor();
-  for (const g of ['chess', 'xiangqi', 'shogi']) assert.ok(await card(p, g).isEnabled(), g);
+  for (const g of ['chess', 'xiangqi', 'shogi', 'draughts']) assert.ok(await card(p, g).isEnabled(), g);
   assert.match(await card(p, 'shogi').innerText(), /scacchi giapponesi/);
+  assert.match(await card(p, 'draughts').innerText(), /Dama[\s\S]*Dama internazionale, 10×10/);
   assert.equal(await p.locator('.boardrow').count(), 0, 'niente scacchiera prima della scelta');
   // Tasti e FEN incollate non fanno nulla finché non si è scelto.
   await p.keyboard.press('a'); await p.waitForTimeout(500);
@@ -221,4 +222,86 @@ test('solo motori di shogi: alla scelta del gioco il gestore non si apre da sé'
   const { p } = await launch(t, { engines: [sfake('yane', 'usi')], game: 'shogi' });
   await p.locator('.engine', { hasText: 'YaneuraOu 9' }).locator('ol > li').first().waitFor();
   assert.equal(await p.locator('dialog[open]').count(), 0);
+});
+
+/** Centro di una casa della dama (10×10), col Bianco in basso. */
+async function dpoint(p: Awaited<ReturnType<typeof launch>>['p'], sq: string) {
+  const b = (await p.locator('cg-board').boundingBox())!, w = b.width / 10, h = b.height / 10;
+  return [b.x + (sq.charCodeAt(0) - 97 + .5) * w, b.y + (10 - Number(sq.slice(1)) + .5) * h] as const;
+}
+async function dmove(p: Awaited<ReturnType<typeof launch>>['p'], from: string, to: string) {
+  await p.mouse.click(...await dpoint(p, from)); await p.mouse.click(...await dpoint(p, to));
+}
+
+test('dama: scacchiera 10×10 numerata, presa obbligatoria, scelta fra due prese, PDN incollato', opt, async t => {
+  const { p, resize } = await launch(t, { engines: [fake('sf')], game: 'draughts' });
+  assert.equal(await p.locator('cg-board piece').count(), 40);
+  assert.equal(await p.locator('coords').count(), 0, 'i numeri delle case sono nel disegno, niente lettere');
+  const w = (await p.locator('.boardrow .wrap').boundingBox())!;
+  assert.ok(Math.abs(w.width / w.height - 1) < .02, `quadrata: ${w.width}×${w.height}`);
+  for (const [x, y] of [[1366, 768], [1920, 1080]]) {
+    await resize(x, y); await p.waitForTimeout(200);
+    const over = await p.evaluate(() => { const l = document.querySelector('.left')!; return [l.scrollHeight - l.clientHeight, l.scrollWidth - l.clientWidth]; });
+    assert.deepEqual(over.map(v => v <= 1), [true, true], `colonna della scacchiera a ${x}×${y}: ${over}`);
+  }
+  await verdict(p).getByText('Nessun motore installato per Dama').waitFor();
+  assert.ok(await p.getByRole('button', { name: 'Copia PDN', exact: true }).isVisible(), 'le partite di dama sono PDN');
+  // Il gestore spiega come avere Scan.
+  await p.getByRole('button', { name: 'Gestisci motori' }).click();
+  await p.locator('dialog[open]').getByText('scripts/scan-linux.sh').waitFor();
+  await p.locator('dialog[open]').getByRole('button', { name: 'Chiudi', exact: true }).click();
+
+  await dmove(p, 'd4', 'e5'); await p.locator('.moves .cur', { hasText: '32-28' }).waitFor();
+  await dmove(p, 'g7', 'f6'); await p.locator('.moves .cur', { hasText: '19-23' }).waitFor();
+  // La presa è obbligatoria: solo la pedina che prende può muovere.
+  await dmove(p, 'a3', 'b4'); await p.waitForTimeout(300);
+  assert.equal((await moves(p)).length, 2, 'una mossa senza presa non vale');
+  await dmove(p, 'e5', 'g7'); await p.locator('.moves .cur', { hasText: '28x19' }).waitFor();
+  await dmove(p, 'h8', 'f6'); await p.locator('.moves .cur', { hasText: '14x23' }).waitFor();
+  assert.deepEqual(await moves(p), ['1.32-28', '19-23', '2.28x19', '14x23']);
+  await p.waitForFunction(() => document.querySelectorAll('cg-board piece').length === 38); // i pezzi presi spariscono
+  const saved = () => p.evaluate(() => JSON.parse(localStorage.getItem('chess-gui-draughts') ?? '{}').pgn as string | undefined);
+  await until(async () => /GameType "20"[\s\S]*14x23/.test(await saved() ?? ''), 'partita salvata');
+
+  // Girando la scacchiera cambiano anche i numeri.
+  const bg = () => p.evaluate(() => getComputedStyle(document.querySelector('cg-board')!).backgroundImage);
+  const before = await bg(); await p.keyboard.press('f');
+  await until(async () => (await bg()) !== before, 'numeri girati');
+  await p.keyboard.press('f');
+
+  // Due prese della dama dalla stessa casa alla stessa casa: si sceglie quali pezzi prendere.
+  await loadText(p, 'W:WK39:B20,23,24,34,45:H0:F62');
+  await dmove(p, 'g3', 'e5');
+  const d = p.getByRole('dialog', { name: 'Quale presa?' });
+  const choices = (await d.getByRole('button', { name: /^Prende/ }).allInnerTexts()).map(x => x.trim());
+  assert.deepEqual(choices.sort(), ['Prende 20, 23, 34', 'Prende 23, 24, 34']);
+  await d.getByRole('button', { name: 'Prende 20, 23, 34' }).click();
+  await p.locator('.moves .cur', { hasText: '39x25x14x28' }).waitFor();
+
+  await loadText(p, '[GameType "20"]\n1. 32-28 19-23 2. 28x19 14x23 2-0');
+  assert.deepEqual(await moves(p), ['1.32-28', '19-23', '2.28x19', '14x23']);
+  await loadText(p, 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1');
+  await p.getByText('Questa non è una posizione di Dama.').waitFor();
+});
+
+test('dama con il suo motore Hub: analisi, linea giocata col tasto, e una partita contro il computer', opt, async t => {
+  const { p, log } = await launch(t, { engines: [dfake('scan'), fake('sf', 'Stockfish 19')], game: 'draughts' });
+  assert.deepEqual((await p.locator('.chips > button').allInnerTexts()).map(x => x.trim()).filter(Boolean), ['Scan 3.0']);
+  await p.locator('.engine', { hasText: 'Scan 3.0' }).locator('ol > li').first().waitFor();
+  await until(() => logOf(log).some(l => l.startsWith('pos pos=Wbbbbbbbbbbbbbbbbbbbbeeeeeeeeeewwwwwwwwwwwwwwwwwwww')), 'Scan riceve la posizione Hub');
+  assert.ok(logOf(log).includes('go analyze'));
+  await p.keyboard.press('1');
+  await p.waitForFunction(() => document.querySelectorAll('.moves .mv').length === 1);
+  assert.match((await moves(p))[0], /^1\.\d+-\d+$/);
+
+  await p.getByRole('button', { name: 'Gioca', exact: true }).click();
+  const d = p.locator('dialog[open]');
+  await d.getByLabel('Avversario').selectOption('eng:scan:');
+  await d.getByRole('button', { name: 'Bianco', exact: true }).click();
+  await d.getByRole('button', { name: 'Inizia', exact: true }).click();
+  await p.locator('.match', { hasText: 'Tocca a te' }).waitFor();
+  await dmove(p, 'd4', 'e5');
+  await p.waitForFunction(() => document.querySelectorAll('.moves .mv').length === 2);
+  await p.locator('.match', { hasText: 'Tocca a te' }).waitFor();
+  assert.equal((await moves(p))[0], '1.32-28');
 });

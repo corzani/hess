@@ -6,6 +6,8 @@
   import { gameDef } from '../../shared/games';
   import { useXiangqiCss } from '../lib/xiangqiArt';
   import { useShogiCss } from '../lib/shogiArt';
+  import { useDraughtsCss } from '../lib/draughtsArt';
+  import { squareNumber } from '../../shared/games/draughts';
   import { untrack } from 'svelte';
   import type { Xray } from '../../shared/types';
   import { layoutArrows, type Arrow } from '../lib/arrows';
@@ -30,11 +32,14 @@
   const fromKey = (k: string) => (wide ? k.replace(':', '10') : k);
   if (game === 'xiangqi') useXiangqiCss();
   if (game === 'shogi') useShogiCss();
+  if (game === 'draughts') useDraughtsCss();
+  /** La posizione come la legge chessgroundx (la dama ha una FEN sua). */
+  const boardFen = (f: string) => rules.boardFen?.(f) ?? f;
   /** Shogi: una riga sopra e una sotto la scacchiera per i pezzi in mano. */
   const hands = !!gameDef(game).hands, rows = size.ranks + (hands ? 2 : 0);
   let handTop = $state<HTMLDivElement>(), handBottom = $state<HTMLDivElement>();
   const HAND = ['p', 'l', 'n', 's', 'g', 'b', 'r'].map(r => `${r}-piece`);
-  let promo = $state<{ from: string; to: string; color: 'white' | 'black' } | null>(null);
+  let promo = $state<{ from: string; to: string; color: 'white' | 'black'; choices: string[] } | null>(null);
   const turn = $derived(rules.turn(fen));
 
   const brush = (key: string, color: string, opacity = .85) => ({ key, color, opacity, lineWidth: 10 });
@@ -46,7 +51,7 @@
     const from = fromKey(fk), to = fromKey(tk), choices = rules.promotions(fen, from, to);
     // Una sola possibilità (lo shogi quando la promozione è obbligata): niente domanda.
     if (choices.length === 1) onmove(from + to + choices[0]);
-    else if (choices.length) promo = { from, to, color: turn };
+    else if (choices.length) promo = { from, to, color: turn, choices };
     else onmove(from + to);
   }
   /** Paracadutaggio dello shogi: chessgroundx dà il pezzo ({ role: 'b-piece' }); la mossa è "B@" + casa. */
@@ -57,7 +62,7 @@
   function place() {
     const sq = last ? rules.squares(last) : null;
     api?.set({
-      fen, orientation, turnColor: turn, check: rules.isCheck(fen),
+      fen: boardFen(fen), orientation, turnColor: turn, check: rules.isCheck(fen),
       lastMove: sq ? sq.map(toKey) : undefined,
       movable: { free: false, color: frozen || locked ? undefined : turn, dests: frozen || locked ? new Map() : new Map([...rules.dests(fen)].map(([f, t]) => [toKey(f), t.map(toKey)])) },
     });
@@ -69,7 +74,8 @@
     };
     // Shogi: pezzi in mano e coordinate alla giapponese (numeri in alto, lettere a destra: notazione 1 di chessgroundx).
     // chessgroundx legge i pezzi in mano dalla posizione: gliene serve una già all'avvio.
-    const extra = hands ? { pocketRoles: { white: HAND, black: HAND }, notation: 1, fen: untrack(() => fen), movable: { events: { after: moved, afterNewPiece: dropped } } } : {};
+    // Dama: i numeri delle case sono nel disegno della scacchiera, le lettere non servono.
+    const extra = game === 'draughts' ? { fen: untrack(() => boardFen(fen)), coordinates: false } : hands ? { pocketRoles: { white: HAND, black: HAND }, notation: 1, fen: untrack(() => fen), movable: { events: { after: moved, afterNewPiece: dropped } } } : {};
     api = untrack(() => wide
       ? ChessgroundX(el, { ...config, ...extra, dimensions: { width: size.files, height: size.ranks } } as never, handTop, handBottom) as never as Api
       : Chessground(el, config));
@@ -104,7 +110,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="wrap" class:xq={game === 'xiangqi'} class:sh={game === 'shogi'} style:aspect-ratio="{size.files} / {rows}" class:frozen onpointermove={over} onpointerdowncapture={() => (hover = '')} onpointerleave={() => (hover = '')}>
+<div class="wrap" class:xq={game === 'xiangqi'} class:sh={game === 'shogi'} class:dr={game === 'draughts'} style:aspect-ratio="{size.files} / {rows}" class:frozen onpointermove={over} onpointerdowncapture={() => (hover = '')} onpointerleave={() => (hover = '')}>
   <!-- chessgroundx riscrive lo stile dei contenitori dei pezzi in mano: l'altezza la dà il contenitore esterno. -->
   {#if hands}<div class="hand top" style:height="{100 / rows}%"><div bind:this={handTop}></div></div><div class="hand bottom" style:height="{100 / rows}%"><div bind:this={handBottom}></div></div>{/if}
   <div class="field" style:top="{hands ? 100 / rows : 0}%" style:bottom="{hands ? 100 / rows : 0}%">
@@ -130,7 +136,15 @@
       <ul>{#each why.facts as f (f)}<li>{f}</li>{/each}</ul>
     </div>
   {/if}
-  {#if promo && game === 'shogi'}
+  {#if promo && game === 'draughts'}
+    <!-- Due prese dalla stessa casa alla stessa casa: si sceglie quali pezzi prendere. -->
+    <div class="promo words" role="dialog" aria-label="Quale presa?">
+      {#each promo.choices as c (c)}
+        <button onclick={() => choose(c)}>Prende {(c.match(/[a-j](?:10|[1-9])/g) ?? []).map(squareNumber).join(', ')}</button>
+      {/each}
+      <button class="x" onclick={cancel}>Annulla</button>
+    </div>
+  {:else if promo && game === 'shogi'}
     <div class="promo words" role="dialog" aria-label="Promuovere il pezzo?">
       <button onclick={() => choose('+')}>Promuovi</button>
       <button onclick={() => choose('')}>Non promuovere</button>

@@ -1,4 +1,5 @@
 import { chess } from './chess.ts';
+import { draughts } from './draughts.ts';
 import { shogi } from './shogi.ts';
 import { xiangqi } from './xiangqi.ts';
 import type { GameId, Rules, Side } from './types.ts';
@@ -29,6 +30,7 @@ export const GAMES: GameDef[] = [
   { id: 'chess', name: 'Scacchi', blurb: 'Analisi con più motori, partite contro il computer o contro Maia.', rules: chess, sides: { white: 'Bianco', black: 'Nero' }, maia: true, worth: true, size: { files: 8, ranks: 8 } },
   { id: 'xiangqi', name: 'Xiangqi', blurb: 'Gli scacchi cinesi: analisi e partite contro il computer.', rules: xiangqi, sides: { white: 'Rosso', black: 'Nero' }, maia: false, worth: false, ffish: true, size: { files: 9, ranks: 10 } },
   { id: 'shogi', name: 'Shogi', blurb: 'Gli scacchi giapponesi: analisi e partite contro il computer.', rules: shogi, sides: { white: 'Sente', black: 'Gote' }, maia: false, worth: false, ffish: true, size: { files: 9, ranks: 9 }, hands: true },
+  { id: 'draughts', name: 'Dama', blurb: 'Dama internazionale, 10×10: analisi e partite contro il computer.', rules: draughts, sides: { white: 'Bianco', black: 'Nero' }, maia: false, worth: false, size: { files: 10, ranks: 10 } },
 ];
 
 export const gameDef = (id: GameId): GameDef => GAMES.find(g => g.id === id)!;

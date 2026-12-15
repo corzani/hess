@@ -207,6 +207,11 @@
           {#if !entry.ok}<p class="err">Il file non c'è più.</p>{/if}
           <div class="act">{@render del(entry.id, 'Confermi la rimozione?')}</div>
           {@render settings(entry)}
+        {:else if game === 'draughts'}
+          <h2>Scan</h2>
+          <p>Il motore più forte fra quelli liberi per la dama internazionale (di Fabien Letouzey, GPL-3.0). Parla il protocollo Hub: l'app lo traduce da sola.</p>
+          <p class="note">Non esce già compilato, quindi non si installa da qui. Su Linux lo prepara <code>scripts/scan-linux.sh</code> (serve Podman); poi «Aggiungi da file…» e scegli il file <code>scan</code>: accanto devono restare <code>scan.ini</code> e la cartella <code>data</code>.</p>
+          <p class="small muted"><a href="https://github.com/RoepStoep/scan" target="_blank" rel="noreferrer">Sorgenti di Scan</a></p>
         {/if}
         {/key}
       </div>

@@ -8,7 +8,7 @@
   const titleBar = window.engineBridge?.bar;
   const last = lastGame();
   /** Un pezzo tipico di ogni gioco, come immagine della scheda. */
-  const ICON: Record<GameId, string> = { chess: '♞', xiangqi: '馬', shogi: '王' };
+  const ICON: Record<GameId, string> = { chess: '♞', xiangqi: '馬', shogi: '王', draughts: '⛂' };
   const focus = (el: HTMLElement, on: boolean) => { if (on) el.focus(); };
 
   let loading = $state<GameId | null>(null), failed = $state('');
