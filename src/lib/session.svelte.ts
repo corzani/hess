@@ -269,7 +269,8 @@ class Session {
     this.match = null; this.thinking = false;
     if (review) { this.tab = 'game'; if (this.hasAux) this.startReview(400_000); }
   }
-  reset() { this.games = []; this.setTree(newTree(this.rules)); }
+  /** Nuova partita, dalla posizione iniziale o da quella indicata (Fischer Random). */
+  reset(fen = this.rules.start) { this.games = []; this.setTree(newTree(this.rules, fen)); }
 
   /** Accetta indifferentemente FEN o PGN. */
   load(text: string): boolean {
