@@ -7,7 +7,8 @@ import type { RecordNode } from './types.ts';
  */
 export interface RawGame { headers: Map<string, string>; moves: RecordNode[] }
 
-const RESULT = /^(1-0|0-1|1\/2-1\/2|\*)$/;
+/** Risultati: scacchi e simili; nella dama (PDN) la vittoria vale 2 e la patta 1 a testa. */
+const RESULT = /^(1-0|0-1|1\/2-1\/2|2-0|0-2|1-1|\*)$/;
 const NUMBER = /^\d+\.+$/;
 
 export function parseRawPgn(text: string): RawGame[] {

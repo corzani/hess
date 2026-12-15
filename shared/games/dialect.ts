@@ -1,3 +1,4 @@
+import { fromHub, toHub, type HubState } from './hub.ts';
 import { fenToSfen, moveFromUsi, moveToUsi } from './usi.ts';
 
 /**
@@ -7,8 +8,11 @@ import { fenToSfen, moveFromUsi, moveToUsi } from './usi.ts';
  *  - ranksFromZero: per lo xiangqi Pikafish conta le traverse da 0 (a0–i9); l'app, come Fairy-Stockfish, da 1;
  *  - usi: motore di shogi che parla USI (YaneuraOu…): "usi"/"usiok", posizioni SFEN, case "7g7f", paracadutaggi "P*5e",
  *    tempo con "byoyomi". Vedi shared/games/usi.ts.
+ *  - hub: motore di dama internazionale che parla Hub (Scan): vedi shared/games/hub.ts. Va avviato con l'argomento "hub".
  */
-export interface Dialect { variant?: string; ranksFromZero?: boolean; usi?: boolean }
+export interface Dialect { variant?: string; ranksFromZero?: boolean; usi?: boolean; hub?: boolean }
+/** Ciò che un dialetto deve ricordare per un processo (Hub: se il motore è già pronto, l'ultima linea). */
+export type Talk = HubState;
 
 const MOVE = /^(?:[a-p]\d{1,2}|[A-Z]@)[a-p]\d{1,2}[a-z+]?$/;
 const USI_MOVE = /^(?:[1-9][a-i]|[A-Z]\*)[1-9][a-i]\+?$/;
@@ -51,8 +55,9 @@ function fromUsi(l: string): string {
   return w.join(' ');
 }
 
-/** Riga che l'app manda al motore. */
-export function toEngine(d: Dialect | undefined, line: string): string {
+/** Riga che l'app manda al motore; vuota = niente da mandare. */
+export function toEngine(d: Dialect | undefined, line: string, talk: Talk = {}): string {
+  if (d?.hub) return line.split('\n').map(l => toHub(l, talk)).filter(Boolean).join('\n');
   if (d?.usi) return line.split('\n').map(toUsi).join('\n');
   if (!d?.ranksFromZero) return line;
   return line.split('\n').map(l => {
@@ -64,7 +69,8 @@ export function toEngine(d: Dialect | undefined, line: string): string {
 }
 
 /** Riga che il motore manda all'app. */
-export function fromEngine(d: Dialect | undefined, line: string): string {
+export function fromEngine(d: Dialect | undefined, line: string, talk: Talk = {}): string {
+  if (d?.hub) return fromHub(line, talk);
   if (d?.usi) return fromUsi(line);
   if (!d?.ranksFromZero || !(line.startsWith('info ') || line.startsWith('bestmove '))) return line;
   const w = line.split(' ');

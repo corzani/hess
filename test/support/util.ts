@@ -11,6 +11,7 @@ import type { Entry } from '../../core/registry.ts';
 
 export const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 export const FAKE = fileURLToPath(new URL('./fake-uci.mjs', import.meta.url));
+export const FAKE_HUB = fileURLToPath(new URL('./fake-hub.mjs', import.meta.url));
 export const posix = process.platform !== 'win32';
 
 const dirs: string[] = [];
@@ -24,6 +25,11 @@ export const fake = (id: string, name = 'Stockfish 19', ...flags: string[]): Omi
 export const xfake = (id: string, kind: 'pikafish' | 'fairy', ...flags: string[]): Omit<Entry, 'slot'> => kind === 'pikafish'
   ? { ...fake(id, 'Pikafish 2026', '--ranks0', ...flags), game: 'xiangqi', dialect: { ranksFromZero: true } }
   : { ...fake(id, 'Fairy-Stockfish 14', '--variants', ...flags), source: 'fairy', game: 'xiangqi', dialect: { variant: 'xiangqi' } };
+/** Finto motore di dama internazionale che parla Hub, come Scan (avviato con l'argomento "hub"). */
+export const dfake = (id: string, ...flags: string[]): Omit<Entry, 'slot'> =>
+  ({ id, name: 'Scan 3.0', path: process.execPath, args: [FAKE_HUB, 'hub', '--name', 'Scan', ...flags], game: 'draughts', dialect: { hub: true } });
+/** Eseguibile del finto Scan, per aggiungerlo «da file»: gli argomenti passano al motore. */
+export const hubScript = (...flags: string[]) => `#!/bin/sh\nexec "${process.execPath}" "${FAKE_HUB}" ${flags.map(f => `"${f}"`).join(' ')} "$@"\n`;
 /** Finto motore di shogi: come YaneuraOu (USI) o come Fairy-Stockfish (UCI con UCI_Variant). */
 export const sfake = (id: string, kind: 'usi' | 'fairy', ...flags: string[]): Omit<Entry, 'slot'> => kind === 'usi'
   ? { ...fake(id, 'YaneuraOu 9', '--usi', ...flags), game: 'shogi', dialect: { usi: true } }

@@ -1,6 +1,6 @@
 /** Ciò che l'app deve sapere di un gioco (scacchi, xiangqi, shogi…): regole, notazione, formati. */
 
-export type GameId = 'chess' | 'xiangqi' | 'shogi';
+export type GameId = 'chess' | 'xiangqi' | 'shogi' | 'draughts';
 /** Chi muove per primo è sempre 'white', anche dove il colore ha un altro nome. */
 export type Side = 'white' | 'black';
 
@@ -52,4 +52,6 @@ export interface Rules {
   writeGame(g: GameRecord): string;
   /** La posizione come la si copia per gli altri programmi (lo shogi usa lo SFEN); assente = la FEN stessa. */
   shareFen?(fen: string): string;
+  /** La posizione per la scacchiera (chessgroundx), se la FEN del gioco non va bene così com'è (dama). */
+  boardFen?(fen: string): string;
 }

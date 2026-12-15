@@ -7,8 +7,8 @@ export interface Info {
 }
 
 const INTS = new Set(['depth', 'seldepth', 'multipv', 'nodes', 'nps', 'hashfull', 'tbhits', 'time']);
-/** Mossa: scacchi (e2e4, e7e8q), scacchiere più grandi fino a 16×16 (h10e10; a0a1 di Pikafish prima della traduzione), paracadutaggi dello shogi (P@e5) e promozioni (b2h8+). */
-const MOVE = /^(?:[a-p]\d{1,2}|[A-Z]@)[a-p]\d{1,2}[a-z+]?$/;
+/** Mossa: scacchi (e2e4, e7e8q), scacchiere più grandi fino a 16×16 (h10e10; a0a1 di Pikafish prima della traduzione), paracadutaggi dello shogi (P@e5), promozioni (b2h8+) e prese della dama coi pezzi presi in coda (c3e5d4). */
+const MOVE = /^(?:[a-p]\d{1,2}|[A-Z]@)[a-p]\d{1,2}(?:[a-p]\d{1,2})*[a-z+]?$/;
 
 /** Parser di una riga "info". L'ordine dei campi cambia da motore a motore: non lo si assume. */
 export function parseInfo(line: string): Info | null {

@@ -1,7 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { dirname } from 'node:path';
 import { createInterface } from 'node:readline';
-import { fromEngine, toEngine, type Dialect } from '../../shared/games/dialect.ts';
+import { fromEngine, toEngine, type Dialect, type Talk } from '../../shared/games/dialect.ts';
 
 const live = new Set<UciProcess>();
 /** Chiude tutti i motori e aspetta che siano davvero usciti (al massimo ~1 s). */
@@ -20,6 +20,7 @@ export class UciProcess {
   private exitListeners = new Set<() => void>();
 
   private dialect?: Dialect;
+  private talk: Talk = {};
   /** dialect: come parla il motore, se non come l'app (vedi shared/games/dialect.ts) */
   constructor(path: string, args: string[], dialect?: Dialect) {
     this.dialect = dialect;
@@ -37,13 +38,16 @@ export class UciProcess {
     this.child.on('error', e => die(e.message));
     this.child.on('exit', (code, signal) => die(signal ? `terminato da ${signal}` : `uscito con codice ${code}`));
     createInterface({ input: this.child.stdout }).on('line', raw => {
-      const l = fromEngine(this.dialect, raw);
+      const l = fromEngine(this.dialect, raw, this.talk);
       if (l.startsWith('option name ')) this.options.add(l.slice(12).split(' type ')[0]);
       for (const f of [...this.listeners]) f(l);
     });
   }
 
-  send(cmd: string) { if (!this.dead) this.child.stdin.write(toEngine(this.dialect, cmd) + '\n'); }
+  send(cmd: string) {
+    const out = toEngine(this.dialect, cmd, this.talk);
+    if (!this.dead && out) this.child.stdin.write(out + '\n');
+  }
   onLine(f: (l: string) => void) { this.listeners.add(f); return () => { this.listeners.delete(f); }; }
   onExit(f: () => void) { this.exitListeners.add(f); return () => { this.exitListeners.delete(f); }; }
   setOption(name: string, value: string | number) {

@@ -307,20 +307,27 @@ export class Manager extends EventEmitter {
   addCustom(path: string) {
     return this.task('custom', basename(path), async t => {
       t.phase = 'Collaudo'; this.changed();
-      // Prima UCI; chi non risponde potrebbe parlare USI (motori di shogi come YaneuraOu).
-      let usi = false;
-      const { name, options } = await probe(path, [], { search: false, helloMs: 5_000 }).catch(async first => {
-        const r = await probe(path, [], { search: false, dialect: { usi: true } })
-          .catch(() => { throw new Error(`non sembra un motore UCI né USI (${(first as Error).message})`); });
-        usi = true;
-        return r;
-      });
-      if (usi) {
-        const shogi = { game: 'shogi' as const, dialect: { usi: true } };
-        await probe(path, [], { search: true, ...shogi });
-        this.reg.put({ id: `custom-${randomId(4)}`, name, path, ...shogi });
-        return;
+      // Motori di altri giochi che non parlano UCI: USI (shogi, YaneuraOu…) e Hub (dama, Scan, avviato con "hub").
+      const OTHER = {
+        usi: { args: [] as string[], game: 'shogi' as const, dialect: { usi: true } },
+        hub: { args: ['hub'], game: 'draughts' as const, dialect: { hub: true } },
+      };
+      const asOther = async (kind: keyof typeof OTHER) => {
+        const o = OTHER[kind], { name } = await probe(path, o.args, { search: false, dialect: o.dialect, helloMs: 5_000 });
+        await probe(path, o.args, { search: true, game: o.game, dialect: o.dialect });
+        this.reg.put({ id: `custom-${randomId(4)}`, name, path, ...o, args: o.args.length ? o.args : undefined });
+      };
+      // Scan si riconosce dal nome o dal suo scan.ini: niente attese per gli altri protocolli.
+      if (/scan/i.test(basename(path)) || exists(join(dirname(path), 'scan.ini'))) {
+        if (await asOther('hub').then(() => true, () => false)) return;
       }
+      let first: Error | null = null;
+      const uci = await probe(path, [], { search: false, helloMs: 5_000 }).catch((e: Error) => { first = e; return null; });
+      if (!uci) {
+        for (const kind of ['usi', 'hub'] as const) if (await asOther(kind).then(() => true, () => false)) return;
+        throw new Error(`non sembra un motore UCI, USI o Hub (${first!.message})`);
+      }
+      const { name, options } = uci;
       if (options.has('WeightsFile')) {
         const lc0 = ENGINES.find(e => e.nets)!;
         this.adopt(lc0, path, name, cleanVersion(name), undefined);

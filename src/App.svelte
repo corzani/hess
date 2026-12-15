@@ -206,7 +206,8 @@
     <section class="panel game">
       <header>
         {#if !s.match}<button class="quiet" onclick={() => (importing = !importing)} aria-expanded={importing}>Importa</button>{/if}
-        <button class="quiet" onclick={() => copy(writeTree(s.tree), 'PGN')}>Copia PGN</button>
+        <!-- La dama scrive le partite in PDN: stesso aspetto del PGN, altro nome. -->
+        <button class="quiet" onclick={() => copy(writeTree(s.tree), s.game === 'draughts' ? 'PDN' : 'PGN')}>{s.game === 'draughts' ? 'Copia PDN' : 'Copia PGN'}</button>
         <button class="quiet" onclick={() => copy(s.rules.shareFen?.(s.node.fen) ?? s.node.fen, s.rules.shareFen ? 'SFEN' : 'FEN')}>{s.rules.shareFen ? 'Copia SFEN' : 'Copia FEN'}</button>
         {#if !s.match}<button class="quiet" onclick={() => s.reset()}>Nuova</button>{/if}
         {#if toast}<span class="muted small" role="status">{toast}</span>{/if}

@@ -1,6 +1,6 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 
-import { fromEngine, toEngine, type Dialect } from '../../shared/games/dialect.ts';
+import { fromEngine, toEngine, type Dialect, type Talk } from '../../shared/games/dialect.ts';
 
 type Event = { lines: string[] } | { exit: string };
 
@@ -16,13 +16,14 @@ export class UciProcess {
   private exitListeners = new Set<() => void>();
 
   private dialect?: Dialect;
+  private talk: Talk = {};
   constructor(path: string, args: string[], dialect?: Dialect) {
     this.dialect = dialect;
     const ch = new Channel<Event>();
     ch.onmessage = e => {
       if ('exit' in e) return this.die(e.exit);
       for (const raw of e.lines) {
-        const l = fromEngine(this.dialect, raw);
+        const l = fromEngine(this.dialect, raw, this.talk);
         if (l.startsWith('option name ')) this.options.add(l.slice(12).split(' type ')[0]);
         for (const f of [...this.listeners]) f(l);
       }
@@ -36,7 +37,11 @@ export class UciProcess {
   }
 
   /** Due invoke in volo possono arrivare in ordine inverso: si spedisce un blocco per volta. */
-  send(cmd: string) { if (this.dead) return; this.outbox += toEngine(this.dialect, cmd) + '\n'; void this.flush(); }
+  send(cmd: string) {
+    const out = toEngine(this.dialect, cmd, this.talk);
+    if (this.dead || !out) return;
+    this.outbox += out + '\n'; void this.flush();
+  }
   private async flush() {
     if (this.flushing) return;
     this.flushing = true;
