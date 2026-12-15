@@ -13,6 +13,8 @@
   import Evolution from './ui/Evolution.svelte';
   import Humans from './ui/Humans.svelte';
   import Manager from './ui/Manager.svelte';
+  import MatchPanel from './ui/MatchPanel.svelte';
+  import PlaySetup from './ui/PlaySetup.svelte';
   import Mistakes from './ui/Mistakes.svelte';
   import Moves from './ui/Moves.svelte';
   import Review from './ui/Review.svelte';
@@ -26,9 +28,10 @@
   $effect(() => s.syncThreat());
   $effect(() => s.syncXray());
   $effect(() => s.syncHuman());
+  $effect(() => s.syncMatch());
   $effect(() => s.persist());
 
-  let importing = $state(false), text = $state(''), toast = $state(''), bar = $state(48);
+  let importing = $state(false), text = $state(''), toast = $state(''), bar = $state(48), setup = $state(false);
 
   const on = $derived(s.engines.filter(e => s.active.includes(e.id) && e.available));
   const lead = $derived(s.primary ? s.views[s.primary]?.snap : undefined);
@@ -39,7 +42,7 @@
   // Controprova: aspetta che la prima scelta resti ferma un attimo, poi la mette alla prova una volta.
   $effect(() => {
     const m = bestMove;
-    if (!m || !s.hasAux || s.ended || check) return;
+    if (!m || !s.hasAux || s.ended || check || s.match) return;
     const t = setTimeout(() => s.verify(m), 600);
     return () => clearTimeout(t);
   });
@@ -53,7 +56,7 @@
   });
 
   const arrows = $derived.by(() => {
-    if (s.preview || !s.running) return [];
+    if (s.preview || !s.running || s.match) return [];
     const p = on.find(e => e.id === s.primary);
     const out = engineArrows(p && { slot: p.slot, snap: lead }, on.filter(e => e !== p).map(e => ({ slot: e.slot, move: s.views[e.id]?.snap?.lines[0]?.pv[0] })), white);
     if (s.threat?.threat && threatGain >= 8) out.push({ uci: s.threat.threat.pv[0], color: 'threat', width: .17 });
@@ -81,12 +84,13 @@
   }
   async function drop(e: DragEvent) {
     const f = e.dataTransfer?.files[0];
-    if (!f) return;
+    if (!f || s.match) return;
     e.preventDefault();
     load(await f.text());
   }
   const typing = (e: Event) => e.target instanceof HTMLElement && !!e.target.closest('textarea, select, input');
-  function paste(e: ClipboardEvent) { if (!s.managing && !typing(e)) load(e.clipboardData?.getData('text') ?? ''); }
+  // Durante una partita contro il computer incollare una FEN o un PGN la butterebbe via.
+  function paste(e: ClipboardEvent) { if (!s.managing && !setup && !s.match && !typing(e)) load(e.clipboardData?.getData('text') ?? ''); }
   // Un archivio di partite intero non ha senso nella casella di testo: si carica subito.
   function pasteBig(e: ClipboardEvent) {
     const t = e.clipboardData?.getData('text') ?? '';
@@ -99,7 +103,9 @@
     ['game', 'Partita', 'Revisione della partita: grafico ed errori'],
   ];
   function key(e: KeyboardEvent) {
-    if (s.managing || typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (s.managing || setup || typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
+    // In partita niente aiuti: restano solo muoversi fra le mosse e girare la scacchiera.
+    if (s.match && !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'f'].includes(e.key)) return;
     const line = /^[1-8]$/.test(e.key) ? lead?.lines[Number(e.key) - 1] : undefined;
     if (line) s.play(line.pv[0]);
     else if (e.key === 'ArrowLeft') s.go(s.node.parent);
@@ -119,28 +125,37 @@
 <svelte:window onkeydown={key} onpaste={paste} ondrop={drop} ondragover={e => e.preventDefault()} />
 
 <Manager />
+<PlaySetup bind:open={setup} />
 <main style:--bar="{bar}px" class:titled={titleBar} class:mac={titleBar?.native}>
   <section class="panel setup" aria-label="Motori" bind:offsetHeight={bar} use:dragBar={titleBar}>
+    {#if s.match}
+    <div class="chips"><b class="playing">Partita contro {s.match.label}</b></div>
+    <div class="opts"><button class="quiet" onclick={() => s.leaveMatch()} title="La partita resta sulla scacchiera, da analizzare">Torna all'analisi</button></div>
+    {:else}
     <div class="chips">
       {#each s.engines as e (e.id)}
         <button aria-pressed={s.active.includes(e.id)} disabled={!e.available} onclick={() => s.toggle(e.id)} title={e.available ? '' : 'File non trovato: apri Gestisci motori'}>
           <i class="dot" style:background="var(--e{e.slot})"></i>{e.name}</button>
       {/each}
-      <button class="quiet" onclick={() => s.openManager()}>Gestisci motori</button>
+      <button class="quiet gear" onclick={() => s.openManager()} aria-label="Gestisci motori" title="Gestisci motori: installa, aggiorna, impostazioni">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+      </button>
     </div>
     <div class="opts">
+      <button onclick={() => (setup = true)} title="Una partita contro un motore, o contro Maia che gioca come una persona">Gioca</button>
       <label>Linee <select bind:value={s.multipv}>{#each [1, 2, 3, 4, 5, 8] as n (n)}<option value={n}>{n}</option>{/each}</select></label>
       <label>Tempo <select bind:value={s.movetime}>
         <option value={5000}>5 s</option><option value={30000}>30 s</option><option value={120000}>2 min</option><option value={null}>Senza limite</option></select></label>
       <button class:primary={!s.running} onclick={() => (s.running = !s.running)} title="A">{s.running ? 'Pausa' : 'Analizza'}</button>
     </div>
+    {/if}
     <WinButtons />
   </section>
   <div class="left">
     <div class="boardrow">
-      <EvalBar score={ended ?? (failed ? check?.score : lead?.lines[0]?.score)} orientation={s.orientation} />
+      {#if s.match}<div></div>{:else}<EvalBar score={ended ?? (failed ? check?.score : lead?.lines[0]?.score)} orientation={s.orientation} />{/if}
       <Board fen={s.preview?.fen ?? s.node.fen} last={s.preview?.uci ?? s.node.uci} orientation={s.orientation} {arrows}
-        xray={s.preview || !s.xrayOn || !s.xray?.values ? null : s.xray} frozen={!!s.preview} onmove={u => s.play(u)} />
+        xray={s.preview || s.match || !s.xrayOn || !s.xray?.values ? null : s.xray} frozen={!!s.preview} locked={!!s.match && !s.myTurn} onmove={u => s.play(u)} />
     </div>
     <div class="controls">
       <button onclick={() => s.first()} aria-label="Inizio">⏮</button>
@@ -149,10 +164,12 @@
       <button onclick={() => s.last()} aria-label="Fine">⏭</button>
       <button onclick={() => (s.orientation = s.orientation === 'white' ? 'black' : 'white')} title="F">Gira</button>
       <span class="sp"></span>
+      {#if !s.match}
       <button aria-pressed={s.threatOn} disabled={!s.hasAux} onclick={() => (s.threatOn = !s.threatOn)} title="Cosa farebbe l'avversario se toccasse a lui (M)">Minaccia</button>
       <button aria-pressed={s.xrayOn} disabled={!s.hasAux && !s.xrayOn} onclick={() => (s.xrayOn = !s.xrayOn)} title={s.hasAux ? 'Quanto vale ogni pezzo in questa posizione (V)' : 'Serve Stockfish'}>Valore pezzi</button>
+      {/if}
     </div>
-    {#if s.threatOn && s.threat}
+    {#if s.threatOn && s.threat && !s.match}
       <p class="hint">
         {#if s.threat.threat}
           {#if threatGain >= 8}<b class="badt">Minaccia {fig(sanOf(s.node.fen.replace(/ [wb] /, white ? ' b ' : ' w ').replace(/ [a-h][36] /, ' - '), s.threat.threat.pv[0]))}</b>: guadagnerebbe {threatGain.toFixed(0)} punti.
@@ -160,7 +177,7 @@
         {:else}{s.threat.reason}{/if}
       </p>
     {/if}
-    {#if s.xrayOn && s.xray}
+    {#if s.xrayOn && s.xray && !s.match}
       <p class="hint" title="Valore in pedoni, ricavato togliendo il pezzo. “Matto”: senza quel pezzo c’è matto. I decimali ballano un po’.">{s.xray.values ? `Passa su un pezzo per sapere perché vale così. ${s.xray.compared ? '▲ sta meglio lì che altrove, ▼ peggio.' : 'Questa versione di Stockfish non permette il confronto fra case: mancano ▲ e ▼.'}` : s.xray.reason}</p>
     {/if}
   </div>
@@ -169,10 +186,11 @@
     {#if !s.connected}<p class="panel msg">Collegamento al server…</p>{/if}
     {#if s.error}<p class="panel msg badt" role="alert">{s.error} <button class="bare" onclick={() => (s.error = '')}>Chiudi</button></p>{/if}
 
+    {#if s.match}<MatchPanel onnew={() => (setup = true)} />{:else}
     <section class="panel analysis">
     <div class="verdict" aria-live="off">
       {#if ending}<p class="lead">{ending}</p>
-      {:else if !on.length}<p>{s.engines.length ? 'Scegli almeno un motore qui sopra.' : 'Nessun motore installato: scaricane uno da «Gestisci motori».'}</p>
+      {:else if !on.length}<p>{s.engines.length ? 'Scegli almeno un motore qui sopra.' : 'Nessun motore installato: scaricane uno con l’ingranaggio in alto (Gestisci motori).'}</p>
       {:else if !s.running}<p>Analisi in pausa.</p>
       {:else if lead?.lines[0]}
         <p class="lead" class:struck={failed}><span class="num">{showScore(lead.lines[0].score, !!on.find(e => e.id === s.primary)?.human)}</span> {fig(sanOf(s.node.fen, lead.lines[0].pv[0]))}</p>
@@ -184,18 +202,19 @@
       {#each on as e (e.id)}<Engine info={e} view={s.views[e.id]} />{/each}
     {/if}
     </section>
+    {/if}
   </div>
 
   <div class="right">
     <section class="panel game">
       <header>
-        <button class="quiet" onclick={() => (importing = !importing)} aria-expanded={importing}>Importa</button>
+        {#if !s.match}<button class="quiet" onclick={() => (importing = !importing)} aria-expanded={importing}>Importa</button>{/if}
         <button class="quiet" onclick={() => copy(toPgn(s.tree), 'PGN')}>Copia PGN</button>
         <button class="quiet" onclick={() => copy(s.node.fen, 'FEN')}>Copia FEN</button>
-        <button class="quiet" onclick={() => s.reset()}>Nuova</button>
+        {#if !s.match}<button class="quiet" onclick={() => s.reset()}>Nuova</button>{/if}
         {#if toast}<span class="muted small" role="status">{toast}</span>{/if}
       </header>
-      {#if importing}
+      {#if importing && !s.match}
         <div class="import">
           <textarea bind:value={text} onpaste={pasteBig} rows="5" placeholder="Incolla una FEN o un PGN, oppure trascina un file"></textarea>
           <button class="primary" disabled={!text.trim()} onclick={() => load(text)}>Carica</button>
@@ -209,6 +228,7 @@
       {/if}
       <Moves {glyphs} />
     </section>
+    {#if !s.match}
     <section class="panel extra">
       <nav class="tabs" aria-label="Approfondimenti">
         {#each TABS as [id, name, title] (id)}<button aria-pressed={s.shown === id} onclick={() => (s.tab = id)} {title}>{name}</button>{/each}
@@ -228,6 +248,7 @@
         {:else}<p class="muted">Nessun motore acceso.</p>{/if}
       </div>
     </section>
+    {/if}
   </div>
 </main>
 
@@ -241,6 +262,8 @@
   /* Con tanti motori la barra va a capo, e la scacchiera si regola sulla sua altezza. */
   .setup { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; padding: 6px 8px; }
   .chips, .opts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; } .opts { margin-left: auto; gap: 14px; } .opts label { color: var(--ink2); } .opts select { color: var(--ink); margin-left: 2px; }
+  .gear { display: inline-grid; place-items: center; padding-inline: 7px; }
+  .playing { font-weight: 600; padding: 0 4px; line-height: 32px; }
   .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; } .chips [aria-pressed=false] .dot { opacity: .45; }
   .left { min-width: 0; overflow: hidden auto; }
   .boardrow { display: grid; grid-template-columns: 24px 1fr; gap: 8px; }

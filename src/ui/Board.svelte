@@ -9,9 +9,10 @@
   import { posOf } from '../lib/tree';
   import { explain, round, vital, worths } from '../lib/worth';
 
-  let { fen, last, orientation, arrows, xray, frozen, onmove }: {
+  let { fen, last, orientation, arrows, xray, frozen, locked = false, onmove }: {
     fen: string; last: string; orientation: 'white' | 'black'; arrows: Arrow[];
-    xray: Xray | null; frozen: boolean;
+    /** frozen: anteprima, con la cornice; locked: solo niente mosse (in partita, quando non tocca a te) */
+    xray: Xray | null; frozen: boolean; locked?: boolean;
     onmove: (uci: string) => void;
   } = $props();
 
@@ -37,7 +38,7 @@
     api?.set({
       fen, orientation, turnColor: pos.turn, check: pos.isCheck(),
       lastMove: last ? [last.slice(0, 2) as Key, last.slice(2, 4) as Key] : undefined,
-      movable: { free: false, color: frozen ? undefined : pos.turn, dests: frozen ? new Map() : (chessgroundDests(pos) as Map<Key, Key[]>) },
+      movable: { free: false, color: frozen || locked ? undefined : pos.turn, dests: frozen || locked ? new Map() : (chessgroundDests(pos) as Map<Key, Key[]>) },
     });
   }
   $effect(() => {

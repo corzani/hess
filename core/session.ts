@@ -6,6 +6,7 @@ import { AnalysisEngine } from './engine.ts';
 import { AuxEngine, Cancelled } from './aux.ts';
 import { Humans } from './human.ts';
 import { entryOptions, type Manager } from './manager.ts';
+import { EngineOpponent, pickHuman } from './opponent.ts';
 import type { Entry, Registry } from './registry.ts';
 
 /** Rigioca le mosse: un motore che riceve una posizione illegale o finita può andare in segfault. */
@@ -74,6 +75,14 @@ export function openSession(reg: Registry, mgr: Manager, emit: (m: ServerMsg) =>
     return en;
   };
 
+  /** L'avversario nella partita contro il computer: uno solo per volta. */
+  let opponent: { rev: string; en: EngineOpponent } | null = null;
+  const getOpponent = (e: Entry) => {
+    const rev = revOf(e);
+    if (opponent?.rev !== rev) { opponent?.en.dispose(); opponent = { rev, en: new EngineOpponent(reg.abs(e.path), e.args ?? [], Math.max(1, Math.floor(reg.data.threads / 2)), entryOptions(reg, e)) }; }
+    return opponent.en;
+  };
+
   const hello = () => send({
     t: 'hello', threads: reg.data.threads, aux: auxConf()?.id ?? null, levels: maia().map(l => l.elo),
     engines: reg.data.engines.map(e => ({ id: e.id, name: e.name, available: reg.available(e), slot: e.slot,
@@ -89,6 +98,7 @@ export function openSession(reg: Registry, mgr: Manager, emit: (m: ServerMsg) =>
     const a = auxConf();
     if (aux && (!a || auxRevOf(a) !== auxRev)) { aux.dispose(); aux = null; }
     if (humans && !maia().some(l => auxRevOf(l.e) === humansPath)) { humans.dispose(); humans = null; }
+    if (opponent && !reg.data.engines.some(e => revOf(e) === opponent!.rev)) { opponent.en.dispose(); opponent = null; }
     hello();
   };
   reg.on('change', onChange);
@@ -138,9 +148,15 @@ export function openSession(reg: Registry, mgr: Manager, emit: (m: ServerMsg) =>
         if (last.isEnd()) return;
         const levels: { elo: number; moves: Record<string, number> }[] = [];
         try {
-          for (const { elo, e } of maia()) {
+          for (const { elo } of maia()) {
             if (humanJob !== m.job) return; // si è già passati a un'altra posizione
-            levels.push({ elo, moves: await retry(() => getHumans(e).ask(reg.abs(e.options!.WeightsFile), start, m.moves, last)) });
+            // La rete si cerca a ogni tentativo: se lc0 viene aggiornato mentre risponde, si riprova con quello nuovo.
+            const moves = await retry(() => {
+              const e = maia().find(l => l.elo === elo)?.e;
+              if (!e) throw new Error(`la rete Maia ${elo} è stata tolta`);
+              return getHumans(e).ask(reg.abs(e.options!.WeightsFile), start, m.moves, last);
+            });
+            levels.push({ elo, moves });
           }
         } catch (e) { if (e instanceof Cancelled) throw e; return send({ t: 'human', job: m.job, levels: [], reason: `Maia non risponde: ${(e as Error).message}` }); }
         return send({ t: 'human', job: m.job, levels });
@@ -166,6 +182,30 @@ export function openSession(reg: Registry, mgr: Manager, emit: (m: ServerMsg) =>
         return;
       }
       case 'review-stop': reviewJob = -1; return;
+      case 'play': {
+        const { start, last } = replay(m.fen, m.moves);
+        if (last.isEnd()) return;
+        const o = m.opponent;
+        try {
+          // Il motore si cerca a ogni tentativo: se viene aggiornato mentre pensa, si riprova con quello nuovo.
+          const move = o.kind === 'maia'
+            ? pickHuman(await retry(() => {
+              const l = maia().find(x => x.elo === o.elo);
+              if (!l) throw new Error(`la rete Maia ${o.elo} non è installata`);
+              return getHumans(l.e).ask(reg.abs(l.e.options!.WeightsFile), start, m.moves, last);
+            }))
+            : await retry(() => {
+              const e = reg.data.engines.find(x => x.id === o.id);
+              if (!e || !reg.available(e)) throw new Error('questo motore non è più installato');
+              return getOpponent(e).move(start, m.moves, last, { elo: o.elo, stockfish: !!e.stockfish });
+            });
+          send({ t: 'played', job: m.job, move });
+        } catch (e) {
+          if (e instanceof Cancelled) throw e;
+          send({ t: 'played', job: m.job, move: null, reason: `Il computer non risponde: ${(e as Error).message}` });
+        }
+        return;
+      }
       case 'mgr-open': managing = true; sendManager(); return mgr.refresh();
       case 'mgr-close': managing = false; return;
       case 'mgr-install': return mgr.install(m.id, m.build, m.newer);
@@ -182,6 +222,6 @@ export function openSession(reg: Registry, mgr: Manager, emit: (m: ServerMsg) =>
   hello();
   return {
     receive: m => { if (!closed) handle(m).catch(e => { if (!(e instanceof Cancelled)) send({ t: 'error', message: (e as Error).message }); }); },
-    close: () => { closed = true; reviewJob = -1; reg.off('change', onChange); mgr.off('state', sendManager); for (const { en } of engines.values()) en.dispose(); aux?.dispose(); humans?.dispose(); },
+    close: () => { closed = true; reviewJob = -1; reg.off('change', onChange); mgr.off('state', sendManager); for (const { en } of engines.values()) en.dispose(); aux?.dispose(); humans?.dispose(); opponent?.en.dispose(); },
   };
 }

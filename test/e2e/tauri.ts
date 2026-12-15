@@ -137,6 +137,8 @@ function page(d: Driver) {
     url: () => url,
     mouse: { move: (x: number, y: number) => d.pointer(x, y, false), click: (x: number, y: number) => d.pointer(x, y, true) },
     keyboard: { press: (k: string) => d.keys(k) },
+    /** foto della pagina, in PNG: per guardare com'è venuta */
+    screenshot: async (file: string) => writeFileSync(file, Buffer.from(await d.call('GET', '/screenshot') as string, 'base64')),
   };
   return p;
 }

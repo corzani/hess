@@ -78,3 +78,12 @@ test('Lc0 e Maia VERI: numeri uguali a quelli di un processo nuovo per ogni rete
   }
   h.dispose();
 });
+test('se lc0 viene aggiornato mentre risponde, si riprova con quello nuovo', async () => {
+  const d = tmp(), l1 = join(d, '1'), l2 = join(d, '2'), t = setup(maias(d, [1100, 1500], '--log', l1));
+  t.ask(1);
+  for (const e of maias(d, [1100, 1500], '--log', l2)) t.reg.put(e);
+  assert.equal((await t.reply(1)).levels.length, 2);
+  assert.ok(logOf(l2).includes('go nodes 1'), 'risponde quello nuovo');
+  assert.ok(!logOf(l1).includes('go nodes 1'), 'quello vecchio non cerca');
+  t.s.close(); await until(() => !alive(l1).length && !alive(l2).length, 'chiusi');
+});
