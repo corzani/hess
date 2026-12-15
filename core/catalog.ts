@@ -99,6 +99,17 @@ export const ENGINES: CatalogEngine[] = [
     }),
     unsupported: { darwin: 'Il progetto non pubblica una versione per macOS con la rete dello xiangqi.' },
   },
+  {
+    // Lo stesso programma della voce per lo xiangqi, installato a parte e avviato con UCI_Variant shogi.
+    id: 'fairy-shogi', name: 'Fairy-Stockfish', repo: 'fairy-stockfish/Fairy-Stockfish', license: 'GPL-3.0', game: 'shogi', dialect: { variant: 'shogi' },
+    about: 'Gioca anche a shogi, con la valutazione classica. Può giocare a forza ridotta. Per motori più forti (YaneuraOu e altri USI) usa «Aggiungi da file».',
+    exe: /^fairy-stockfish/,
+    builds: auto({
+      'linux-x64': [{ re: /^fairy-stockfish-largeboard_x86-64-bmi2$/, needs: ['avx2', 'bmi2'] }, { re: /^fairy-stockfish-largeboard_x86-64-modern$/, needs: ['popcnt', 'sse4_1'] }, { re: /^fairy-stockfish-largeboard_x86-64$/ }],
+      'win32-x64': [{ re: /^fairy-stockfish-largeboard_x86-64-bmi2\.exe$/ }, { re: /^fairy-stockfish-largeboard_x86-64-modern\.exe$/ }, { re: /^fairy-stockfish-largeboard_x86-64\.exe$/ }],
+    }),
+    unsupported: { darwin: 'Il progetto non pubblica una versione per macOS.' },
+  },
 ];
 export const exeOf = (c: CatalogEngine, t: CpuTarget): RegExp => c.exe instanceof RegExp ? c.exe : c.exe[platformKey(t)] ?? /^$/;
 

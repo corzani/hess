@@ -120,7 +120,7 @@
 {#if !s.game}<GamePicker />{:else}
 <Manager />
 <PlaySetup bind:open={setup} />
-<main style:--bar="{bar}px" style:--ratio={s.def.size.files / s.def.size.ranks} style:--step="{s.def.size.files}px" class:titled={titleBar} class:mac={titleBar?.native}>
+<main style:--bar="{bar}px" style:--ratio={s.def.size.files / (s.def.size.ranks + (s.def.hands ? 2 : 0))} style:--step="{s.def.size.files}px" class:titled={titleBar} class:mac={titleBar?.native}>
   <section class="panel setup" aria-label="Motori" bind:offsetHeight={bar} use:dragBar={titleBar}>
     {#if s.match}
     <div class="chips"><b class="playing">Partita contro {s.match.label}</b></div>
@@ -207,7 +207,7 @@
       <header>
         {#if !s.match}<button class="quiet" onclick={() => (importing = !importing)} aria-expanded={importing}>Importa</button>{/if}
         <button class="quiet" onclick={() => copy(writeTree(s.tree), 'PGN')}>Copia PGN</button>
-        <button class="quiet" onclick={() => copy(s.node.fen, 'FEN')}>Copia FEN</button>
+        <button class="quiet" onclick={() => copy(s.rules.shareFen?.(s.node.fen) ?? s.node.fen, s.rules.shareFen ? 'SFEN' : 'FEN')}>{s.rules.shareFen ? 'Copia SFEN' : 'Copia FEN'}</button>
         {#if !s.match}<button class="quiet" onclick={() => s.reset()}>Nuova</button>{/if}
         {#if toast}<span class="muted small" role="status">{toast}</span>{/if}
       </header>

@@ -40,7 +40,11 @@ export function layoutArrows(arrows: Arrow[], flip = false, files = 8, ranks = 8
     return flip ? [files - x, ranks - y] : [x, y];
   };
   const segs = arrows.map((a): Seg => {
-    const [f, t] = ends(a.uci), from = center(f), to = center(t), v: P = [to[0] - from[0], to[1] - from[1]], len = Math.hypot(...v);
+    const [f, t] = ends(a.uci);
+    // Paracadutaggio (shogi, "B@e5"): una freccia corta che scende dentro la casa d'arrivo.
+    const drop = f.endsWith('@'), c = center(t), down = flip ? -1 : 1;
+    const from: P = drop ? [c[0], c[1] - .45 * down] : center(f), to: P = drop ? [c[0], c[1] + .3 * down] : c;
+    const v: P = [to[0] - from[0], to[1] - from[1]], len = Math.hypot(...v);
     return { a, from, dir: [v[0] / len, v[1] / len], len, shift: 0, width: a.width, lane: false };
   });
   const todo = new Set(segs);

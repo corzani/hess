@@ -21,10 +21,11 @@ Una GUI di analisi scacchistica migliore di quelle esistenti, costruita guardand
 - **Gestione dentro l'app** ("Gestisci motori"): si sceglie un motore dall'elenco, e solo allora compaiono impostazioni e pulsante per installarlo. Scarica da sé motori e reti neurali (Leela, Maia).
 - Catalogo scacchi: Stockfish, Leela Chess Zero, Stormphrax, PlentyChess, Viridithas, Reckless, Berserk. Reti Leela (T1, T3, BT3, BT4) e Maia 1100–1900.
 - Catalogo xiangqi: Pikafish (archivio `.7z` con la rete accanto; conta le traverse da 0, l'app traduce) e Fairy‑Stockfish 14.0.1 XQ (rete già dentro; riceve `UCI_Variant xiangqi`). Il gestore mostra solo i motori del gioco in uso.
+- Catalogo shogi: Fairy‑Stockfish (lo stesso programma, installato a parte, con `UCI_Variant shogi`, valutazione classica). YaneuraOu su GitHub esce solo per Windows (versioni a rete neurale) e le versioni classiche vogliono una valutazione scaricata altrove: per lui e gli altri motori **USI** c'è «Aggiungi da file». L'app riconosce da sola un motore USI (non risponde a `uci`, risponde a `usi`) e traduce protocollo, posizioni (SFEN), case (7g7f ↔ c3c4), paracadutaggi (P*5e ↔ P@e5) e tempo (`byoyomi`).
 - **Versione fissa e provata** per ogni motore (`core/tested.json`): l'app installa quella senza chiedere nulla a GitHub. L'interfaccia dipende da versione e opzioni del motore: una versione nuova (es. Stockfish 20 con opzioni nuove) compare come "Prova la …", e dopo averla verificata si fissa con `npm run provata -- <motore>`.
 - Niente raffiche di richieste a GitHub: elenco versioni in cache 6 ore.
 - Sicurezza: eseguibile installato solo se lo SHA-256 corrisponde a quello di GitHub e supera un collaudo (si presenta e gioca una mossa legale nella posizione iniziale del suo gioco). Se il progetto non pubblica lo SHA-256 (Fairy‑Stockfish), lo calcola `npm run provata` e lo fissa in `tested.json`; le versioni più nuove senza firma non si installano.
-- Un motore aggiunto dal disco è di scacchi, salvo Pikafish (riconosciuto dal nome), che è di xiangqi.
+- Un motore aggiunto dal disco è di scacchi, salvo Pikafish (riconosciuto dal nome), che è di xiangqi, e i motori USI, che sono di shogi.
 - Lc0 su Linux non ha un eseguibile ufficiale: si indica un `lc0` già presente, o si compila con `scripts/lc0-linux.sh`.
 - Si possono aggiungere motori dal disco. Ogni motore ha le sue impostazioni (thread, memoria, opzioni UCI che dichiara).
 
@@ -46,9 +47,11 @@ Una GUI di analisi scacchistica migliore di quelle esistenti, costruita guardand
 - Ogni gioco ha partita e preferenze sue (gli scacchi tengono quelle di prima).
 - Il codice di scacchi è dietro un'interfaccia comune (`Rules` in `shared/games/`): regole, notazione, fine partita, formato. Per xiangqi e shogi si aggiungerà un'altra implementazione, non un'altra app.
 - Maia e «Valore pezzi» esistono solo per gli scacchi: negli altri giochi non compaiono.
+- Shogi: il Sente («white» per l'app) è in basso e muove per primo. Mosse in notazione occidentale (Hodges: `P-7f`, `Bx2b+`, `B*5e`). Pezzi a cuneo coi kanji, quelli del Gote girati, i promossi in rosso; i pezzi in mano in una riga sopra (Gote) e sotto (Sente), col numero. Entrando nella zona si sceglie «Promuovi» / «Non promuovere»; quando è obbligata, nessuna domanda. Vietato dare matto paracadutando un pedone (ffish lo permetterebbe: lo toglie l'app). Sennichite (quattro ripetizioni) è patta, ma chi ripete dando sempre scacco perde.
+- Shogi, formati: si incollano SFEN (anche `position sfen … moves …`), KIF (partenza normale, linea principale) e CSA; «Copia SFEN» al posto di «Copia FEN»; la partita si salva e si copia in PGN con `[Variant "shogi"]`.
 - Ogni motore riceve solo posizioni del suo gioco. Minaccia, controprova e revisione usano Stockfish negli scacchi e il primo motore installato negli altri giochi.
 - Nella partita contro il computer, chi dichiara `UCI_Elo` (Stockfish, Fairy‑Stockfish) ha i livelli; gli altri giocano a piena forza.
-- Piano: fase 1 (scelta del gioco e codice generico) fatta; fase 2 xiangqi (regole con ffish.js, scacchiera chessgroundx, motori Pikafish e Fairy‑Stockfish) fatta; fase 3 shogi (protocollo USI, YaneuraOu e Fairy‑Stockfish, formati SFEN/KIF/CSA). UCCI per ora no: i motori di oggi parlano UCI.
+- Piano: fase 1 (scelta del gioco e codice generico) fatta; fase 2 xiangqi (regole con ffish.js, scacchiera chessgroundx, motori Pikafish e Fairy‑Stockfish) fatta; fase 3 shogi (protocollo USI, YaneuraOu e Fairy‑Stockfish, formati SFEN/KIF/CSA) fatta. UCCI per ora no: i motori di oggi parlano UCI.
 
 ## Interfaccia
 
@@ -85,4 +88,4 @@ Una GUI di analisi scacchistica migliore di quelle esistenti, costruita guardand
 
 - Possibili aggiunte al gioco: orologio, suggerimento a richiesta, scelta del tempo per mossa.
 - Proposte ancora senza risposta: angoli arrotondati in alto alla finestra; schede sotto Analisi quando c'è un solo motore; frecce Maia più o meno trasparenti secondo la probabilità; provare Maia-3; modalità portabile; build Windows tramite GitHub; includere Lc0 nel pacchetto.
-- Xiangqi e shogi (vedi «Giochi»): come per gli scacchi, analisi e partita contro il computer, ognuno con i suoi motori e formati. Fatte le fasi 1 e 2 (xiangqi); manca la 3 (shogi).
+- Xiangqi e shogi (vedi «Giochi»): come per gli scacchi, analisi e partita contro il computer, ognuno con i suoi motori e formati. Fatte tutte e tre le fasi. Per lo shogi mancano: partenze con handicap e posizioni disegnate nei KIF/CSA, varianti dei KIF, copia in KIF, notazione giapponese delle mosse, l'*impasse* (jishogi).

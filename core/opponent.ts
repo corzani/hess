@@ -7,7 +7,7 @@ import type { UciProcess } from '#host/process.ts';
 export const SF_ELO = { min: 1320, max: 3190 };
 export const FAIRY_ELO = { min: 500, max: 2850 };
 /** Chi sa giocare a forza ridotta, e fra quali Elo. */
-export const strengthOf = (e: Entry) => e.stockfish ? SF_ELO : e.source === 'fairy' ? FAIRY_ELO : undefined;
+export const strengthOf = (e: Entry) => e.stockfish ? SF_ELO : e.source === 'fairy' || e.source === 'fairy-shogi' ? FAIRY_ELO : undefined;
 /** Tempo per mossa del computer: basta per giocare bene, e non si aspetta troppo. */
 export const MOVE_MS = 1000;
 

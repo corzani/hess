@@ -50,4 +50,6 @@ export interface Rules {
   fromSan(fen: string, san: string): string | null;
   readGames(text: string): GameRecord[];
   writeGame(g: GameRecord): string;
+  /** La posizione come la si copia per gli altri programmi (lo shogi usa lo SFEN); assente = la FEN stessa. */
+  shareFen?(fen: string): string;
 }

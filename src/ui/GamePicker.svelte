@@ -30,10 +30,10 @@
     <ul>
       {#each GAMES as g (g.id)}
         <li>
-          <button class="game" data-game={g.id} class:last={g.id === last} disabled={!g.rules || !!loading} aria-busy={loading === g.id} onclick={() => open(g)} use:focus={g.id === last && !!g.rules}>
+          <button class="game" data-game={g.id} class:last={g.id === last} disabled={!!loading} aria-busy={loading === g.id} onclick={() => open(g)} use:focus={g.id === last}>
             <span class="icon" aria-hidden="true">{ICON[g.id]}</span>
             <span class="name">{g.name}</span>
-            <span class="blurb">{g.rules ? g.blurb : `${g.blurb} In arrivo.`}</span>
+            <span class="blurb">{g.blurb}</span>
           </button>
         </li>
       {/each}

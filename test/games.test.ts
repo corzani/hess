@@ -4,10 +4,10 @@ import { chess } from '../shared/games/chess.ts';
 import { GAMES, gameDef, isGame, rulesFor } from '../shared/games/index.ts';
 import { START } from './support/util.ts';
 
-test('elenco dei giochi: scacchi e xiangqi pronti, shogi annunciato', () => {
+test('elenco dei giochi: scacchi, xiangqi e shogi, tutti con le loro regole', () => {
   assert.deepEqual(GAMES.map(g => g.id), ['chess', 'xiangqi', 'shogi']);
   assert.equal(rulesFor('chess'), chess);
-  assert.throws(() => rulesFor('shogi'), /Shogi: non ancora disponibile/);
+  for (const g of GAMES) assert.equal(rulesFor(g.id).id, g.id);
   assert.deepEqual(gameDef('xiangqi').sides, { white: 'Rosso', black: 'Nero' });
   assert.ok(gameDef('chess').maia && !gameDef('xiangqi').maia && !gameDef('shogi').worth);
   for (const x of ['chess', 'shogi']) assert.ok(isGame(x));

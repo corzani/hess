@@ -20,7 +20,7 @@ function find(steps: Step[]): Element[] {
   const ok = (s: string, t: Text, exact?: boolean) => typeof t !== 'string' ? new RegExp(t.re, t.flags).test(s) : exact ? s === norm(t) : s.toLowerCase().includes(norm(t).toLowerCase());
   const under = (root: ParentNode, css: string) => [...root.querySelectorAll(css)];
   const label = (e: Element) => norm(e.getAttribute('aria-label')) || norm([...((e as HTMLInputElement).labels ?? [])].map(l => l.textContent).join(' '));
-  const ROLE: Record<string, string> = { button: 'button, [role=button]', heading: 'h1, h2, h3, h4, h5, h6' };
+  const ROLE: Record<string, string> = { button: 'button, [role=button]', heading: 'h1, h2, h3, h4, h5, h6', dialog: 'dialog, [role=dialog]' };
   const run = (list: Step[], root: ParentNode): Element[] => {
     let cur: ParentNode[] = [root];
     for (const s of list) {
