@@ -1,5 +1,5 @@
 import type { Position } from 'chessops/chess';
-import { legalUci } from '../shared/moves.ts';
+import { legalUci } from '../shared/games/chess.ts';
 import { AuxEngine } from './aux.ts';
 import type { UciProcess } from '#host/process.ts';
 

@@ -1,7 +1,8 @@
 import type { EngineInfo, Opponent } from '../../shared/types.ts';
-import { posOf, type TreeNode } from './tree.ts';
+import type { Rules, Side } from '../../shared/games/index.ts';
+import type { TreeNode } from './tree.ts';
 
-export type Side = 'white' | 'black';
+export type { Side };
 export interface Result { score: '1-0' | '0-1' | '1/2-1/2'; why: string }
 /** Una partita contro il computer. start: la posizione da cui è partita, per la rivincita. */
 export interface Match { opponent: Opponent; label: string; side: Side; start: string; result: Result | null }
@@ -18,20 +19,12 @@ export function opponentLabel(o: Opponent, engines: EngineInfo[]): string {
 const won = (winner: Side): Result['score'] => (winner === 'white' ? '1-0' : '0-1');
 
 /**
- * La partita è finita? Oltre a matto e stallo: materiale insufficiente, tripla ripetizione, 50 mosse.
- * Ripetizione e 50 mosse in torneo vanno richieste: qui si applicano da sole, come fanno i siti di gioco.
+ * La partita è finita? Decidono le regole del gioco: per gli scacchi matto, stallo, materiale insufficiente,
+ * tripla ripetizione e 50 mosse.
  */
-export function outcome(path: TreeNode[]): Result | null {
-  const last = path.at(-1)!, pos = posOf(last.fen);
-  if (pos.isCheckmate()) return { score: won(pos.turn === 'white' ? 'black' : 'white'), why: 'Scacco matto' };
-  if (pos.isStalemate()) return { score: '1/2-1/2', why: 'Stallo' };
-  if (pos.isInsufficientMaterial()) return { score: '1/2-1/2', why: 'Materiale insufficiente per dare matto' };
-  // Stessa posizione = stessi pezzi, stesso tratto, stessi arrocchi e stessa presa al varco.
-  const key = (n: TreeNode) => n.fen.split(' ').slice(0, 4).join(' ');
-  const k = key(last);
-  if (path.filter(n => key(n) === k).length >= 3) return { score: '1/2-1/2', why: 'Tripla ripetizione' };
-  if (pos.halfmoves >= 100) return { score: '1/2-1/2', why: '50 mosse senza catture né mosse di pedone' };
-  return null;
+export function outcome(r: Rules, path: TreeNode[]): Result | null {
+  const end = r.outcome(path.map(n => n.fen));
+  return end && { score: end.winner ? won(end.winner) : '1/2-1/2', why: end.why };
 }
 
 export const resigned = (side: Side): Result => ({ score: won(side === 'white' ? 'black' : 'white'), why: 'Hai abbandonato' });
@@ -43,8 +36,8 @@ export function verdict(r: Result, side: Side): 'won' | 'lost' | 'draw' {
 }
 
 /** L'ultima mossa giocata dall'utente nella linea: quella che "Annulla mossa" toglie, con la risposta che la segue. */
-export function lastOwnMove(line: TreeNode[], side: Side): TreeNode | undefined {
-  return line.findLast(n => n.parent && n.parent.fen.split(' ')[1] === side[0]);
+export function lastOwnMove(r: Rules, line: TreeNode[], side: Side): TreeNode | undefined {
+  return line.findLast(n => n.parent && r.turn(n.parent.fen) === side);
 }
 
 export const pgnDate = (d = new Date()) => `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;

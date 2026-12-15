@@ -1,12 +1,12 @@
 <script lang="ts">
   import type { Score, Snapshot } from '../../shared/types';
   import { winPctFor } from '../../shared/score';
-  import { fig, sanOf } from '../lib/tree';
+  import { nameOf } from '../lib/tree';
   import { humanRows, humanNote } from '../lib/human';
   import { s } from '../lib/session.svelte';
   let { lead }: { lead?: Snapshot } = $props();
 
-  const white = $derived(s.node.fen.split(' ')[1] === 'w');
+  const white = $derived(s.rules.turn(s.node.fen) === 'white');
   const levels = $derived(s.human?.levels ?? []);
   const best = $derived(lead?.lines[0]?.pv[0]);
   const rows = $derived(humanRows(levels, best));
@@ -27,7 +27,7 @@
     const t = setTimeout(() => s.verify(u), 250);
     return () => clearTimeout(t);
   });
-  const san = (u: string) => fig(sanOf(s.node.fen, u));
+  const san = (u: string) => nameOf(s.rules, s.node.fen, u);
   const note = $derived(humanNote(levels, best, cost, san));
   const pct = (n: number) => n > 0 && n < 1 ? '<1%' : `${Math.round(n)}%`;
 </script>

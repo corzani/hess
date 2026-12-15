@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { engineArrows, layoutArrows, type Arrow } from '../src/lib/arrows.ts';
-import { posOf } from '../src/lib/tree.ts';
+import { posOf } from '../shared/games/chess.ts';
 import type { Line, Snapshot } from '../shared/types.ts';
 
 const snap = (...l: [string, number][]): Snapshot => ({ lines: l.map(([m, cp], i): Line => ({ mp: i + 1, depth: 9, seldepth: 9, score: { cp }, pv: [m], pvDepth: 9 })), history: [], nodes: 0, nps: 0, hashfull: 0, tbhits: 0, time: 0 });

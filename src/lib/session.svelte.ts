@@ -1,8 +1,9 @@
 import type { WinBar } from './winbar';
-import { INITIAL_FEN } from 'chessops/fen';
 import type { ClientMsg, EngineInfo, EngineStatus, ManagerState, Opponent, ReviewPoint, ServerMsg, Snapshot } from '../../shared/types.ts';
 import { fromForecast } from '../../shared/score.ts';
-import { addMove, mainline, newTree, pathTo, posOf, readPgn, toPgn, treeFromPgn, type GameTree, type TreeNode } from './tree.ts';
+import { chess } from '../../shared/games/chess.ts';
+import { gameDef, isGame, rulesFor, type GameId } from '../../shared/games/index.ts';
+import { addMove, mainline, newTree, pathTo, treeFromRecord, writeTree, type GameTree, type TreeNode } from './tree.ts';
 import { lastOwnMove, outcome, pgnDate, resigned, type Match, type Result, type Side } from './play.ts';
 
 declare global {
@@ -15,8 +16,12 @@ export type Verdict = Extract<ServerMsg, { t: 'verify' }>;
 type Xray = Extract<ServerMsg, { t: 'xray' }>;
 type Human = Extract<ServerMsg, { t: 'human' }>;
 
-const KEY = 'chess-gui';
-const saved = (() => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { return {}; } })();
+/** Dati salvati di ogni gioco; gli scacchi tengono la chiave di sempre. */
+const keyOf = (g: GameId) => (g === 'chess' ? 'chess-gui' : `chess-gui-${g}`);
+const read = (k: string) => { try { return JSON.parse(localStorage.getItem(k) ?? '{}'); } catch { return {}; } };
+/** l'ultimo gioco scelto, proposto alla riapertura */
+const LAST = 'chess-gui-gioco';
+export const lastGame = (): GameId => { const g = localStorage.getItem(LAST); return isGame(g) ? g : 'chess'; };
 
 const reactive = (t: GameTree) => { const r = $state(t); return r; };
 
@@ -35,22 +40,26 @@ class Session {
   managerAt = $state('');
   error = $state('');
 
-  tree = $state<GameTree>(newTree());
+  /** il gioco aperto; null = finestra di scelta */
+  game = $state<GameId | null>(null);
+  tree = $state<GameTree>(newTree(chess));
+  rules = $derived(rulesFor(this.tree.game));
+  def = $derived(gameDef(this.tree.game));
   node = $state<TreeNode>(this.tree.root);
   games = $state.raw<{ label: string; load: () => void }[]>([]);
   orientation = $state<'white' | 'black'>('white');
 
   running = $state(true);
-  active = $state<string[]>(saved.active ?? ['stockfish']);
-  multipv = $state<number>(saved.multipv ?? 3);
-  movetime = $state<number | null>(saved.movetime === undefined ? 30000 : saved.movetime);
+  active = $state<string[]>(['stockfish']);
+  multipv = $state<number>(3);
+  movetime = $state<number | null>(30000);
   views = $state.raw<Record<string, EngineView>>({});
 
-  threatOn = $state<boolean>(saved.threatOn ?? false);
+  threatOn = $state<boolean>(false);
   xrayOn = $state(false);
   /** scheda aperta in basso a destra; null = decide l'app */
-  tab = $state<Tab | null>(saved.tab ?? null);
-  shown = $derived<Tab>(this.tab ?? (this.levels.length ? 'human' : 'time'));
+  tab = $state<Tab | null>(null);
+  shown = $derived<Tab>(this.tab ?? (this.levels.length && this.def.maia ? 'human' : 'time'));
   human = $state.raw<Human | null>(null);
   threat = $state.raw<Threat | null>(null);
   xray = $state.raw<Xray | null>(null);
@@ -65,7 +74,7 @@ class Session {
   /** id dei nodi della linea analizzata, nell'ordine dei punti */
   reviewLine = $state.raw<{ id: number; uci: string }[]>([]);
 
-  ended = $derived(posOf(this.node.fen).isEnd());
+  ended = $derived(!!this.rules.ending(this.node.fen));
   /** il motore che guida frecce, barra e commento: il primo attivo nell'ordine fisso */
   primary = $derived.by(() => { const on = this.engines.filter(e => this.active.includes(e.id) && e.available); return (on.find(e => !e.human) ?? on[0])?.id; });
 
@@ -83,13 +92,13 @@ class Session {
   maximized = $state(false);
 
   /** partita contro il computer in corso (o appena finita); null = analisi */
-  match = $state.raw<Match | null>(saved.match ?? null);
+  match = $state.raw<Match | null>(null);
   /** il computer sta scegliendo la mossa */
   thinking = $state(false);
   /** l'ultima posizione della partita */
   lastNode = $derived(mainline(this.tree.root).at(-1)!);
-  myTurn = $derived(!!this.match && !this.match.result && !this.thinking && this.node.id === this.lastNode.id && this.node.fen.split(' ')[1] === this.match.side[0]);
-  canUndo = $derived(!!this.match && !!lastOwnMove(mainline(this.tree.root), this.match.side));
+  myTurn = $derived(!!this.match && !this.match.result && !this.thinking && this.node.id === this.lastNode.id && this.rules.turn(this.node.fen) === this.match.side);
+  canUndo = $derived(!!this.match && !!lastOwnMove(this.rules, mainline(this.tree.root), this.match.side));
   private playJob = 0;
   private playSent = 0;
   private playRetry = $state(0);
@@ -113,12 +122,7 @@ class Session {
     switch (m.t) {
       case 'hello':
         this.engines = m.engines; this.threads = m.threads; this.hasAux = !!m.aux; this.auxId = m.aux; this.levels = m.levels;
-        // Primo avvio, o il motore scelto non c'è più: si accende il primo disponibile.
-        if (!m.engines.some(e => e.available && this.active.includes(e.id))) {
-          const first = m.engines.find(e => e.available && !e.human) ?? m.engines.find(e => e.available);
-          if (first) this.active = [first.id];
-          else if (!this.connected) this.openManager();
-        }
+        if (!this.fixActive() && !this.connected) this.openManager();
         this.connected = true;
         break;
       case 'snap':
@@ -142,7 +146,7 @@ class Session {
         if (m.move === null) { this.thinking = false; this.error = m.reason; break; }
         // Una risposta istantanea sembra un riflesso, non una mossa: si aspetta almeno mezzo secondo.
         const move = m.move;
-        setTimeout(() => { if (m.job === this.playJob) { const n = addMove(this.node, move); if (n) this.node = n; } }, Math.max(0, 500 - (Date.now() - this.playSent)));
+        setTimeout(() => { if (m.job === this.playJob) { const n = addMove(this.rules, this.node, move); if (n) this.node = n; } }, Math.max(0, 500 - (Date.now() - this.playSent)));
         break;
       }
       case 'mgr': this.manager = m.state; break;
@@ -150,21 +154,30 @@ class Session {
     }
   }
 
+  /** Primo avvio, o il motore scelto non c'è più: si accende il primo disponibile. false = nessun motore. */
+  private fixActive() {
+    const all = this.engines;
+    if (all.some(e => e.available && this.active.includes(e.id))) return true;
+    const first = all.find(e => e.available && !e.human) ?? all.find(e => e.available);
+    if (first) this.active = [first.id];
+    return !!first;
+  }
+
   /** Chiamata da un effect: ogni dipendenza letta qui fa ripartire l'analisi. */
   sync() {
-    const { node, active, multipv, movetime, running, connected, ended } = this, playing = !!this.match;
+    const { node, active, multipv, movetime, running, connected, ended } = this, playing = !!this.match, closed = !this.game;
     const revs = this.revs;
     if (!connected) return;
     const job = ++this.job;
     this.views = {}; this.verdicts = {}; this.preview = null;
-    if (!running || ended || !revs || playing) { this.send({ t: 'stop' }); return; }
+    if (!running || ended || !revs || playing || closed) { this.send({ t: 'stop' }); return; }
     const path = pathTo(node);
     this.send({ t: 'analyse', job, fen: path[0].fen, moves: path.slice(1).map(n => n.uci), engines: [...active], multipv, movetime });
   }
   syncHuman() {
     const path = pathTo(this.node), job = ++this.humanJob;
     this.human = null;
-    if (this.connected && this.shown === 'human' && this.levelsKey && !this.ended && !this.match) this.send({ t: 'human', job, fen: path[0].fen, moves: path.slice(1).map(n => n.uci) });
+    if (this.connected && this.game && this.def.maia && this.shown === 'human' && this.levelsKey && !this.ended && !this.match) this.send({ t: 'human', job, fen: path[0].fen, moves: path.slice(1).map(n => n.uci) });
   }
   openManager(at = '') { this.managerAt = at; this.managing = true; this.send({ t: 'mgr-open' }); }
   closeManager() { this.managing = false; this.send({ t: 'mgr-close' }); }
@@ -175,18 +188,18 @@ class Session {
   syncThreat() {
     const fen = this.node.fen, job = ++this.threatJob;
     this.threat = null;
-    if (this.connected && this.threatOn && !this.ended && !this.match) this.send({ t: 'threat', job, fen });
+    if (this.connected && this.game && this.threatOn && !this.ended && !this.match) this.send({ t: 'threat', job, fen });
   }
   syncXray() {
     const fen = this.node.fen, job = ++this.xrayJob;
     this.xray = null;
-    if (this.connected && this.xrayOn && !this.ended && !this.match) this.send({ t: 'xray', job, fen });
+    if (this.connected && this.game && this.def.worth && this.xrayOn && !this.ended && !this.match) this.send({ t: 'xray', job, fen });
   }
 
-  play(uci: string) { const n = addMove(this.node, uci); if (n) this.node = n; return !!n; }
+  play(uci: string) { const n = addMove(this.rules, this.node, uci); if (n) this.node = n; return !!n; }
   playLine(pv: string[]) {
     let n = this.node;
-    for (const u of pv) { const c = addMove(n, u); if (!c) break; n = c; }
+    for (const u of pv) { const c = addMove(this.rules, n, u); if (!c) break; n = c; }
     this.node = n;
   }
   go(n: TreeNode | null | undefined) { if (n) this.node = n; }
@@ -214,18 +227,17 @@ class Session {
     void this.playRetry;
     const job = ++this.playJob;
     this.thinking = false;
-    if (!g || g.result || !connected || node.id !== last.id) return;
-    const path = pathTo(node), r = outcome(path);
+    if (!g || g.result || !connected || !this.game || node.id !== last.id) return;
+    const path = pathTo(node), r = outcome(this.rules, path);
     if (r) { this.finish(r); return; }
-    if (node.fen.split(' ')[1] === g.side[0]) return;
+    if (this.rules.turn(node.fen) === g.side) return;
     this.thinking = true; this.playSent = Date.now();
     this.send({ t: 'play', job, fen: path[0].fen, moves: path.slice(1).map(n => n.uci), opponent: g.opponent });
   }
   startMatch(o: { opponent: Opponent; label: string; side: Side | 'random'; fen?: string }) {
     const side: Side = o.side === 'random' ? (Math.random() < .5 ? 'white' : 'black') : o.side;
     const headers = new Map([['Event', 'Partita contro il computer'], ['Date', pgnDate()], ['White', side === 'white' ? 'Tu' : o.label], ['Black', side === 'black' ? 'Tu' : o.label]]);
-    const start = o.fen ?? INITIAL_FEN;
-    this.games = []; this.setTree(newTree(start, headers));
+    this.games = []; this.setTree(newTree(this.rules, o.fen ?? this.rules.start, headers));
     this.match = { opponent: o.opponent, label: o.label, side, start: this.tree.root.fen, result: null };
     this.orientation = side;
   }
@@ -239,7 +251,7 @@ class Session {
   /** Toglie l'ultima mossa dell'utente e la risposta del computer; vale anche a partita finita. */
   undo() {
     const g = this.match;
-    const u = g && lastOwnMove(mainline(this.tree.root), g.side);
+    const u = g && lastOwnMove(this.rules, mainline(this.tree.root), g.side);
     if (!g || !u) return;
     this.remove(u); this.node = u.parent!; this.error = '';
     if (g.result) { this.match = { ...g, result: null }; const h = new Map(this.tree.headers); h.delete('Result'); this.tree.headers = h; }
@@ -250,20 +262,21 @@ class Session {
     this.match = null; this.thinking = false;
     if (review) { this.tab = 'game'; if (this.hasAux) this.startReview(400_000); }
   }
-  reset() { this.games = []; this.setTree(newTree()); }
+  reset() { this.games = []; this.setTree(newTree(this.rules)); }
 
   /** Accetta indifferentemente FEN o PGN. */
   load(text: string): boolean {
     const t = text.trim();
     if (!t) return false;
-    if (/^[\w/]+ [wb]( |$)/.test(t) && !t.includes('\n')) {
-      try { const tree = newTree(t); this.games = []; this.setTree(tree); return true; }
+    const r = this.rules;
+    if (r.isFen(t)) {
+      try { const tree = newTree(r, t); this.games = []; this.setTree(tree); return true; }
       catch { this.error = 'FEN non valida: controlla la posizione.'; return false; }
     }
-    const games = readPgn(t);
+    const games = r.readGames(t);
     if (!games.length) { this.error = 'Non riconosco né una FEN né un PGN in questo testo.'; return false; }
     const open = (i: number) => {
-      try { this.setTree(treeFromPgn(games[i], reactive)); return true; }
+      try { this.setTree(treeFromRecord(r, games[i], reactive)); return true; }
       catch { this.error = 'La posizione iniziale di questa partita non è valida.'; return false; }
     };
     const h = (i: number, k: string) => games[i].headers.get(k) ?? '?';
@@ -282,9 +295,26 @@ class Session {
   stopReview() { this.reviewing = false; this.send({ t: 'review-stop' }); }
 
   persist() {
-    const data = { active: this.active, multipv: this.multipv, movetime: this.movetime, threatOn: this.threatOn, tab: this.tab, pgn: toPgn(this.tree), match: this.match };
-    try { localStorage.setItem(KEY, JSON.stringify(data)); } catch { /* spazio esaurito: pazienza */ }
+    const g = this.game;
+    if (!g) return;
+    const data = { active: this.active, multipv: this.multipv, movetime: this.movetime, threatOn: this.threatOn, tab: this.tab, pgn: writeTree(this.tree), match: this.match };
+    try { localStorage.setItem(keyOf(g), JSON.stringify(data)); } catch { /* spazio esaurito: pazienza */ }
   }
-  restore() { if (saved.pgn && this.load(saved.pgn)) { this.last(); this.match = saved.match ?? null; } this.error = ''; }
+  /** Apre un gioco con le sue preferenze e la partita lasciata l'ultima volta. */
+  choose(g: GameId) {
+    const saved = read(keyOf(g));
+    try { localStorage.setItem(LAST, g); } catch { /* pazienza */ }
+    this.active = saved.active ?? ['stockfish']; this.multipv = saved.multipv ?? 3;
+    this.movetime = saved.movetime === undefined ? 30000 : saved.movetime;
+    this.threatOn = saved.threatOn ?? false; this.tab = saved.tab ?? null; this.xrayOn = false;
+    this.games = []; this.setTree(newTree(rulesFor(g)));
+    if (saved.pgn && this.load(saved.pgn)) { this.last(); this.match = saved.match ?? null; }
+    this.orientation = this.match?.side ?? 'white';
+    this.error = '';
+    this.fixActive();
+    this.game = g;
+  }
+  /** Torna alla finestra di scelta del gioco: i motori si fermano. */
+  leave() { this.stopReview(); this.game = null; this.thinking = false; }
 }
 export const s = new Session();

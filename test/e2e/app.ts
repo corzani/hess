@@ -13,7 +13,8 @@ export type { Page } from './tauri.ts';
 const bin = process.env.CHESS_APP ?? fileURLToPath(new URL('../../pronto/chess-gui', import.meta.url));
 
 /** Profilo usa e getta, finestra invisibile, nessun accesso alla rete esterna. */
-export async function launch(t: TestContext, o: { engines?: Omit<Entry, 'slot'>[]; dir?: string; releases?: Record<string, Release[]> } = {}): Promise<App> {
+/** `game: false` lascia aperta la finestra di scelta del gioco; altrimenti si sceglie quel gioco (di solito gli scacchi). */
+export async function launch(t: TestContext, o: { engines?: Omit<Entry, 'slot'>[]; dir?: string; releases?: Record<string, Release[]>; game?: string | false } = {}): Promise<App> {
   const dir = o.dir ?? tmp(), log = join(dir, 'motore.log');
   if (!o.dir) {
     writeFileSync(join(dir, 'motori.json'), JSON.stringify({ threads: 2, hash: 64, engines: (o.engines ?? []).map((e, i) => ({ ...e, args: e.args && [...e.args, '--log', log], slot: i + 1 })) }));
@@ -21,9 +22,15 @@ export async function launch(t: TestContext, o: { engines?: Omit<Entry, 'slot'>[
     writeFileSync(join(dir, 'versioni.json'), JSON.stringify(ENGINES.map(c => [c.repo, { at: Date.now(), list: o.releases?.[c.id] ?? [] }])));
   }
   if (!existsSync(bin)) throw new Error(`manca ${bin}: prima npm run dist`);
-  return launchTauri(t, bin, dir, log);
+  const app = await launchTauri(t, bin, dir, log);
+  if (o.game !== false) await pickGame(app.p, o.game ?? 'chess');
+  return app;
 }
 
+export async function pickGame(p: Page, id: string) {
+  await p.locator(`.picker [data-game="${id}"]`).click();
+  await p.locator('.boardrow').waitFor();
+}
 export const tab = (p: Page, name: string) => p.locator('.tabs button', { hasText: name }).click();
 export const verdict = (p: Page) => p.locator('.verdict');
 export const loadText = async (p: Page, text: string) => {

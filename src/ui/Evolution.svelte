@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { EngineInfo, HistoryPoint } from '../../shared/types';
   import { shortName, showScore, winPct } from '../../shared/score';
-  import { fig, sanOf } from '../lib/tree';
+  import { nameOf } from '../lib/tree';
   import { s } from '../lib/session.svelte';
   let { engines }: { engines: EngineInfo[] } = $props();
 
@@ -33,7 +33,7 @@
   const flips = (pts: HistoryPoint[]) => pts.filter((p, i) => i > 0 && pts[i - 1].move !== p.move);
   const ticks = $derived([100, 1000, 10000, 60000, 600000].filter(t => t <= tMax));
   const at = (pts: HistoryPoint[], t: number) => pts.filter(p => p.t <= t).at(-1) ?? pts[0];
-  const name = (u: string) => fig(sanOf(s.node.fen, u));
+  const name = (u: string) => nameOf(s.rules, s.node.fen, u);
 
   // Etichette a destra: si distanziano per non sovrapporsi.
   const labels = $derived.by(() => {
@@ -51,7 +51,7 @@
 </script>
 
 <section class="evo">
-  <p class="cap">Vittoria del bianco, in %. Ogni punto è un cambio di mossa.{#if series.some(q => q.e.human)} Maia dà un giudizio solo, perciò è piatta.{/if}</p>
+  <p class="cap">Vittoria del {s.def.sides.white.toLowerCase()}, in %. Ogni punto è un cambio di mossa.{#if series.some(q => q.e.human)} Maia dà un giudizio solo, perciò è piatta.{/if}</p>
   <div class="plot" bind:clientWidth={W}>
     <svg width={W} height={H} role="img" aria-label="Andamento della valutazione nel tempo di ricerca" onpointermove={move} onpointerleave={() => (hover = null)}>
       {#each [range[0], (range[0] + range[1]) / 2, range[1]] as v (v)}

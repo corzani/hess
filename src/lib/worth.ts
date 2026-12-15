@@ -1,5 +1,6 @@
 import type { Xray } from '../../shared/types.ts';
-import { fig, sanOf } from './tree.ts';
+import { chess } from '../../shared/games/chess.ts';
+import { nameOf } from './tree.ts';
 import { attacks } from 'chessops/attacks';
 import type { Position } from 'chessops/chess';
 import { SquareSet } from 'chessops/squareSet';
@@ -55,10 +56,10 @@ export function explain(pos: Position, w: Worth, x: Pick<Xray, 'opening' | 'best
   const facts = boardFacts(pos, w), gone = x.without[w.sq];
   // Il motivo più concreto: cosa succederebbe se sparisse. Solo prese e scacchi: una mossa tranquilla diversa non spiega niente.
   if (gone) {
-    const san = sanOf(gone.fen, gone.move), who = pos.turn === 'white' ? 'Bianco' : 'Nero';
+    const san = nameOf(chess, gone.fen, gone.move), who = pos.turn === 'white' ? 'Bianco' : 'Nero';
     if (!/[x+#]/.test(san)) { /* niente di concreto da mostrare */ }
-    else if (gone.move !== x.best) facts.unshift(`Se non ci fosse, il ${who} giocherebbe ${fig(san)}`);
-    else if (w.color !== pos.turn && opening !== undefined && w.v > opening + 1.5) facts.unshift(`Se non ci fosse, ${fig(san)} del ${who} sarebbe molto più forte`);
+    else if (gone.move !== x.best) facts.unshift(`Se non ci fosse, il ${who} giocherebbe ${san}`);
+    else if (w.color !== pos.turn && opening !== undefined && w.v > opening + 1.5) facts.unshift(`Se non ci fosse, ${san} del ${who} sarebbe molto più forte`);
   }
   if (typical !== undefined && w.role !== 'pawn') {
     const better = others.filter(([, v]) => v > w.v + .05).length, best = others.slice(0, 3).filter(([, v]) => v >= w.v + .3);

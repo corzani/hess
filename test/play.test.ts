@@ -9,26 +9,27 @@ import { openSession } from '../core/session.ts';
 import type { ClientMsg, ServerMsg } from '../shared/types.ts';
 import { lastOwnMove, opponentLabel, outcome, resigned, verdict } from '../src/lib/play.ts';
 import { addMove, mainline, newTree, pathTo, type TreeNode } from '../src/lib/tree.ts';
+import { chess } from '../shared/games/chess.ts';
 import { START, alive, fake, logOf, maias, sleep, tmp, until } from './support/util.ts';
 
 /** Gioca le mosse dalla posizione data e restituisce il percorso fino all'ultima. */
 function line(moves: string[], fen?: string): TreeNode[] {
-  let n = newTree(fen).root;
-  for (const u of moves) { const c = addMove(n, u); assert.ok(c, `mossa ${u}`); n = c; }
+  let n = newTree(chess, fen).root;
+  for (const u of moves) { const c = addMove(chess, n, u); assert.ok(c, `mossa ${u}`); n = c; }
   return pathTo(n);
 }
 
 test('fine partita: matto, stallo, materiale, ripetizione, 50 mosse', () => {
-  assert.deepEqual(outcome(line(['f2f3', 'e7e5', 'g2g4', 'd8h4'])), { score: '0-1', why: 'Scacco matto' });
-  assert.deepEqual(outcome(line([], '7k/5Q2/6K1/8/8/8/8/8 b - - 0 1')), { score: '1/2-1/2', why: 'Stallo' });
-  assert.equal(outcome(line(['e1e2'], '4k3/8/8/8/8/8/8/4K1N1 w - - 0 1'))!.why, 'Materiale insufficiente per dare matto');
+  assert.deepEqual(outcome(chess, line(['f2f3', 'e7e5', 'g2g4', 'd8h4'])), { score: '0-1', why: 'Scacco matto' });
+  assert.deepEqual(outcome(chess, line([], '7k/5Q2/6K1/8/8/8/8/8 b - - 0 1')), { score: '1/2-1/2', why: 'Stallo' });
+  assert.equal(outcome(chess, line(['e1e2'], '4k3/8/8/8/8/8/8/4K1N1 w - - 0 1'))!.why, 'Materiale insufficiente per dare matto');
   const dance = ['g1f3', 'g8f6', 'f3g1', 'f6g8'];
-  assert.equal(outcome(line(dance)), null, 'due volte non basta');
-  assert.equal(outcome(line([...dance, ...dance]))!.why, 'Tripla ripetizione');
-  assert.equal(outcome(line(['a1a2'], '4k3/8/8/8/8/8/8/R3K3 w - - 99 80'))!.why, '50 mosse senza catture né mosse di pedone');
-  assert.equal(outcome(line(['a1a2'], '4k3/8/8/8/8/8/8/R3K3 w - - 40 80')), null);
+  assert.equal(outcome(chess, line(dance)), null, 'due volte non basta');
+  assert.equal(outcome(chess, line([...dance, ...dance]))!.why, 'Tripla ripetizione');
+  assert.equal(outcome(chess, line(['a1a2'], '4k3/8/8/8/8/8/8/R3K3 w - - 99 80'))!.why, '50 mosse senza catture né mosse di pedone');
+  assert.equal(outcome(chess, line(['a1a2'], '4k3/8/8/8/8/8/8/R3K3 w - - 40 80')), null);
   // Matto alla centesima semimossa: vale il matto.
-  assert.equal(outcome(line(['a1a8'], '6k1/5ppp/8/8/8/8/8/R5K1 w - - 99 80'))!.why, 'Scacco matto');
+  assert.equal(outcome(chess, line(['a1a8'], '6k1/5ppp/8/8/8/8/8/R5K1 w - - 99 80'))!.why, 'Scacco matto');
 });
 
 test('chi ha vinto, visto da chi gioca; abbandono', () => {
@@ -40,13 +41,13 @@ test('chi ha vinto, visto da chi gioca; abbandono', () => {
 });
 
 test('annulla mossa: trova l\'ultima mossa dell\'utente, anche se il computer non ha ancora risposto', () => {
-  const t = newTree();
+  const t = newTree(chess);
   let n = t.root;
-  for (const u of ['e2e4', 'e7e5', 'g1f3']) n = addMove(n, u)!;
+  for (const u of ['e2e4', 'e7e5', 'g1f3']) n = addMove(chess, n, u)!;
   const l = mainline(t.root);
-  assert.equal(lastOwnMove(l, 'white')!.uci, 'g1f3');
-  assert.equal(lastOwnMove(l, 'black')!.uci, 'e7e5');
-  assert.equal(lastOwnMove([t.root], 'white'), undefined);
+  assert.equal(lastOwnMove(chess, l, 'white')!.uci, 'g1f3');
+  assert.equal(lastOwnMove(chess, l, 'black')!.uci, 'e7e5');
+  assert.equal(lastOwnMove(chess, [t.root], 'white'), undefined);
 });
 
 test('Maia: estrae a sorte con i suoi pesi, senza le mosse quasi mai giocate', () => {

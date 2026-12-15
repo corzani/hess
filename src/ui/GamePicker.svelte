@@ -1,0 +1,49 @@
+<script lang="ts">
+  import { GAMES, type GameId } from '../../shared/games';
+  import { lastGame, s } from '../lib/session.svelte';
+  import { dragBar } from '../lib/winbar';
+  import WinButtons from './WinButtons.svelte';
+
+  const titleBar = window.engineBridge?.bar;
+  const last = lastGame();
+  /** Un pezzo tipico di ogni gioco, come immagine della scheda. */
+  const ICON: Record<GameId, string> = { chess: '♞', xiangqi: '馬', shogi: '王' };
+  const focus = (el: HTMLElement, on: boolean) => { if (on) el.focus(); };
+</script>
+
+<div class="picker" class:titled={titleBar}>
+  {#if titleBar}<header use:dragBar={titleBar}><span class="app">Scacchiera di analisi</span><WinButtons /></header>{/if}
+  <main>
+    <h1>A che cosa giochi?</h1>
+    <ul>
+      {#each GAMES as g (g.id)}
+        <li>
+          <button class="game" data-game={g.id} class:last={g.id === last} disabled={!g.rules} onclick={() => s.choose(g.id)} use:focus={g.id === last && !!g.rules}>
+            <span class="icon" aria-hidden="true">{ICON[g.id]}</span>
+            <span class="name">{g.name}</span>
+            <span class="blurb">{g.rules ? g.blurb : `${g.blurb} In arrivo.`}</span>
+          </button>
+        </li>
+      {/each}
+    </ul>
+    <p class="muted">Lo puoi cambiare quando vuoi con il pulsante a quattro quadrati, in alto.</p>
+  </main>
+</div>
+
+<style>
+  .picker { min-height: 100vh; display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; height: var(--tb); padding-left: 14px; border-bottom: 1px solid var(--line); background: var(--surface); user-select: none; }
+  .app { flex: 1; font-weight: 600; color: var(--ink2); }
+  main { flex: 1; display: grid; align-content: center; justify-items: center; gap: 18px; padding: 24px; }
+  h1 { margin: 0; font-size: 24px; font-weight: 650; }
+  ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 16px; justify-content: center; }
+  .game { width: 220px; min-height: 210px; display: grid; justify-items: center; align-content: start; gap: 6px; padding: 20px 16px; text-align: center; border-radius: 10px; }
+  .game:not(:disabled):hover { border-color: var(--accent); background: var(--accent-wash); }
+  .game:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .game.last:not(:disabled) { border-color: var(--accent); }
+  .game:disabled { cursor: default; opacity: .6; }
+  .icon { font-size: 64px; line-height: 1.1; }
+  .name { font-size: 18px; font-weight: 650; }
+  .blurb { color: var(--ink2); font-size: 13px; }
+  .muted { color: var(--ink2); margin: 0; }
+</style>

@@ -2,15 +2,15 @@
   import { Chessground } from 'chessground';
   import type { Api } from 'chessground/api';
   import type { Key } from 'chessground/types';
-  import { chessgroundDests } from 'chessops/compat';
   import { untrack } from 'svelte';
   import type { Xray } from '../../shared/types';
   import { layoutArrows, type Arrow } from '../lib/arrows';
-  import { posOf } from '../lib/tree';
+  import { posOf } from '../../shared/games/chess';
+  import type { Rules } from '../../shared/games';
   import { explain, round, vital, worths } from '../lib/worth';
 
-  let { fen, last, orientation, arrows, xray, frozen, locked = false, onmove }: {
-    fen: string; last: string; orientation: 'white' | 'black'; arrows: Arrow[];
+  let { rules, fen, last, orientation, arrows, xray, frozen, locked = false, onmove }: {
+    rules: Rules; fen: string; last: string; orientation: 'white' | 'black'; arrows: Arrow[];
     /** frozen: anteprima, con la cornice; locked: solo niente mosse (in partita, quando non tocca a te) */
     xray: Xray | null; frozen: boolean; locked?: boolean;
     onmove: (uci: string) => void;
@@ -19,7 +19,7 @@
   let el: HTMLDivElement;
   let api: Api | undefined;
   let promo = $state<{ from: string; to: string; color: 'white' | 'black' } | null>(null);
-  const pos = $derived(posOf(fen));
+  const turn = $derived(rules.turn(fen));
 
   const brush = (key: string, color: string, opacity = .85) => ({ key, color, opacity, lineWidth: 10 });
   const brushes = {
@@ -27,18 +27,18 @@
   };
 
   function moved(from: Key, to: Key) {
-    const piece = pos.board.get((from.charCodeAt(0) - 97) + (Number(from[1]) - 1) * 8);
-    if (piece?.role === 'pawn' && (to[1] === '8' || to[1] === '1')) promo = { from, to, color: piece.color };
+    if (rules.promotions(fen, from, to).length) promo = { from, to, color: turn };
     else onmove(from + to);
   }
   function choose(r: string) { const p = promo!; promo = null; onmove(p.from + p.to + r); }
   function cancel() { promo = null; place(); }
 
   function place() {
+    const sq = last ? rules.squares(last) : null;
     api?.set({
-      fen, orientation, turnColor: pos.turn, check: pos.isCheck(),
-      lastMove: last ? [last.slice(0, 2) as Key, last.slice(2, 4) as Key] : undefined,
-      movable: { free: false, color: frozen || locked ? undefined : pos.turn, dests: frozen || locked ? new Map() : (chessgroundDests(pos) as Map<Key, Key[]>) },
+      fen, orientation, turnColor: turn, check: rules.isCheck(fen),
+      lastMove: sq ? (sq as Key[]) : undefined,
+      movable: { free: false, color: frozen || locked ? undefined : turn, dests: frozen || locked ? new Map() : (rules.dests(fen) as Map<Key, Key[]>) },
     });
   }
   $effect(() => {
@@ -59,7 +59,9 @@
     const file = w.sq.charCodeAt(0) - 97, rank = Number(w.sq[1]) - 1;
     return { ...w, x: orientation === 'white' ? file : 7 - file, y: orientation === 'white' ? 7 - rank : rank };
   };
-  const badges = $derived(xray ? worths(pos, xray).map(placed) : []);
+  // «Valore pezzi» c'è solo per gli scacchi: la posizione di chessops serve solo lì.
+  const pos = $derived(xray ? posOf(fen) : null);
+  const badges = $derived(pos && xray ? worths(pos, xray).map(placed) : []);
   const mates = $derived(xray ? vital(xray).map(placed) : []);
 
   let hover = $state('');
@@ -69,7 +71,7 @@
     hover = e.buttons || x < 0 || x > 7 || y < 0 || y > 7 ? '' : orientation === 'white' ? 'abcdefgh'[x] + (8 - y) : 'abcdefgh'[7 - x] + (y + 1);
   }
   const at = $derived(badges.find(b => b.sq === hover));
-  const why = $derived(at && explain(pos, at, xray!));
+  const why = $derived(at && pos && explain(pos, at, xray!));
   const plain = (v: number) => round(v).toFixed(1).replace('-', '−');
   const signed = (v: number) => (v < 0 ? '−' : '+') + Math.abs(v).toFixed(1);
 </script>

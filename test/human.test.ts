@@ -9,7 +9,7 @@ import { Registry, type Entry } from '../core/registry.ts';
 import { openSession } from '../core/session.ts';
 import type { ServerMsg } from '../shared/types.ts';
 import { humanNote, humanRows, ilPct } from '../src/lib/human.ts';
-import { posOf } from '../src/lib/tree.ts';
+import { posOf } from '../shared/games/chess.ts';
 import { START, alive, logOf, maias, tmp, until } from './support/util.ts';
 
 type Human = Extract<ServerMsg, { t: 'human' }>;
