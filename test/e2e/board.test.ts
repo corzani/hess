@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fake, maias, tmp } from '../support/util.ts';
+import { join } from 'node:path';
+import { fake, logOf, maias, tmp } from '../support/util.ts';
 import { launch, loadText, move, moves, tab, verdict } from './app.ts';
 
 const opt = { timeout: 60_000 };
@@ -152,4 +153,25 @@ test('alla riapertura ritrova partita e scelte', opt, async t => {
   await loadText(one.p, '1. e4 c5 *'); await one.p.getByLabel('Linee').selectOption('5'); await one.p.waitForTimeout(300); await one.close();
   const { p } = await launch(t, { dir: one.dir });
   assert.deepEqual(await moves(p), ['1.e4', 'c5']); assert.equal(await p.getByLabel('Linee').inputValue(), '5');
+});
+test('Fischer Random: nuova partita col numero, il motore la analizza, e si arrocca portando il re sulla torre', opt, async t => {
+  const log = join(tmp(), 'l'), { p } = await launch(t, { engines: [fake('sf', 'Stockfish 19', '--log', log)] });
+  await p.getByRole('button', { name: '960', exact: true }).click();
+  await p.getByLabel('Numero della posizione (0–959)').fill('1000'); assert.ok(await p.getByRole('button', { name: 'Inizia', exact: true }).isDisabled());
+  await p.getByLabel('Numero della posizione (0–959)').fill('959'); await p.getByRole('button', { name: 'Inizia', exact: true }).click();
+  await p.locator('.names', { hasText: 'Fischer Random n. 959' }).waitFor();
+  // Il finto motore, come Stockfish, esce se riceve il 960 senza UCI_Chess960: qui deve pensare.
+  await p.locator('.engine ol > li').first().waitFor();
+  assert.ok(logOf(log).includes('setoption name UCI_Chess960 value true'));
+  assert.ok(logOf(log).some(l => l.startsWith('position fen rkrnnqbb/pppppppp/8/8/8/8/PPPPPPPP/RKRNNQBB w KQkq - 0 1')));
+  // Re in b1, torri in a1 e h1: re sulla torre h1 = arrocco corto; b1c1 resterebbe una mossa del re.
+  await loadText(p, 'rk5r/pppppppp/8/8/8/8/PPPPPPPP/RK5R w KQkq - 0 1');
+  await move(p, 'b1', 'h1');
+  await p.waitForFunction(() => document.querySelectorAll('.moves .mv').length === 1);
+  assert.deepEqual(await moves(p), ['1.O-O']);
+  for (const [sq, role] of [['g1', 'king'], ['f1', 'rook']]) {
+    await p.waitForFunction(([s, r]) => [...document.querySelectorAll('cg-board piece')].some(e => e.classList.contains('white') && e.classList.contains(r) && (e as HTMLElement & { cgKey?: string }).cgKey === s), [sq, role]);
+  }
+  await p.locator('.engine ol .first', { hasText: '1…' }).first().waitFor();
+  assert.ok(logOf(log).includes('position fen rk5r/pppppppp/8/8/8/8/PPPPPPPP/RK5R w KQkq - 0 1 moves b1h1'));
 });

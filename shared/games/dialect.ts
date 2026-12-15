@@ -1,3 +1,4 @@
+import { fenAfter, is960, movesFor960, movesFrom960, posOf } from './chess.ts';
 import { fromHub, toHub, type HubState } from './hub.ts';
 import { fenToSfen, moveFromUsi, moveToUsi } from './usi.ts';
 
@@ -9,10 +10,42 @@ import { fenToSfen, moveFromUsi, moveToUsi } from './usi.ts';
  *  - usi: motore di shogi che parla USI (YaneuraOu…): "usi"/"usiok", posizioni SFEN, case "7g7f", paracadutaggi "P*5e",
  *    tempo con "byoyomi". Vedi shared/games/usi.ts.
  *  - hub: motore di dama internazionale che parla Hub (Scan): vedi shared/games/hub.ts. Va avviato con l'argomento "hub".
+ * Un motore di scacchi (nessun dialetto) riceve le posizioni del Fischer Random con UCI_Chess960 acceso e l'arrocco
+ * scritto "re prende torre", come vuole il protocollo; le sue risposte tornano nella scrittura dell'app.
  */
 export interface Dialect { variant?: string; ranksFromZero?: boolean; usi?: boolean; hub?: boolean }
 /** Ciò che un dialetto deve ricordare per un processo (Hub: se il motore è già pronto, l'ultima linea). */
-export type Talk = HubState;
+export type Talk = HubState & ChessState;
+/** Scacchi: se UCI_Chess960 è acceso e, allora, la posizione su cui il motore sta pensando. */
+interface ChessState { c960?: boolean; at?: string }
+
+const isChess = (d: Dialect | undefined) => !d || !(d.variant || d.ranksFromZero || d.usi || d.hub);
+function toChess(l: string, st: ChessState): string {
+  if (!l.startsWith('position fen ')) return l;
+  const w = l.split(' '), at = w.indexOf('moves'), fen = w.slice(2, at < 0 ? undefined : at).join(' ');
+  const moves = at < 0 ? [] : w.slice(at + 1);
+  let c960 = false;
+  try { c960 = is960(posOf(fen)); } catch { /* posizione non valida: la giudichi il motore */ }
+  const out: string[] = [];
+  if (c960 !== !!st.c960) { out.push(`setoption name UCI_Chess960 value ${c960}`); st.c960 = c960; }
+  if (!c960) { st.at = undefined; out.push(l); return out.join('\n'); }
+  st.at = fenAfter(fen, moves);
+  out.push(`position fen ${fen}${moves.length ? ' moves ' + movesFor960(fen, moves).join(' ') : ''}`);
+  return out.join('\n');
+}
+function fromChess(l: string, st: ChessState): string {
+  if (!st.c960 || !st.at) return l;
+  const w = l.split(' ');
+  if (w[0] === 'bestmove') {
+    const [best, ponder] = movesFrom960(st.at, [w[1], ...(w[2] === 'ponder' ? [w[3]] : [])].filter(m => MOVE.test(m)));
+    if (best) w[1] = best;
+    if (ponder) w[3] = ponder;
+    return w.join(' ');
+  }
+  const i = w.indexOf('pv');
+  if (w[0] !== 'info' || i < 0) return l;
+  return [...w.slice(0, i + 1), ...movesFrom960(st.at, w.slice(i + 1))].join(' ');
+}
 
 const MOVE = /^(?:[a-p]\d{1,2}|[A-Z]@)[a-p]\d{1,2}[a-z+]?$/;
 const USI_MOVE = /^(?:[1-9][a-i]|[A-Z]\*)[1-9][a-i]\+?$/;
@@ -59,6 +92,7 @@ function fromUsi(l: string): string {
 export function toEngine(d: Dialect | undefined, line: string, talk: Talk = {}): string {
   if (d?.hub) return line.split('\n').map(l => toHub(l, talk)).filter(Boolean).join('\n');
   if (d?.usi) return line.split('\n').map(toUsi).join('\n');
+  if (isChess(d)) return line.split('\n').map(l => toChess(l, talk)).join('\n');
   if (!d?.ranksFromZero) return line;
   return line.split('\n').map(l => {
     if (!l.startsWith('position ') && !l.startsWith('go ')) return l;
@@ -72,6 +106,7 @@ export function toEngine(d: Dialect | undefined, line: string, talk: Talk = {}):
 export function fromEngine(d: Dialect | undefined, line: string, talk: Talk = {}): string {
   if (d?.hub) return fromHub(line, talk);
   if (d?.usi) return fromUsi(line);
+  if (isChess(d)) return fromChess(line, talk);
   if (!d?.ranksFromZero || !(line.startsWith('info ') || line.startsWith('bestmove '))) return line;
   const w = line.split(' ');
   for (const k of ['pv', 'currmove', 'refutation', 'bestmove', 'ponder']) mapAfter(w, k, m => shift(m, 1));

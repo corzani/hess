@@ -144,3 +144,21 @@ test('senza motori il dialogo lo dice; incollare una FEN durante la partita non 
   await p.waitForTimeout(200);
   assert.equal((await moves(p))[0], '1.e4');
 });
+
+test('partita contro il computer da una posizione di Fischer Random, e la rivincita riparte dalla stessa', opt, async t => {
+  const { p } = await launch(t, { engines: [fake('sf', 'Stockfish 19')] });
+  await p.locator('.engine').first().waitFor();
+  await p.getByRole('button', { name: 'Gioca', exact: true }).click();
+  const d = p.locator('dialog[open]');
+  await d.getByLabel('Avversario').selectOption('eng:sf:');
+  await d.getByRole('button', { name: 'Nero', exact: true }).click();
+  await d.getByRole('button', { name: 'Fischer Random' }).click();
+  await d.getByRole('button', { name: 'Inizia', exact: true }).click();
+  await p.locator('.match', { hasText: 'Tocca a te' }).waitFor();
+  assert.equal((await moves(p)).length, 1, 'il computer ha giocato col bianco');
+  const name = await p.locator('.names', { hasText: 'Fischer Random n.' }).innerText();
+  await p.getByRole('button', { name: 'Abbandona' }).click(); await p.getByRole('button', { name: 'Sicuro? Abbandona' }).click();
+  await p.getByRole('button', { name: 'Rivincita' }).click();
+  await p.locator('.match', { hasText: 'Tocca a te' }).waitFor();
+  assert.equal(await p.locator('.names', { hasText: 'Fischer Random n.' }).innerText(), name);
+});

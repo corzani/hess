@@ -12,6 +12,8 @@
  *   --slow MS         ritardo prima di "uciok"       --single       niente MultiPV
  *   --variants        dichiara UCI_Variant (chess, xiangqi, shogi), come Fairy-Stockfish
  *   --ranks0          per lo xiangqi conta le traverse da 0 (a0–i9), come Pikafish
+ * Fischer Random: come Stockfish vuole UCI_Chess960 acceso (se no esce con codice 5); allora legge e scrive l'arrocco
+ * "re prende torre", e un arrocco scritto e1g1 lo fa uscire con codice 6.
  *   --usi             parla USI, come YaneuraOu: "usi"/"usiok", SFEN, mosse "7g7f" e "P*5e", tempo con "byoyomi"
  * Xiangqi (FEN con 10 traverse) e shogi (9) usano le regole di ffish: le stesse dell'app.
  */
@@ -23,6 +25,7 @@ import { makeUci, parseUci } from 'chessops/util';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { moveFromUsi, moveToUsi, sfenFromText } from '../../shared/games/usi.ts';
+import { is960 } from '../../shared/games/chess.ts';
 
 const argv = process.argv.slice(2);
 const flag = k => argv.includes('--' + k);
@@ -77,7 +80,7 @@ function ranked() {
     for (const promotion of last ? ['queen', 'knight'] : [undefined]) {
       const m = { from, to, promotion }, next = pos.clone();
       next.play(m);
-      const uci = makeUci(m).replace(/^e(\d)h\1$/, (s, r) => pos.board.get(from).role === 'king' ? `e${r}g${r}` : s).replace(/^e(\d)a\1$/, (s, r) => pos.board.get(from).role === 'king' ? `e${r}c${r}` : s);
+      const uci = opts.UCI_Chess960 === 'true' ? makeUci(m) : makeUci(m).replace(/^e(\d)h\1$/, (s, r) => pos.board.get(from).role === 'king' ? `e${r}g${r}` : s).replace(/^e(\d)a\1$/, (s, r) => pos.board.get(from).role === 'king' ? `e${r}c${r}` : s);
       const reply = next.isEnd() ? [] : [...next.allDests()].flatMap(([f, d]) => [...d].slice(0, 1).map(t => makeUci({ from: f, to: t }))).sort().slice(0, 1);
       out.push({ uci, reply, mate: next.isCheckmate(), cp: next.isStalemate() ? 0 : me * material(next) + (uci === val('prefer') ? 20 : 0) });
     }
@@ -124,6 +127,7 @@ createInterface({ input: process.stdin }).on('line', l => {
     say('option name Hash type spin default 16 min 1 max 65536');
     if (!flag('single')) say('option name MultiPV type spin default 1 min 1 max 256');
     if (flag('variants')) say('option name UCI_Variant type combo default chess var chess var xiangqi var shogi');
+    say('option name UCI_Chess960 type check default false');
     say('option name UCI_ShowWDL type check default false');
     say('option name UCI_LimitStrength type check default false');
     say('option name UCI_Elo type spin default 1320 min 1320 max 3190');
@@ -150,7 +154,13 @@ createInterface({ input: process.stdin }).on('line', l => {
     } else {
       xq = null;
       pos = Chess.fromSetup(parseFen(fen).unwrap()).unwrap();
-      for (const u of moves) pos.play(parseUci(u));
+      const c960 = opts.UCI_Chess960 === 'true';
+      if (!c960 && is960(pos)) { say('info string serve UCI_Chess960'); process.exit(5); }
+      for (const u of moves) {
+        const m = parseUci(u);
+        if (c960 && pos.board.king.has(m.from) && Math.abs(m.to - m.from) === 2 && !pos.board[pos.turn].has(m.to)) { say(`info string arrocco scritto male: ${u}`); process.exit(6); }
+        pos.play(m);
+      }
     }
   } else if (w[0] === 'go') { if (xq) loadFfish().then(() => go(w)); else go(w); }
   else if (w[0] === 'stop') { if (deaf > 0) deaf--; else finish?.(); }
