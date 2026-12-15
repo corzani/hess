@@ -1,0 +1,13 @@
+{
+  "threads": 12,
+  "hash": 256,
+  "aux": "stockfish",
+  "engines": [
+    { "id": "stockfish",   "name": "Stockfish 19",    "path": "engines/stockfish-19" },
+    { "id": "stormphrax",  "name": "Stormphrax 8",    "path": "engines/stormphrax-8" },
+    { "id": "plentychess", "name": "PlentyChess 8",   "path": "engines/plentychess-8" },
+    { "id": "viridithas",  "name": "Viridithas 20",   "path": "engines/viridithas-20" },
+    { "id": "reckless",    "name": "Reckless 0.9",    "path": "engines/reckless-0.9" },
+    { "id": "gnuchess",    "name": "GNU Chess 6.3",   "path": "engines/gnuchess", "args": ["--uci"] }
+  ]
+}

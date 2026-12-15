@@ -1,0 +1,187 @@
+import { Chess } from 'chessops/chess';
+import { makeFen, parseFen } from 'chessops/fen';
+import { parseUci } from 'chessops/util';
+import type { ClientMsg, ServerMsg } from '../shared/types.ts';
+import { AnalysisEngine } from './engine.ts';
+import { AuxEngine, Cancelled } from './aux.ts';
+import { Humans } from './human.ts';
+import { entryOptions, type Manager } from './manager.ts';
+import type { Entry, Registry } from './registry.ts';
+
+/** Rigioca le mosse: un motore che riceve una posizione illegale o finita può andare in segfault. */
+function replay(fen: string, moves: string[]) {
+  const pos = Chess.fromSetup(parseFen(fen).unwrap()).unwrap();
+  const start = makeFen(pos.toSetup());
+  const positions = [pos.clone()];
+  for (const u of moves) {
+    const m = parseUci(u);
+    if (!m || !pos.isLegal(m)) throw new Error(`mossa illegale: ${u}`);
+    pos.play(m);
+    positions.push(pos.clone());
+  }
+  return { start, positions, last: pos };
+}
+
+export interface Session { receive(m: ClientMsg): void; close(): void }
+
+/** Una finestra (o scheda) con i suoi motori. Non sa se i messaggi viaggiano su WebSocket o IPC. */
+export function openSession(reg: Registry, mgr: Manager, emit: (m: ServerMsg) => void): Session {
+  let closed = false;
+  const send = (m: ServerMsg) => { if (!closed) emit(m); };
+  const engines = new Map<string, { rev: string; en: AnalysisEngine }>();
+  let aux: AuxEngine | null = null, auxRev = '';
+  let managing = false;
+  // Le impostazioni dell'utente (es. forza limitata) non toccano le domande brevi: conta solo il programma.
+  const auxRevOf = (e: Entry) => JSON.stringify([e.path, e.args]);
+  const revOf = (e: Entry) => JSON.stringify([e.path, e.args, e.options]);
+  let reviewJob = -1;
+
+  // Le domande brevi usano "eval", che ha solo Stockfish.
+  const auxConf = () => reg.data.engines.find(e => e.stockfish && reg.available(e));
+  const getAux = () => {
+    const e = auxConf();
+    if (!e) throw new Error('per questa funzione serve Stockfish: installalo da "Gestisci motori".');
+    auxRev = auxRevOf(e);
+    return (aux ??= new AuxEngine(reg.abs(e.path), e.args ?? [], Math.max(1, Math.floor(reg.data.threads / 3))));
+  };
+  /** Se Stockfish viene sostituito mentre risponde, si rifà la domanda a quello nuovo. */
+  const retry = async <T>(f: () => Promise<T>): Promise<T> => {
+    try { return await f(); }
+    catch (e) { if (e instanceof Cancelled && !closed) return f(); throw e; }
+  };
+  const ask = <T>(f: (a: AuxEngine) => Promise<T>) => retry(() => f(getAux()));
+
+  let humans: Humans | null = null, humansPath = '', humanJob = -1;
+  const maia = () => reg.data.engines.flatMap(e => {
+    const elo = Number(/^maia-(\d+)$/.exec(e.net ?? '')?.[1]);
+    return elo && reg.available(e) ? [{ elo, e }] : [];
+  }).sort((a, b) => a.elo - b.elo);
+  const getHumans = (e: Entry) => {
+    const path = auxRevOf(e);
+    if (humans && path !== humansPath) { humans.dispose(); humans = null; }
+    humansPath = path;
+    return (humans ??= new Humans(reg.abs(e.path), e.args ?? []));
+  };
+  const getEngine = (e: Entry) => {
+    let en = engines.get(e.id)?.en;
+    if (!en) {
+      en = new AnalysisEngine(reg.abs(e.path), e.args ?? [], entryOptions(reg, e), {
+        snap: (job, snap) => send({ t: 'snap', job, engine: e.id, snap }),
+        status: (job, status, detail) => send({ t: 'status', job, engine: e.id, status, detail, caps: en!.caps }),
+      });
+      engines.set(e.id, { rev: revOf(e), en });
+    }
+    return en;
+  };
+
+  const hello = () => send({
+    t: 'hello', threads: reg.data.threads, aux: auxConf()?.id ?? null, levels: maia().map(l => l.elo),
+    engines: reg.data.engines.map(e => ({ id: e.id, name: e.name, available: reg.available(e), slot: e.slot,
+      rev: JSON.stringify([revOf(e), e.threads ?? reg.data.threads, e.hash ?? reg.data.hash]), human: !!e.nodes })),
+  });
+  const sendManager = () => { if (managing) send({ t: 'mgr', state: mgr.state() }); };
+  /** Motori aggiunti, aggiornati o tolti: chi gira con una versione vecchia va chiuso. */
+  const onChange = () => {
+    for (const [id, { rev, en }] of engines) {
+      const e = reg.data.engines.find(x => x.id === id);
+      if (!e || revOf(e) !== rev) { en.dispose(); engines.delete(id); }
+    }
+    const a = auxConf();
+    if (aux && (!a || auxRevOf(a) !== auxRev)) { aux.dispose(); aux = null; }
+    if (humans && !maia().some(l => auxRevOf(l.e) === humansPath)) { humans.dispose(); humans = null; }
+    hello();
+  };
+  reg.on('change', onChange);
+  mgr.on('state', sendManager);
+
+  async function handle(m: ClientMsg) {
+    switch (m.t) {
+      case 'analyse': {
+        const { start, last } = replay(m.fen, m.moves);
+        const active = reg.data.engines.filter(e => m.engines.includes(e.id) && reg.available(e));
+        for (const [id, { en }] of engines) if (!active.some(e => e.id === id)) { en.dispose(); engines.delete(id); }
+        if (last.isEnd()) { for (const { en } of engines.values()) en.stop(); return; }
+        const threads = Math.max(1, Math.floor(reg.data.threads / Math.max(1, active.length)));
+        for (const e of active) getEngine(e).analyse({
+          id: m.job, fen: start, moves: m.moves, black: last.turn === 'black',
+          threads: e.threads ?? Math.min(threads, e.maxThreads ?? threads), hash: e.hash ?? reg.data.hash, nodes: e.nodes,
+          multipv: Math.min(8, Math.max(1, Math.trunc(m.multipv) || 1)),
+          movetime: m.movetime === null ? null : Math.max(100, Math.trunc(m.movetime) || 1000),
+        });
+        return;
+      }
+      case 'stop': for (const { en } of engines.values()) en.stop(); return;
+      case 'threat': {
+        const { start } = replay(m.fen, []);
+        const r = await ask(a => a.threat(start));
+        return send(typeof r === 'string' ? { t: 'threat', job: m.job, threat: null, reason: r } : { t: 'threat', job: m.job, threat: r });
+      }
+      case 'xray': {
+        const { start } = replay(m.fen, []);
+        const r = await ask(a => a.xray(start, !auxConf()?.noEval));
+        return send(typeof r === 'string' ? { t: 'xray', job: m.job, values: null, reason: r } : { t: 'xray', job: m.job, ...r });
+      }
+      case 'verify': {
+        // Si gioca la mossa e si cerca dalla posizione dopo: l'errore di orizzonte sparisce.
+        const { start, last } = replay(m.fen, [m.move]);
+        if (last.isEnd()) {
+          const w = last.outcome()?.winner;
+          return send({ t: 'verify', job: m.job, move: m.move, score: w ? { mate: w === 'white' ? 1 : -1 } : { cp: 0 }, reply: [] });
+        }
+        const r = await ask(a => a.search(start, [m.move], last.turn === 'black', 300_000));
+        if (r.lines[0]) send({ t: 'verify', job: m.job, move: m.move, score: r.lines[0].score, reply: r.lines[0].pv });
+        return;
+      }
+      case 'human': {
+        humanJob = m.job;
+        const { start, last } = replay(m.fen, m.moves);
+        if (last.isEnd()) return;
+        const levels: { elo: number; moves: Record<string, number> }[] = [];
+        try {
+          for (const { elo, e } of maia()) {
+            if (humanJob !== m.job) return; // si è già passati a un'altra posizione
+            levels.push({ elo, moves: await retry(() => getHumans(e).ask(reg.abs(e.options!.WeightsFile), start, m.moves, last)) });
+          }
+        } catch (e) { if (e instanceof Cancelled) throw e; return send({ t: 'human', job: m.job, levels: [], reason: `Maia non risponde: ${(e as Error).message}` }); }
+        return send({ t: 'human', job: m.job, levels });
+      }
+      case 'review': {
+        reviewJob = m.job;
+        try {
+          const { start, positions } = replay(m.fen, m.moves);
+          const nodes = Math.min(5_000_000, Math.max(10_000, Math.trunc(m.nodes) || 0));
+          for (let ply = 0; ply < positions.length && reviewJob === m.job && !closed; ply++) {
+            const pos = positions[ply];
+            if (pos.isEnd()) {
+              const w = pos.outcome()?.winner;
+              send({ t: 'review', job: m.job, total: positions.length, point: { ply, pv: [], score: w ? { mate: w === 'white' ? 1 : -1 } : { cp: 0 } } });
+              continue;
+            }
+            const s = await ask(a => a.search(start, m.moves.slice(0, ply), pos.turn === 'black', nodes, 2));
+            const l = s.lines[0];
+            if (l) send({ t: 'review', job: m.job, total: positions.length, point: { ply, score: l.score, best: l.pv[0], pv: l.pv, second: s.lines[1] && { move: s.lines[1].pv[0], score: s.lines[1].score } } });
+          }
+          if (reviewJob === m.job) send({ t: 'review-end', job: m.job });
+        } catch (e) { send({ t: 'review-end', job: m.job, error: (e as Error).message }); }
+        return;
+      }
+      case 'review-stop': reviewJob = -1; return;
+      case 'mgr-open': managing = true; sendManager(); return mgr.refresh();
+      case 'mgr-close': managing = false; return;
+      case 'mgr-install': return mgr.install(m.id, m.build, m.newer);
+      case 'mgr-net': return mgr.addNet(m.id, m.build);
+      case 'mgr-cancel': mgr.cancel(m.id); return;
+      case 'mgr-remove': mgr.remove(m.id); return;
+      case 'mgr-options': return mgr.loadOptions(m.id);
+      case 'mgr-config': mgr.configure(m); return;
+      case 'mgr-reset': mgr.resetConfig(m.id); return;
+      case 'mgr-settings': mgr.settings(m.threads, m.hash); return;
+    }
+  }
+
+  hello();
+  return {
+    receive: m => { if (!closed) handle(m).catch(e => { if (!(e instanceof Cancelled)) send({ t: 'error', message: (e as Error).message }); }); },
+    close: () => { closed = true; reviewJob = -1; reg.off('change', onChange); mgr.off('state', sendManager); for (const { en } of engines.values()) en.dispose(); aux?.dispose(); humans?.dispose(); },
+  };
+}

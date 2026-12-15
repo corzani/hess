@@ -1,0 +1,68 @@
+:root {
+  color-scheme: light;
+  --bg: #e9ede7; --surface: #fbfcfa; --sunken: #f0f3ee; --line: #d5dcd3;
+  --ink: #1b211e; --ink2: #56615b; --ink3: #66706a;
+  --accent: #2f6b54; --accent-ink: #ffffff; --accent-wash: #dcebe3;
+  --sq-light: #e4e9e0; --sq-dark: #7f9c8d; --sq-last: rgba(226, 178, 50, .5);
+  --e1: #257de0; --e2: #f47230; --e3: #00b894; --e4: #f2a600; --e5: #ee7fac; --e6: #008a17; --e7: #6a4ce2; --e8: #ec4647;
+  --good: #0a7d1b; --warn: #8f5b00; --bad: #b92526;
+  --w-fill: #ffffff; --d-fill: #b9c2bc; --b-fill: #2a312d;
+  --tb: 46px; /* altezza della barra del titolo nostra */
+  font: 14px/1.45 system-ui, "Segoe UI", "Noto Sans", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #111412; --surface: #1a1e1c; --sunken: #141816; --line: #2f3632;
+    --ink: #e8ece9; --ink2: #a9b3ad; --ink3: #8c9791;
+    --accent: #7cc4a4; --accent-ink: #0f1a15; --accent-wash: #22352c;
+    --sq-light: #b9c4bb; --sq-dark: #587465; --sq-last: rgba(214, 168, 40, .5);
+    --e1: #338ced; --e2: #e76624; --e3: #00a888; --e4: #d28e05; --e5: #e24d8b; --e6: #0aac23; --e7: #9887ef; --e8: #eb6263;
+    --good: #4cc461; --warn: #f0b03a; --bad: #f07a7b;
+    --w-fill: #eef1ef; --d-fill: #6d7771; --b-fill: #050706;
+  }
+}
+* { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--ink3) transparent; }
+body { margin: 0; background: var(--bg); color: var(--ink); }
+button, select, textarea { font: inherit; color: inherit; }
+button, select {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; cursor: pointer; min-height: 32px;
+}
+/* Disegnata da noi: ogni motore web ha la sua, con altezze e colori diversi. */
+select {
+  appearance: none; height: 32px; padding: 0 26px 0 10px;
+  background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%23808a84' stroke-width='1.6'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E") no-repeat right 9px center;
+}
+button:hover:not(:disabled), select:hover { border-color: var(--ink3); }
+button:disabled { opacity: .45; cursor: default; }
+button[aria-pressed="true"] { background: var(--accent-wash); border-color: var(--accent); }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+button.quiet { background: none; border-color: transparent; color: var(--ink2); padding-inline: 8px; }
+button.quiet:hover:not(:disabled) { background: var(--sunken); border-color: transparent; color: var(--ink); }
+button.bare { border: 0; background: none; padding: 0 3px; min-height: 0; border-radius: 4px; }
+button.bare:hover { background: var(--accent-wash); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.num { font-variant-numeric: tabular-nums; }
+.muted { color: var(--ink2); }
+.cap { margin: 0 0 8px; font-size: 12px; color: var(--ink2); }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+h2 { font-size: 13px; font-weight: 600; margin: 0; }
+.tip {
+  position: absolute; pointer-events: none; z-index: 20; background: var(--surface); border: 1px solid var(--line); border-radius: 6px;
+  padding: 6px 9px; font-size: 12px; box-shadow: 0 4px 14px rgb(0 0 0 / .18); white-space: nowrap;
+}
+.key { display: inline-block; width: 12px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
+
+/* chessground */
+.cg-wrap { width: 100%; height: 100%; }
+cg-board {
+  border-radius: 4px;
+  background: conic-gradient(var(--sq-dark) 25%, var(--sq-light) 0 50%, var(--sq-dark) 0 75%, var(--sq-light) 0) 0 0 / 25% 25%;
+  transform: none;
+}
+cg-board square.last-move { background: var(--sq-last); }
+cg-board square.selected { background: rgb(47 107 84 / .6); }
+cg-board square.check { background: radial-gradient(circle, #e0393a 0%, rgb(224 57 58 / .55) 45%, transparent 80%); }
+cg-board square.move-dest { background: radial-gradient(rgb(20 50 38 / .45) 20%, transparent 21%); cursor: pointer; }
+cg-board square.oc.move-dest { background: radial-gradient(transparent 0 78%, rgb(20 50 38 / .45) 79%); }
+.cg-wrap coords { font-weight: 600; font-size: 10px; opacity: .75; color: #26332c; }

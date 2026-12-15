@@ -1,0 +1,7 @@
+node_modules/
+dist/
+pronto/
+engines/
+data/
+src-tauri/target/
+src-tauri/gen/

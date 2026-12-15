@@ -1,0 +1,39 @@
+import { existsSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { TestContext } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { ENGINES, type Release } from '../../core/catalog.ts';
+import type { Entry } from '../../core/registry.ts';
+import { tmp } from '../support/util.ts';
+import { launchTauri, type App, type Page } from './tauri.ts';
+
+export type { Page } from './tauri.ts';
+
+/** Il programma da provare: quello costruito da scripts/costruisci.sh, o un altro indicato con CHESS_APP. */
+const bin = process.env.CHESS_APP ?? fileURLToPath(new URL('../../pronto/chess-gui', import.meta.url));
+
+/** Profilo usa e getta, finestra invisibile, nessun accesso alla rete esterna. */
+export async function launch(t: TestContext, o: { engines?: Omit<Entry, 'slot'>[]; dir?: string; releases?: Record<string, Release[]> } = {}): Promise<App> {
+  const dir = o.dir ?? tmp(), log = join(dir, 'motore.log');
+  if (!o.dir) {
+    writeFileSync(join(dir, 'motori.json'), JSON.stringify({ threads: 2, hash: 64, engines: (o.engines ?? []).map((e, i) => ({ ...e, args: e.args && [...e.args, '--log', log], slot: i + 1 })) }));
+    // Elenco versioni già "fresco": l'app non ha motivo di chiamare GitHub.
+    writeFileSync(join(dir, 'versioni.json'), JSON.stringify(ENGINES.map(c => [c.repo, { at: Date.now(), list: o.releases?.[c.id] ?? [] }])));
+  }
+  if (!existsSync(bin)) throw new Error(`manca ${bin}: prima npm run dist`);
+  return launchTauri(t, bin, dir, log);
+}
+
+export const tab = (p: Page, name: string) => p.locator('.tabs button', { hasText: name }).click();
+export const verdict = (p: Page) => p.locator('.verdict');
+export const loadText = async (p: Page, text: string) => {
+  if (!await p.locator('.import textarea').isVisible()) await p.getByRole('button', { name: 'Importa' }).click();
+  await p.locator('.import textarea').fill(text); await p.getByRole('button', { name: 'Carica', exact: true }).click();
+};
+/** Centro di una casella, col bianco in basso. */
+export async function square(p: Page, sq: string) {
+  const b = (await p.locator('cg-board').boundingBox())!, s = b.width / 8;
+  return [b.x + (sq.charCodeAt(0) - 97 + .5) * s, b.y + (8 - Number(sq[1]) + .5) * s] as const;
+}
+export async function move(p: Page, from: string, to: string) { await p.mouse.click(...await square(p, from)); await p.mouse.click(...await square(p, to)); }
+export const moves = async (p: Page) => (await p.locator('.moves .mv').allInnerTexts()).map(x => x.replace(/\s+/g, ''));

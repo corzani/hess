@@ -1,0 +1,147 @@
+import test, { mock } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
+import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
+import type { Release } from '../core/catalog.ts';
+import { Manager } from '../core/manager.ts';
+import { Registry } from '../core/registry.ts';
+import { fake, logOf, posix, script, serve, sleep, tmp, until, writeExe } from './support/util.ts';
+
+const linux = (...flags: string[]) => ({ platform: 'linux', arch: 'x64', flags: new Set(flags) });
+const sha = (b: Buffer) => 'sha256:' + createHash('sha256').update(b).digest('hex');
+const release = (tag: string, base: string, files: Record<string, Buffer>, digest: (b: Buffer) => string | null = sha): Release =>
+  ({ tag_name: tag, draft: false, prerelease: false, assets: Object.entries(files).map(([name, b]) => ({ name, size: b.length, digest: digest(b), browser_download_url: `${base}/${name}` })) });
+const files = (o: Record<string, string>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, Buffer.from(v)]));
+const byPath = (f: Record<string, Buffer>) => Object.fromEntries(Object.entries(f).map(([k, v]) => ['/' + k, v]));
+/** Nessun test può uscire in rete: tutto ciò che non è locale passa di qui. */
+const net = (t: { after(f: () => void): void }, reply: (url: string) => Response | Promise<Response>) => {
+  const real = globalThis.fetch, calls: string[] = [];
+  const m = mock.method(globalThis, 'fetch', (u: string | URL, i?: RequestInit) => String(u).startsWith('http://127.0.0.1') ? real(u, i) : (calls.push(String(u)), Promise.resolve(reply(String(u)))));
+  t.after(() => m.mock.restore());
+  return calls;
+};
+
+test('variante che questa CPU non regge: muore al collaudo e si passa alla successiva', { skip: !posix }, async () => {
+  const f = files({ 'reckless-linux-avx2': '#!/bin/sh\nkill -ILL $$\n', 'reckless-linux-generic': script('Reckless 0.9.0') }), s = await serve(byPath(f));
+  const reg = new Registry(tmp()), m = new Manager(reg, linux('avx2'), { reckless: [release('v0.9.0', s.url, f)] });
+  await m.install('reckless');
+  assert.deepEqual(m.state().tasks, []);
+  assert.deepEqual(s.hits, ['/reckless-linux-avx2', '/reckless-linux-generic']);
+  const e = reg.data.engines[0];
+  assert.deepEqual([e.name, e.version, e.source], ['Reckless 0.9.0', '0.9.0', 'reckless']); assert.ok(reg.available(e) && reg.owns(e.path));
+  assert.deepEqual(readdirSync(join(reg.dir, 'tmp')), [], 'temporanei puliti');
+  s.close();
+});
+test('file senza firma o manomesso: non si installa nulla, e si può riprovare', { skip: !posix }, async () => {
+  const f = files({ 'reckless-linux-generic': script('Reckless 0.9.0') }), s = await serve(byPath(f));
+  const tested = { reckless: [release('v0.9.0', s.url, f, () => null)] }, reg = new Registry(tmp()), m = new Manager(reg, linux(), tested);
+  await m.install('reckless');
+  assert.match(m.state().tasks[0].error!, /firma SHA-256/); assert.equal(s.hits.length, 0, 'nemmeno scaricato');
+  tested.reckless = [release('v0.9.0', s.url, f, () => 'sha256:' + '0'.repeat(64))];
+  await m.install('reckless');
+  assert.match(m.state().tasks[0].error!, /non corrisponde/); assert.equal(reg.data.engines.length, 0);
+  tested.reckless = [release('v0.9.0', s.url, f)];
+  await m.install('reckless');
+  assert.deepEqual(m.state().tasks, []); assert.equal(reg.data.engines.length, 1);
+  s.close();
+});
+test('annullare a metà non lascia tracce; due clic fanno un solo download', { skip: !posix }, async () => {
+  const f = files({ 'reckless-linux-generic': script('Reckless 0.9.0', '--slow', '400') }), s = await serve(byPath(f));
+  const reg = new Registry(tmp()), m = new Manager(reg, linux(), { reckless: [release('v0.9.0', s.url, f)] });
+  const p = m.install('reckless'); await m.install('reckless');
+  await until(() => m.state().tasks[0]?.phase === 'Collaudo', 'collaudo'); m.cancel('reckless'); await p;
+  assert.equal(s.hits.length, 1); assert.deepEqual(m.state().tasks, []); assert.equal(reg.data.engines.length, 0);
+  assert.deepEqual(readdirSync(join(reg.dir, 'tmp')), []);
+  s.close();
+});
+test('rimuovere cancella i file scaricati dall\'app', { skip: !posix }, async () => {
+  const f = files({ 'reckless-linux-generic': script('Reckless 0.9.0') }), s = await serve(byPath(f));
+  const reg = new Registry(tmp()), m = new Manager(reg, linux(), { reckless: [release('v0.9.0', s.url, f)] });
+  await m.install('reckless'); const path = reg.abs(reg.data.engines[0].path);
+  m.remove('reckless'); assert.equal(reg.data.engines.length, 0);
+  await until(() => !existsSync(path), 'file cancellato'); assert.ok(existsSync(join(reg.dir, 'motori.json')));
+  s.close();
+});
+test('un motore tuo non viene mai cancellato dal disco, nemmeno se sta nella cartella dati', { skip: !posix }, async () => {
+  const reg = new Registry(tmp()), m = new Manager(reg, linux()); mkdirSync(join(reg.dir, 'mio'));
+  const file = writeExe(join(reg.dir, 'mio', 'motore'), script('Mio 1'));
+  await m.addCustom(file); assert.equal(reg.data.engines[0].name, 'Mio 1');
+  m.remove(reg.data.engines[0].id); await sleep(1500); // la cancellazione vera aspetta 1,2 s
+  assert.ok(existsSync(file));
+});
+test('reti: senza lc0 si dice cosa manca; Maia gioca d\'istinto; togliendo Leela spariscono', { skip: !posix }, async t => {
+  const good = gzipSync(Buffer.concat([Buffer.from([0x0d, 0xc0, 1, 0, 0]), Buffer.alloc(100)]));
+  const calls = net(t, u => new Response(u.includes('maia') ? good : '<html>errore</html>'));
+  const reg = new Registry(tmp()), m = new Manager(reg, linux()), log = join(reg.dir, 'log');
+  await m.addNet('maia-1500'); assert.match(m.state().tasks[0].error!, /lc0/); assert.equal(calls.length, 0);
+  await m.addCustom(writeExe(join(reg.dir, 'lc0'), script('Lc0 v0.32.1', '--weights', '--log', log)));
+  await m.addNet('maia-1500'); await m.addNet('t1-256');
+  assert.match(m.state().tasks.find(x => x.id === 't1-256')!.error!, /rete/);
+  const e = reg.data.engines[0];
+  assert.deepEqual([reg.data.engines.length, e.name, e.nodes, e.net], [1, 'Maia 1500', 1, 'maia-1500']);
+  assert.ok(logOf(log).some(l => l.startsWith('setoption name WeightsFile value ')), 'collaudata con la sua rete');
+  const net1 = reg.abs(e.options!.WeightsFile); assert.ok(existsSync(net1));
+  m.remove('lc0'); assert.equal(reg.data.engines.length, 0);
+  await until(() => !existsSync(net1), 'rete cancellata'); assert.ok(existsSync(join(reg.dir, 'lc0')), 'il tuo lc0 resta');
+});
+test('cinque reti chieste insieme su un sistema senza Leela: Leela si scarica una volta sola', { skip: !posix }, async t => {
+  const exe = Buffer.from(script('Lc0 v0.32.0', '--maia')), f = { 'lc0-v0.32.0-macos_12.6.1': exe }, s = await serve(byPath(f));
+  net(t, () => new Response(gzipSync(Buffer.concat([Buffer.from([0x0d, 0xc0, 1, 0, 0]), Buffer.alloc(100)]))));
+  const reg = new Registry(tmp()), m = new Manager(reg, { platform: 'darwin', arch: 'arm64', flags: null }, { lc0: [release('v0.32.0', s.url, f)] });
+  await Promise.all([1100, 1300, 1500, 1700, 1900].map(e => m.addNet(`maia-${e}`)));
+  assert.deepEqual(m.state().tasks, []); assert.equal(s.hits.length, 1); assert.equal(reg.data.engines.length, 5);
+  assert.ok(reg.data.engines.every(e => reg.available(e)));
+  s.close();
+});
+test('GitHub: si chiede una volta, poi vale la cache su disco; le prerelease non contano', async t => {
+  const calls = net(t, u => Response.json([{ ...release('x_99', '', { x: Buffer.from('1') }), prerelease: true }, u.includes('Stockfish') ? release('sf_20', 'http://x', { 'stockfish-linux-x86-64-universal.tar.gz': Buffer.from('1') }) : release('v0', '', {})]));
+  const reg = new Registry(tmp()), m = new Manager(reg, linux('avx2', 'bmi2'));
+  await m.refresh(); const n = calls.length;
+  assert.ok(n > 0 && calls.every(u => u.startsWith('https://api.github.com/repos/')));
+  await m.refresh();
+  const again = new Manager(reg, linux('avx2', 'bmi2')); await again.refresh();
+  assert.equal(calls.length, n, 'nessuna richiesta in più, nemmeno riaprendo l\'app');
+  const b = again.state().engines.find(e => e.id === 'stockfish')!.builds[0];
+  assert.deepEqual([b.version, b.newer], ['19', '20']);
+});
+test('GitHub irraggiungibile o al limite: lo si dice, e la versione provata resta installabile', async t => {
+  let mode = 0; net(t, () => { if (mode === 0) throw new TypeError('fetch failed'); return new Response('', { status: mode }); });
+  const m = new Manager(new Registry(tmp()), linux());
+  for (const [s, re] of [[0, /non è raggiungibile/], [403, /limite temporaneo/], [429, /limite temporaneo/], [500, /ha risposto 500/]] as const) {
+    mode = s; await m.refresh();
+    assert.match(m.state().offline, re); assert.equal(m.state().checking, false);
+    assert.equal(m.state().engines.find(e => e.id === 'stockfish')!.builds[0].version, '19');
+  }
+});
+test('cache delle versioni rovinata: si riparte da zero', () => {
+  for (const text of ['{', 'null', '{"a":1}', '[1,2]']) {
+    const reg = new Registry(tmp()); writeFileSync(join(reg.dir, 'versioni.json'), text);
+    assert.equal(new Manager(reg, linux()).state().engines.length, 7, text);
+  }
+});
+test('impostazioni: limiti rispettati, predefinite non salvate, sconosciute ignorate, ripristino', async () => {
+  const reg = new Registry(tmp()), m = new Manager(reg, linux()); reg.put(fake('sf'));
+  const set = (name: string, value: string | null) => m.configure({ t: 'mgr-config', id: 'sf', option: { name, value } }), e = () => reg.data.engines[0];
+  set('UCI_Elo', '1500'); assert.equal(e().options, undefined, 'prima di conoscere le opzioni non si tocca nulla');
+  await m.loadOptions('sf');
+  assert.deepEqual(m.state().entries[0].options!.map(o => o.name), ['UCI_LimitStrength', 'UCI_Elo', 'Style', 'SyzygyPath']);
+  set('UCI_Elo', '9999'); set('Style', 'Risky'); set('Style2', 'x'); set('SyzygyPath', 'a\nquit'); set('UCI_LimitStrength', 'forse');
+  assert.deepEqual(e().options, { UCI_Elo: '3190', Style: 'Risky' });
+  set('UCI_Elo', '1320'); set('Style', null); assert.deepEqual(e().options, {});
+  m.configure({ t: 'mgr-config', id: 'sf', threads: 99999, hash: 1 }); assert.deepEqual([e().threads, e().hash], [availableParallelism(), 16]);
+  m.configure({ t: 'mgr-config', id: 'sf', threads: null }); assert.equal(e().threads, undefined);
+  m.configure({ t: 'mgr-config', id: 'fantasma', threads: 2 });
+  set('Style', 'Risky'); m.resetConfig('sf'); assert.deepEqual([e().hash, e().options], [undefined, undefined]);
+  m.settings(0, 1e9); assert.deepEqual([reg.data.threads, reg.data.hash], [1, 65536]);
+  m.settings(NaN, NaN); assert.deepEqual([reg.data.threads, reg.data.hash], [1, 256]);
+  assert.deepEqual(JSON.parse(readFileSync(join(reg.dir, 'motori.json'), 'utf8')).hash, 256);
+});
+test('motore che non risponde quando se ne apre la scheda: errore nella scheda, non un blocco', async () => {
+  const reg = new Registry(tmp()), m = new Manager(reg, linux());
+  reg.put({ id: 'x', name: 'X', path: process.execPath, args: ['-e', 'process.exit(1)'] });
+  await m.loadOptions('x'); await sleep(0);
+  assert.match(m.state().entries[0].optionsError!, /uscito con codice 1/);
+});
