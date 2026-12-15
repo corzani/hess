@@ -18,13 +18,14 @@
   const m = $derived(s.manager);
   const task = (id: string) => m?.tasks.find(t => t.id === id);
 
-  // Elenco a sinistra: catalogo (con le reti sotto Leela), motori dal disco, impostazioni comuni.
+  // Elenco a sinistra: catalogo del gioco in uso (con le reti sotto Leela), motori dal disco, impostazioni comuni.
+  const game = $derived(s.tree.game);
   const items = $derived(!m ? [] : [
-    ...m.engines.flatMap(e => [
+    ...m.engines.filter(e => e.game === game).flatMap(e => [
       { id: e.id, name: e.name, sub: false, state: task(e.id) ? 'busy' : e.installed ? (e.installed.ok ? (e.installed.managed && e.installed.vs === 'older' ? 'update' : 'ok') : 'bad') : '' },
       ...(e.nets ? m.entries.filter(x => x.parent === e.id).map(x => ({ id: x.id, name: x.name, sub: true, state: x.ok ? 'ok' : 'bad' })) : []),
     ]),
-    ...m.entries.filter(x => x.custom).map(x => ({ id: x.id, name: x.name, sub: false, state: x.ok ? 'ok' : 'bad' })),
+    ...m.entries.filter(x => x.custom && x.game === game).map(x => ({ id: x.id, name: x.name, sub: false, state: x.ok ? 'ok' : 'bad' })),
   ]);
   const STATE: Record<string, string> = { ok: 'Installato', update: 'Aggiornabile', bad: 'File mancante', busy: 'In corso…' };
   const cur = $derived(sel === 'general' || items.some(i => i.id === sel) ? sel : items[0]?.id ?? '');

@@ -1,3 +1,4 @@
+import type { GameId } from './games/types.ts';
 /** Tutti i punteggi che escono dal server sono dal punto di vista del BIANCO. */
 export type Score = { cp: number } | { mate: number };
 export type Bound = 'lower' | 'upper';
@@ -37,14 +38,18 @@ export interface Snapshot {
 
 export type EngineStatus = 'off' | 'starting' | 'searching' | 'done' | 'crashed' | 'missing';
 
-export interface EngineInfo { id: string; name: string; available: boolean; slot: number; /** cambia quando cambia il programma o la rete: serve a rilanciare l'analisi */ rev: string; human: boolean }
+export interface EngineInfo { id: string; name: string; available: boolean; slot: number; /** cambia quando cambia il programma o la rete: serve a rilanciare l'analisi */ rev: string; human: boolean;
+  /** il gioco che conosce */
+  game: GameId;
+  /** se sa giocare più debole (UCI_Elo), fra quali valori */
+  strength?: { min: number; max: number } }
 
 /** Opzione dichiarata dal motore nell'handshake UCI. */
 export interface OptionDef { name: string; type: 'check' | 'spin' | 'combo' | 'string'; def: string; min?: number; max?: number; vars?: string[] }
 export interface ManagerTask { id: string; label: string; phase: string; done: number; total: number; error?: string }
 export interface ManagerState {
   engines: {
-    id: string; name: string; about: string; license: string; home: string; nets: boolean;
+    id: string; name: string; about: string; license: string; home: string; nets: boolean; game: GameId;
     /** version = provata con quest'app; newer = più recente, non ancora provata */
     builds: { id: string; label: string; version?: string; mb?: number; newer?: string; newerMb?: number }[];
     blocked?: string;
@@ -54,7 +59,7 @@ export interface ManagerState {
   nets: { id: string; name: string; group: 'forti' | 'umane'; about: string; mb: number; recommended: boolean; installed: boolean }[];
   /** motori pronti all'uso, con le loro impostazioni; le reti hanno parent "lc0" */
   entries: {
-    id: string; name: string; path: string; ok: boolean; parent?: string; custom: boolean; net?: string;
+    id: string; name: string; path: string; ok: boolean; parent?: string; custom: boolean; net?: string; game: GameId;
     threads: number | null; hash: number | null; fixedNodes: boolean;
     options?: (OptionDef & { value: string })[]; optionsError?: string;
   }[];
@@ -83,18 +88,19 @@ export interface Xray {
 /** Contro chi si gioca: Maia di un livello (come una persona), oppure un motore, Stockfish anche a forza limitata. */
 export type Opponent = { kind: 'maia'; elo: number } | { kind: 'engine'; id: string; elo?: number };
 
+/** game: il gioco della posizione; assente = scacchi. */
 export type ClientMsg =
-  | { t: 'analyse'; job: number; fen: string; moves: string[]; engines: string[]; multipv: number; movetime: number | null }
+  | { t: 'analyse'; job: number; fen: string; moves: string[]; engines: string[]; multipv: number; movetime: number | null; game?: GameId }
   | { t: 'stop' }
-  | { t: 'threat'; job: number; fen: string }
+  | { t: 'threat'; job: number; fen: string; game?: GameId }
   | { t: 'xray'; job: number; fen: string }
-  | { t: 'verify'; job: number; fen: string; move: string }
+  | { t: 'verify'; job: number; fen: string; move: string; game?: GameId }
   /** fen iniziale più mosse: Maia guarda anche le posizioni precedenti */
   | { t: 'human'; job: number; fen: string; moves: string[] }
-  | { t: 'review'; job: number; fen: string; moves: string[]; nodes: number }
+  | { t: 'review'; job: number; fen: string; moves: string[]; nodes: number; game?: GameId }
   | { t: 'review-stop' }
   /** la mossa del computer nella partita contro di lui */
-  | { t: 'play'; job: number; fen: string; moves: string[]; opponent: Opponent }
+  | { t: 'play'; job: number; fen: string; moves: string[]; opponent: Opponent; game?: GameId }
   | { t: 'mgr-open' } | { t: 'mgr-close' }
   | { t: 'mgr-install'; id: string; build?: string; newer?: boolean }
   | { t: 'mgr-net'; id: string; build?: string }
@@ -107,7 +113,8 @@ export type ClientMsg =
   | { t: 'mgr-reset'; id: string };
 
 export type ServerMsg =
-  | { t: 'hello'; engines: EngineInfo[]; threads: number; aux: string | null; /** livelli Maia pronti */ levels: number[] }
+  /** aux: per ogni gioco, il motore delle domande brevi (controprova, minaccia, revisione) */
+  | { t: 'hello'; engines: EngineInfo[]; threads: number; aux: Partial<Record<GameId, string>>; /** livelli Maia pronti */ levels: number[] }
   | { t: 'snap'; job: number; engine: string; snap: Snapshot }
   | { t: 'status'; job: number; engine: string; status: EngineStatus; caps?: { multipv: boolean; wdl: boolean }; detail?: string }
   | { t: 'threat'; job: number; threat: { pv: string[]; before: Score; after: Score } | null; reason?: string }

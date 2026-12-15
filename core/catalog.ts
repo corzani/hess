@@ -1,4 +1,6 @@
 /** Cosa si può installare e da dove. Solo fonti ufficiali dei rispettivi progetti. */
+import type { Dialect } from '../shared/games/dialect.ts';
+import type { GameId } from '../shared/games/types.ts';
 export interface CpuTarget { platform: string; arch: string; /** null = sconosciute (Windows, macOS): si prova e si collauda */ flags: Set<string> | null }
 interface Variant { re: RegExp; needs?: string[] }
 export interface Build { id: string; label: string; /** "linux-x64" → varianti, dalla più veloce alla più compatibile */ assets: Record<string, Variant[]> }
@@ -6,8 +8,12 @@ export interface CatalogEngine {
   id: string; name: string; about: string; repo: string; license: string;
   /** usa reti esterne: da solo non gioca */
   nets?: true;
-  /** nome dell'eseguibile dentro l'archivio */
-  exe: RegExp;
+  /** nome dell'eseguibile dentro l'archivio; per sistema ("linux-x64") se l'archivio li contiene tutti */
+  exe: RegExp | Record<string, RegExp>;
+  /** il gioco; assente = scacchi */
+  game?: GameId;
+  /** come parla, se non come l'app */
+  dialect?: Dialect;
   builds: Build[];
   unsupported?: Record<string, string>;
 }
@@ -76,7 +82,25 @@ export const ENGINES: CatalogEngine[] = [
     builds: auto({ 'win32-x64': [{ re: /-avx2-pext\.exe$/ }, { re: /-avx2\.exe$/ }, { re: /-sse41\.exe$/ }, { re: /-x86-64\.exe$/ }] }),
     unsupported: { linux: 'Il progetto pubblica solo la versione Windows.', darwin: 'Il progetto pubblica solo la versione Windows.' },
   },
+  {
+    id: 'pikafish', name: 'Pikafish', repo: 'official-pikafish/Pikafish', license: 'GPL-3.0', game: 'xiangqi', dialect: { ranksFromZero: true },
+    about: 'Il più forte a xiangqi: Stockfish adattato agli scacchi cinesi.',
+    // Un solo archivio per tutti i sistemi, con la rete neurale accanto agli eseguibili.
+    exe: { 'linux-x64': /^Pikafish-Linux-x86-64-universal$/, 'win32-x64': /^Pikafish-Windows-x86-64-universal\.exe$/, 'darwin-x64': /^Pikafish-MacOS-universal$/, 'darwin-arm64': /^Pikafish-MacOS-universal$/ },
+    builds: auto(Object.fromEntries(['linux-x64', 'win32-x64', 'darwin-x64', 'darwin-arm64'].map(k => [k, [{ re: /^Pikafish\.[\d-]+\.7z$/ }]]))),
+  },
+  {
+    id: 'fairy', name: 'Fairy-Stockfish', repo: 'fairy-stockfish/Fairy-Stockfish', license: 'GPL-3.0', game: 'xiangqi', dialect: { variant: 'xiangqi' },
+    about: 'Stockfish per molte varianti: un secondo parere, diverso da Pikafish. Può anche giocare a forza ridotta.',
+    exe: /^fairy-stockfish/,
+    builds: auto({
+      'linux-x64': [{ re: /^fairy-stockfish-largeboard_x86-64-bmi2$/, needs: ['avx2', 'bmi2'] }, { re: /^fairy-stockfish-largeboard_x86-64-modern$/, needs: ['popcnt', 'sse4_1'] }, { re: /^fairy-stockfish-largeboard_x86-64$/ }],
+      'win32-x64': [{ re: /^fairy-stockfish-largeboard_x86-64-bmi2\.exe$/ }, { re: /^fairy-stockfish-largeboard_x86-64-modern\.exe$/ }, { re: /^fairy-stockfish-largeboard_x86-64\.exe$/ }],
+    }),
+    unsupported: { darwin: 'Il progetto non pubblica una versione per macOS con la rete dello xiangqi.' },
+  },
 ];
+export const exeOf = (c: CatalogEngine, t: CpuTarget): RegExp => c.exe instanceof RegExp ? c.exe : c.exe[platformKey(t)] ?? /^$/;
 
 export interface CatalogNet { id: string; name: string; group: 'forti' | 'umane'; about: string; url: string; mb: number; recommended?: true; /** Maia va usata senza ricerca: con la ricerca smette di giocare da umano */ nodes?: number }
 const LC = 'https://storage.lczero.org/files/networks-contrib/';
@@ -97,7 +121,11 @@ export interface Release { tag_name: string; prerelease: boolean; draft: boolean
 
 export const compareVersions = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true });
 export const platformKey = (t: CpuTarget) => `${t.platform}-${t.arch}`;
-export const cleanVersion = (tag: string) => /\d[\w.]*$/.exec(tag)?.[0] ?? tag;
+/** "sf_17.1" → 17.1, "Pikafish-2026-09-06" → 2026-09-06, "fairy_sf_14_0_1_xq" → 14.0.1 */
+export const cleanVersion = (tag: string) => {
+  const m = /\d(?:[\w.]|-(?=\d))*$/.exec(tag)?.[0];
+  return m ? m.replace(/_/g, '.').replace(/(\.[a-z]+)+$/i, '') : tag;
+};
 
 /** Release stabile più recente con almeno un file adatto, e i file in ordine di preferenza. */
 export function pickAssets(build: Build, releases: Release[], t: CpuTarget): { tag: string; assets: Asset[] } | null {

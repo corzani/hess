@@ -62,7 +62,7 @@ test('Maia: estrae a sorte con i suoi pesi, senza le mosse quasi mai giocate', (
 });
 
 test('nomi degli avversari', () => {
-  const engines = [{ id: 'sf', name: 'Stockfish 19', available: true, slot: 1, rev: '', human: false }];
+  const engines = [{ id: 'sf', name: 'Stockfish 19', available: true, slot: 1, rev: '', human: false, game: 'chess' as const }];
   assert.equal(opponentLabel({ kind: 'maia', elo: 1500 }, engines), 'Maia 1500');
   assert.equal(opponentLabel({ kind: 'engine', id: 'sf', elo: 1800 }, engines), 'Stockfish 19 (Elo 1800)');
   assert.equal(opponentLabel({ kind: 'engine', id: 'sf' }, engines), 'Stockfish 19');

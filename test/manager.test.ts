@@ -23,6 +23,9 @@ test('varianti: solo quelle che la CPU regge, la più veloce prima', () => {
   assert.deepEqual(names([]), ['generic']);
   assert.equal(cleanVersion('b-v8.0.0'), '8.0.0');
   assert.equal(cleanVersion('sf_19'), '19');
+  assert.equal(cleanVersion('Pikafish-2026-09-06'), '2026-09-06');
+  assert.equal(cleanVersion('fairy_sf_14_0_1_xq'), '14.0.1');
+  assert.equal(cleanVersion('lc0-v0.32.1'), '0.32.1');
 });
 test('lc0: niente prerelease, e si scende alla release che ha il file per quel sistema', () => {
   const r = [rel('v0.33.0-rc0', ['lc0-v0.33.0-rc0-macos_13.2.1'], true), rel('v0.32.1', ['lc0-v0.32.1-windows-cpu-dnnl.zip']), rel('v0.32.0', ['lc0-v0.32.0-macos_12.6.1'])];

@@ -1,5 +1,6 @@
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,6 +20,10 @@ after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true, ma
 /** Voce di registro per il finto motore: lo si lancia con node, quindi funziona su ogni sistema. */
 export const fake = (id: string, name = 'Stockfish 19', ...flags: string[]): Omit<Entry, 'slot'> =>
   ({ id, name, path: process.execPath, args: [FAKE, '--name', name, ...flags], stockfish: name.startsWith('Stockfish') || undefined });
+/** Finto motore di xiangqi: come Pikafish (traverse da 0) o come Fairy-Stockfish (UCI_Variant). */
+export const xfake = (id: string, kind: 'pikafish' | 'fairy', ...flags: string[]): Omit<Entry, 'slot'> => kind === 'pikafish'
+  ? { ...fake(id, 'Pikafish 2026', '--ranks0', ...flags), game: 'xiangqi', dialect: { ranksFromZero: true } }
+  : { ...fake(id, 'Fairy-Stockfish 14', '--variants', ...flags), source: 'fairy', game: 'xiangqi', dialect: { variant: 'xiangqi' } };
 /** Le reti Maia indicate, tutte sullo stesso finto lc0. I file delle reti vengono creati in `dir`. */
 export const maias = (dir: string, elos: number[], ...flags: string[]): Omit<Entry, 'slot'>[] => elos.map(elo => {
   const file = join(dir, `maia-${elo}.pb.gz`); writeFileSync(file, '');
@@ -48,7 +53,9 @@ export async function serve(files: Record<string, Buffer>) {
   const hits: string[] = [];
   const srv = createServer((q, s) => { hits.push(q.url!); const b = files[q.url!]; if (b) s.end(b); else s.writeHead(404).end(); }).listen(0, '127.0.0.1');
   await new Promise(r => srv.once('listening', r));
-  return { url: `http://127.0.0.1:${(srv.address() as AddressInfo).port}`, hits, close: () => { srv.closeAllConnections(); srv.close(); } };
+  const close = () => { srv.closeAllConnections(); srv.close(); };
+  after(close); // anche quando un test fallisce prima di chiuderlo: altrimenti il file di prova non finisce più
+  return { url: `http://127.0.0.1:${(srv.address() as AddressInfo).port}`, hits, close };
 }
 
 /** Zip minimo senza compressione: permette anche nomi che un archiviatore normale rifiuterebbe. */
@@ -64,4 +71,17 @@ export function zip(files: Record<string, string>): Buffer {
   const cd = Buffer.concat(dir), e = Buffer.alloc(22), k = Object.keys(files).length;
   e.writeUInt32LE(0x06054b50, 0); e.writeUInt16LE(k, 8); e.writeUInt16LE(k, 10); e.writeUInt32LE(cd.length, 12); e.writeUInt32LE(at, 16);
   return Buffer.concat([...parts, cd, e]);
+}
+/** Un archivio 7z con i file dati, fatto con lo stesso 7-Zip in WebAssembly che li apre nel server. */
+export async function make7z(files: Record<string, string | Buffer>, mode = 0o755): Promise<Buffer> {
+  const req = createRequire(import.meta.url), SevenZip = (await import('7z-wasm')).default;
+  const z = await SevenZip({ wasmBinary: readFileSync(req.resolve('7z-wasm/7zz.wasm')).buffer as ArrayBuffer, print: () => {}, printErr: () => {}, quit: () => { throw new Error('fine'); } });
+  z.FS.mkdir('/in'); z.FS.chdir('/in');
+  for (const [name, body] of Object.entries(files)) {
+    name.split('/').slice(0, -1).reduce((at, d) => { const p = `${at}/${d}`; try { z.FS.mkdir(p); } catch { /* c'è già */ } return p; }, '/in');
+    z.FS.writeFile(`/in/${name}`, body); z.FS.chmod(`/in/${name}`, mode);
+  }
+  const before = process.exitCode;
+  try { z.callMain(['a', '-t7z', '/a.7z', ...Object.keys(files)]); } catch { /* da quit */ } finally { process.exitCode = before; }
+  return Buffer.from(z.FS.readFile('/a.7z'));
 }

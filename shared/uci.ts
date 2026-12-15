@@ -7,7 +7,8 @@ export interface Info {
 }
 
 const INTS = new Set(['depth', 'seldepth', 'multipv', 'nodes', 'nps', 'hashfull', 'tbhits', 'time']);
-const MOVE = /^[a-h][1-8][a-h][1-8][qrbn]?$/;
+/** Mossa: scacchi (e2e4, e7e8q) e scacchiere più grandi, fino a 16×16 (h10e10, a0a1 di Pikafish prima della traduzione). */
+const MOVE = /^[a-p]\d{1,2}[a-p]\d{1,2}[a-z+]?$/;
 
 /** Parser di una riga "info". L'ordine dei campi cambia da motore a motore: non lo si assume. */
 export function parseInfo(line: string): Info | null {

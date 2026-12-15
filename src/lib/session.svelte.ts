@@ -30,11 +30,11 @@ class Session {
   connected = $state(false);
   managing = $state(false);
   manager = $state.raw<ManagerState | null>(null);
-  engines = $state.raw<EngineInfo[]>([]);
+  /** tutti i motori installati, di ogni gioco */
+  allEngines = $state.raw<EngineInfo[]>([]);
   threads = $state(0);
-  hasAux = $state(false);
-  /** lo Stockfish delle domande brevi: è anche quello a cui si può limitare la forza */
-  auxId = $state<string | null>(null);
+  /** per ogni gioco, il motore delle domande brevi */
+  auxes = $state.raw<Partial<Record<GameId, string>>>({});
   levels = $state.raw<number[]>([]);
   /** scheda da mostrare aprendo il gestore */
   managerAt = $state('');
@@ -44,6 +44,11 @@ class Session {
   game = $state<GameId | null>(null);
   tree = $state<GameTree>(newTree(chess));
   rules = $derived(rulesFor(this.tree.game));
+  /** i motori del gioco aperto */
+  engines = $derived(this.allEngines.filter(e => e.game === this.tree.game));
+  /** c'è il motore delle domande brevi (controprova, minaccia, revisione) per questo gioco */
+  auxId = $derived(this.auxes[this.tree.game] ?? null);
+  hasAux = $derived(!!this.auxId && this.engines.some(e => e.id === this.auxId));
   def = $derived(gameDef(this.tree.game));
   node = $state<TreeNode>(this.tree.root);
   games = $state.raw<{ label: string; load: () => void }[]>([]);
@@ -121,7 +126,7 @@ class Session {
   private receive(m: ServerMsg) {
     switch (m.t) {
       case 'hello':
-        this.engines = m.engines; this.threads = m.threads; this.hasAux = !!m.aux; this.auxId = m.aux; this.levels = m.levels;
+        this.allEngines = m.engines; this.threads = m.threads; this.auxes = m.aux; this.levels = m.levels;
         if (!this.fixActive() && !this.connected) this.openManager();
         this.connected = true;
         break;
@@ -172,7 +177,7 @@ class Session {
     this.views = {}; this.verdicts = {}; this.preview = null;
     if (!running || ended || !revs || playing || closed) { this.send({ t: 'stop' }); return; }
     const path = pathTo(node);
-    this.send({ t: 'analyse', job, fen: path[0].fen, moves: path.slice(1).map(n => n.uci), engines: [...active], multipv, movetime });
+    this.send({ t: 'analyse', job, fen: path[0].fen, moves: path.slice(1).map(n => n.uci), engines: [...active], multipv, movetime, game: this.tree.game });
   }
   syncHuman() {
     const path = pathTo(this.node), job = ++this.humanJob;
@@ -184,11 +189,11 @@ class Session {
   mgr(m: Extract<ClientMsg, { t: `mgr-${string}` }>) { this.send(m); }
   pickEngine() { window.engineBridge?.pickEngine(); }
 
-  verify(move: string) { this.send({ t: 'verify', job: this.job, fen: this.node.fen, move }); }
+  verify(move: string) { this.send({ t: 'verify', job: this.job, fen: this.node.fen, move, game: this.tree.game }); }
   syncThreat() {
     const fen = this.node.fen, job = ++this.threatJob;
     this.threat = null;
-    if (this.connected && this.game && this.threatOn && !this.ended && !this.match) this.send({ t: 'threat', job, fen });
+    if (this.connected && this.game && this.threatOn && !this.ended && !this.match) this.send({ t: 'threat', job, fen, game: this.tree.game });
   }
   syncXray() {
     const fen = this.node.fen, job = ++this.xrayJob;
@@ -232,7 +237,7 @@ class Session {
     if (r) { this.finish(r); return; }
     if (this.rules.turn(node.fen) === g.side) return;
     this.thinking = true; this.playSent = Date.now();
-    this.send({ t: 'play', job, fen: path[0].fen, moves: path.slice(1).map(n => n.uci), opponent: g.opponent });
+    this.send({ t: 'play', job, fen: path[0].fen, moves: path.slice(1).map(n => n.uci), opponent: g.opponent, game: this.tree.game });
   }
   startMatch(o: { opponent: Opponent; label: string; side: Side | 'random'; fen?: string }) {
     const side: Side = o.side === 'random' ? (Math.random() < .5 ? 'white' : 'black') : o.side;
@@ -273,6 +278,8 @@ class Session {
       try { const tree = newTree(r, t); this.games = []; this.setTree(tree); return true; }
       catch { this.error = 'FEN non valida: controlla la posizione.'; return false; }
     }
+    // Una FEN, ma di un altro gioco (es. degli scacchi mentre si gioca a xiangqi).
+    if (/^[\w/]+ [wb]( |$)/.test(t) && !t.includes('\n')) { this.error = `Questa non è una posizione di ${this.def.name}.`; return false; }
     const games = r.readGames(t);
     if (!games.length) { this.error = 'Non riconosco né una FEN né un PGN in questo testo.'; return false; }
     const open = (i: number) => {
@@ -290,7 +297,7 @@ class Session {
     this.reviewJob++;
     this.review = new Map(); this.reviewTotal = line.length; this.reviewing = true;
     this.reviewLine = line.map(n => ({ id: n.id, uci: n.uci }));
-    this.send({ t: 'review', job: this.reviewJob, fen: line[0].fen, moves: line.slice(1).map(n => n.uci), nodes });
+    this.send({ t: 'review', job: this.reviewJob, fen: line[0].fen, moves: line.slice(1).map(n => n.uci), nodes, game: this.tree.game });
   }
   stopReview() { this.reviewing = false; this.send({ t: 'review-stop' }); }
 

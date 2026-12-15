@@ -1,6 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { dirname } from 'node:path';
 import { createInterface } from 'node:readline';
+import { fromEngine, toEngine, type Dialect } from '../../shared/games/dialect.ts';
 
 const live = new Set<UciProcess>();
 /** Chiude tutti i motori e aspetta che siano davvero usciti (al massimo ~1 s). */
@@ -18,7 +19,10 @@ export class UciProcess {
   private listeners = new Set<(line: string) => void>();
   private exitListeners = new Set<() => void>();
 
-  constructor(path: string, args: string[]) {
+  private dialect?: Dialect;
+  /** dialect: come parla il motore, se non come l'app (vedi shared/games/dialect.ts) */
+  constructor(path: string, args: string[], dialect?: Dialect) {
+    this.dialect = dialect;
     this.child = spawn(path, args, { stdio: 'pipe', cwd: dirname(path), windowsHide: true });
     live.add(this);
     this.child.stdin.on('error', () => {});
@@ -32,13 +36,14 @@ export class UciProcess {
     };
     this.child.on('error', e => die(e.message));
     this.child.on('exit', (code, signal) => die(signal ? `terminato da ${signal}` : `uscito con codice ${code}`));
-    createInterface({ input: this.child.stdout }).on('line', l => {
+    createInterface({ input: this.child.stdout }).on('line', raw => {
+      const l = fromEngine(this.dialect, raw);
       if (l.startsWith('option name ')) this.options.add(l.slice(12).split(' type ')[0]);
       for (const f of [...this.listeners]) f(l);
     });
   }
 
-  send(cmd: string) { if (!this.dead) this.child.stdin.write(cmd + '\n'); }
+  send(cmd: string) { if (!this.dead) this.child.stdin.write(toEngine(this.dialect, cmd) + '\n'); }
   onLine(f: (l: string) => void) { this.listeners.add(f); return () => { this.listeners.delete(f); }; }
   onExit(f: () => void) { this.exitListeners.add(f); return () => { this.exitListeners.delete(f); }; }
   setOption(name: string, value: string | number) {
@@ -58,7 +63,10 @@ export class UciProcess {
     });
   }
 
-  async init() { await this.request('uci', l => l.trim() === 'uciok', 30_000); }
+  async init() {
+    await this.request('uci', l => l.trim() === 'uciok', 30_000);
+    if (this.dialect?.variant) this.setOption('UCI_Variant', this.dialect.variant);
+  }
   ready() { return this.request('isready', l => l.trim() === 'readyok', 180_000); }
 
   kill() {

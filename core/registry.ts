@@ -1,6 +1,8 @@
 import { EventEmitter } from 'node:events';
 import { isAbsolute, join, resolve, sep } from 'node:path';
 import { cores, exists, readText, setAside, writeText } from '#host/sys.ts';
+import type { Dialect } from '../shared/games/dialect.ts';
+import type { GameId } from '../shared/games/types.ts';
 
 /** Un motore pronto all'uso. Con Leela ogni rete è una voce a sé, sullo stesso eseguibile. */
 export interface Entry {
@@ -11,6 +13,10 @@ export interface Entry {
   /** scelte dell'utente; assenti = automatico */
   threads?: number; hash?: number;
   stockfish?: boolean;
+  /** il gioco che conosce; assente = scacchi */
+  game?: GameId;
+  /** come parla, se non come l'app: UCI_Variant, traverse da 0 */
+  dialect?: Dialect;
   /** il collaudo ha trovato che "eval" manca o ha cambiato formato */
   noEval?: boolean;
 }

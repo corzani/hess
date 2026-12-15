@@ -6,6 +6,8 @@ import { SquareSet } from 'chessops/squareSet';
 import { Tracker, parseInfo } from '../shared/uci.ts';
 import type { Score, Snapshot, Xray } from '../shared/types.ts';
 import { UciProcess } from '#host/process.ts';
+import type { Dialect } from '../shared/games/dialect.ts';
+import type { Rules } from '../shared/games/types.ts';
 
 /** Il motore è stato chiuso apposta (aggiornato, tolto): non è un errore da mostrare. */
 export class Cancelled extends Error {}
@@ -28,7 +30,8 @@ export class AuxEngine {
   private path: string;
   private args: string[];
   private threads: number;
-  constructor(path: string, args: string[], threads: number) { this.path = path; this.args = args; this.threads = threads; }
+  private dialect?: Dialect;
+  constructor(path: string, args: string[], threads: number, dialect?: Dialect) { this.path = path; this.args = args; this.threads = threads; this.dialect = dialect; }
 
   private disposed = false;
   dispose() { this.disposed = true; this.proc?.kill(); this.proc = null; }
@@ -41,7 +44,7 @@ export class AuxEngine {
         // Copia locale: dispose() può arrivare in mezzo a una qualsiasi di queste attese.
         let p = this.proc;
         if (!p || p.dead) {
-          p = this.proc = new UciProcess(this.path, this.args);
+          p = this.proc = new UciProcess(this.path, this.args, this.dialect);
           await p.init();
           p.setOption('Threads', this.threads);
           p.setOption('Hash', 64);
@@ -61,17 +64,14 @@ export class AuxEngine {
   }
 
   /** Cosa farebbe l'avversario se toccasse a lui (mossa nulla). */
-  async threat(fen: string): Promise<{ pv: string[]; before: Score; after: Score } | string> {
-    const pos = Chess.fromSetup(parseFen(fen).unwrap()).unwrap();
-    if (pos.isCheck()) return 'Sotto scacco: la minaccia è già sulla scacchiera.';
-    const s = setupClone(pos.toSetup());
-    s.turn = opposite(s.turn);
-    s.epSquare = undefined;
-    const flipped = Chess.fromSetup(s);
-    if (flipped.isErr || flipped.unwrap().isEnd()) return 'Nessuna minaccia calcolabile qui.';
-    const black = pos.turn === 'black';
+  async threat(r: Rules, fen: string): Promise<{ pv: string[]; before: Score; after: Score } | string> {
+    if (r.isCheck(fen)) return 'Sotto scacco: la minaccia è già sulla scacchiera.';
+    let flipped: string;
+    try { flipped = r.fen(r.passTurn(fen)); if (r.ending(flipped)) throw new Error(); }
+    catch { return 'Nessuna minaccia calcolabile qui.'; }
+    const black = r.turn(fen) === 'black';
     const now = await this.search(fen, [], black, 250_000);
-    const then = await this.search(makeFen(s), [], !black, 250_000);
+    const then = await this.search(flipped, [], !black, 250_000);
     if (!now.lines[0] || !then.lines[0]) return 'Nessuna minaccia calcolabile qui.';
     return { pv: then.lines[0].pv, before: now.lines[0].score, after: then.lines[0].score };
   }

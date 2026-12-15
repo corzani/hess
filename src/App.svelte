@@ -120,7 +120,7 @@
 {#if !s.game}<GamePicker />{:else}
 <Manager />
 <PlaySetup bind:open={setup} />
-<main style:--bar="{bar}px" class:titled={titleBar} class:mac={titleBar?.native}>
+<main style:--bar="{bar}px" style:--ratio={s.def.size.files / s.def.size.ranks} style:--step="{s.def.size.files}px" class:titled={titleBar} class:mac={titleBar?.native}>
   <section class="panel setup" aria-label="Motori" bind:offsetHeight={bar} use:dragBar={titleBar}>
     {#if s.match}
     <div class="chips"><b class="playing">Partita contro {s.match.label}</b></div>
@@ -187,7 +187,7 @@
     <section class="panel analysis">
     <div class="verdict" aria-live="off">
       {#if ending}<p class="lead">{ending}</p>
-      {:else if !on.length}<p>{s.engines.length ? 'Scegli almeno un motore qui sopra.' : 'Nessun motore installato: scaricane uno con l’ingranaggio in alto (Gestisci motori).'}</p>
+      {:else if !on.length}<p>{s.engines.length ? 'Scegli almeno un motore qui sopra.' : s.game === 'chess' ? 'Nessun motore installato: scaricane uno con l’ingranaggio in alto (Gestisci motori).' : `Nessun motore installato per ${s.def.name}: scaricane uno con l’ingranaggio in alto (Gestisci motori).`}</p>
       {:else if !s.running}<p>Analisi in pausa.</p>
       {:else if lead?.lines[0]}
         <p class="lead" class:struck={failed}><span class="num">{showScore(lead.lines[0].score, !!on.find(e => e.id === s.primary)?.human)}</span> {nameOf(s.rules, s.node.fen, lead.lines[0].pv[0])}</p>
@@ -253,10 +253,10 @@
 <style>
   /* Tre blocchi alti uguali: scacchiera, analisi, partita. Scorre il contenuto, mai la pagina, e nulla si sposta mentre i motori pensano. */
   main {
-    display: grid; grid-template-columns: max(340px, calc(round(down, min(100vh - 124px - var(--bar), 46vw - 32px, 100vw - 728px), 8px) + 32px)) minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr);
+    display: grid; grid-template-columns: max(340px, calc(round(down, min((100vh - 124px - var(--bar)) * var(--ratio), 46vw - 32px, 100vw - 728px), var(--step)) + 32px)) minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr);
     gap: 12px 16px; padding: 12px; height: 100vh;
   }
-  /* La larghezza della scacchiera è un multiplo di 8, come la disegna chessground: così i bordi combaciano. */
+  /* La larghezza della scacchiera è un multiplo del numero di colonne, come la disegna chessground: così i bordi combaciano. */
   /* Con tanti motori la barra va a capo, e la scacchiera si regola sulla sua altezza. */
   .setup { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; padding: 6px 8px; }
   .chips, .opts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; } .opts { margin-left: auto; gap: 10px; } .opts label { color: var(--ink2); } .opts select { color: var(--ink); margin-left: 2px; }
@@ -284,7 +284,7 @@
   /* La barra fa anche da barra del titolo: attaccata ai bordi e sempre in vista. */
   .titled .setup { position: sticky; top: 0; z-index: 30; margin: -12px -12px 0; padding: 0 0 0 10px; border-width: 0 0 1px; border-radius: 0; flex-wrap: nowrap; align-items: flex-start; user-select: none; cursor: default; }
   .titled .chips { flex: 1; min-width: 0; padding: 7px 0; } .titled .opts { flex-wrap: nowrap; padding: 7px 0; white-space: nowrap; }
-  .titled { grid-template-columns: max(340px, calc(round(down, min(100vh - 112px - var(--bar), 46vw - 32px, 100vw - 728px), 8px) + 32px)) minmax(0, 1fr) minmax(0, 1fr); }
+  .titled { grid-template-columns: max(340px, calc(round(down, min((100vh - 112px - var(--bar)) * var(--ratio), 46vw - 32px, 100vw - 728px), var(--step)) + 32px)) minmax(0, 1fr) minmax(0, 1fr); }
   .mac .setup { padding: 0 10px 0 84px; }
   /* Finestra stretta: tutto in una colonna accanto alla scacchiera, che resta ferma in vista. */
   @media (max-width: 1080px) {

@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { GAMES, type GameId } from '../../shared/games';
+  import { GAMES, type GameDef, type GameId } from '../../shared/games';
+  import { loadFfish } from '../lib/ffish';
   import { lastGame, s } from '../lib/session.svelte';
   import { dragBar } from '../lib/winbar';
   import WinButtons from './WinButtons.svelte';
@@ -9,6 +10,17 @@
   /** Un pezzo tipico di ogni gioco, come immagine della scheda. */
   const ICON: Record<GameId, string> = { chess: '♞', xiangqi: '馬', shogi: '王' };
   const focus = (el: HTMLElement, on: boolean) => { if (on) el.focus(); };
+
+  let loading = $state<GameId | null>(null), failed = $state('');
+  /** Le regole di xiangqi e shogi stanno in ffish (WebAssembly): si caricano la prima volta che servono. */
+  async function open(g: GameDef) {
+    failed = '';
+    try {
+      if (g.ffish) { loading = g.id; await loadFfish(); }
+      s.choose(g.id);
+    } catch (e) { failed = `Non riesco a caricare le regole di ${g.name}: ${(e as Error).message}`; }
+    finally { loading = null; }
+  }
 </script>
 
 <div class="picker" class:titled={titleBar}>
@@ -18,7 +30,7 @@
     <ul>
       {#each GAMES as g (g.id)}
         <li>
-          <button class="game" data-game={g.id} class:last={g.id === last} disabled={!g.rules} onclick={() => s.choose(g.id)} use:focus={g.id === last && !!g.rules}>
+          <button class="game" data-game={g.id} class:last={g.id === last} disabled={!g.rules || !!loading} aria-busy={loading === g.id} onclick={() => open(g)} use:focus={g.id === last && !!g.rules}>
             <span class="icon" aria-hidden="true">{ICON[g.id]}</span>
             <span class="name">{g.name}</span>
             <span class="blurb">{g.rules ? g.blurb : `${g.blurb} In arrivo.`}</span>
@@ -26,6 +38,7 @@
         </li>
       {/each}
     </ul>
+    {#if failed}<p class="bad" role="alert">{failed}</p>{/if}
     <p class="muted">Lo puoi cambiare quando vuoi con il pulsante a quattro quadrati, in alto.</p>
   </main>
 </div>
@@ -45,5 +58,5 @@
   .icon { font-size: 64px; line-height: 1.1; }
   .name { font-size: 18px; font-weight: 650; }
   .blurb { color: var(--ink2); font-size: 13px; }
-  .muted { color: var(--ink2); margin: 0; }
+  .muted { color: var(--ink2); margin: 0; } .bad { color: var(--bad); margin: 0; }
 </style>

@@ -4,23 +4,29 @@ import type { ClientMsg, ManagerState, ManagerTask, OptionDef } from '../shared/
 import { cleanOption, parseOption } from '../shared/uci.ts';
 import TESTED from './tested.json' with { type: 'json' };
 import { staticEval } from './aux.ts';
-import { ENGINES, NETS, cleanVersion, compareVersions, pickAssets, platformKey, type Build, type CatalogEngine, type CatalogNet, type CpuTarget, type Release } from './catalog.ts';
+import type { Dialect } from '../shared/games/dialect.ts';
+import type { GameId } from '../shared/games/types.ts';
+import { rulesReady } from './games.ts';
+import { ENGINES, NETS, cleanVersion, compareVersions, exeOf, pickAssets, platformKey, type Build, type CatalogEngine, type CatalogNet, type CpuTarget, type Release } from './catalog.ts';
 import { checkNet, download, unpack } from '#host/download.ts';
 import { UciProcess } from '#host/process.ts';
 import type { Entry, Registry } from './registry.ts';
 import { cores, exists, getJson, mkdir, randomId, readText, remove, rename, thisMachine, writeText } from '#host/sys.ts';
 
-/** Collaudo: il motore deve presentarsi e cercare davvero. Con la CPU sbagliata muore qui, non in mano all'utente. */
-async function probe(path: string, args: string[], o: { options?: Record<string, string>; search: boolean }): Promise<{ name: string; options: Set<string>; defs: OptionDef[]; noEval: boolean }> {
-  const p = new UciProcess(path, args);
+/** Collaudo: il motore deve presentarsi e cercare davvero, nel suo gioco. Con la CPU sbagliata muore qui, non in mano all'utente. */
+async function probe(path: string, args: string[], o: { options?: Record<string, string>; search: boolean; game?: GameId; dialect?: Dialect }): Promise<{ name: string; options: Set<string>; defs: OptionDef[]; noEval: boolean }> {
+  const p = new UciProcess(path, args, o.dialect);
   try {
     const hello = await p.request('uci', l => l.trim() === 'uciok', 30_000);
     const name = hello.find(l => l.startsWith('id name '))?.slice(8).trim() ?? basename(path);
+    if (o.dialect?.variant) p.setOption('UCI_Variant', o.dialect.variant);
     for (const [k, v] of Object.entries(o.options ?? {})) p.setOption(k, v);
     if (o.search) {
       await p.request('isready', l => l.trim() === 'readyok', 180_000);
-      const out = await p.request('position startpos\ngo nodes 50', l => l.startsWith('bestmove'), 120_000);
-      if (!/^bestmove [a-h][1-8]/.test(out.at(-1)!)) throw new Error('non ha proposto una mossa');
+      const r = await rulesReady(o.game ?? 'chess');
+      const out = await p.request(`position fen ${r.start}\ngo nodes 50`, l => l.startsWith('bestmove'), 120_000);
+      const move = out.at(-1)!.split(/\s+/)[1] ?? '';
+      if (!r.play(r.start, move)) throw new Error('non ha proposto una mossa valida');
     }
     let noEval = false;
     // Il resto dell'app si basa su UCI; "eval" no. Se cambia, "Valore pezzi" perde solo il confronto fra case.
@@ -79,7 +85,7 @@ export class Manager extends EventEmitter {
         const good = (builds.find(b => b.id === mine?.build) ?? builds[0])?.version;
         const d = mine?.version && good ? Math.sign(compareVersions(mine.version, good)) : null;
         return {
-          id: c.id, name: c.name, about: c.about, license: c.license, home: `https://github.com/${c.repo}`, nets: !!c.nets, builds,
+          id: c.id, name: c.name, about: c.about, license: c.license, home: `https://github.com/${c.repo}`, nets: !!c.nets, builds, game: c.game ?? 'chess',
           blocked: builds.length ? undefined : c.unsupported?.[this.target.platform] ?? 'Nessuna versione pubblicata per questo sistema.',
           installed: mine ? { version: mine.version, managed: mine.managed, ok: mine.ok, build: mine.build, noEval: 'noEval' in mine && !!mine.noEval, vs: d === null ? 'unknown' as const : d < 0 ? 'older' as const : d > 0 ? 'newer' as const : 'tested' as const } : undefined,
         };
@@ -88,7 +94,7 @@ export class Manager extends EventEmitter {
       entries: engines.map(e => {
         const d = this.defs.get(e.path);
         return {
-          id: e.id, name: e.name, path: this.reg.abs(e.path), ok: this.reg.available(e), parent: e.net && 'lc0', net: e.net,
+          id: e.id, name: e.name, path: this.reg.abs(e.path), ok: this.reg.available(e), parent: e.net && 'lc0', net: e.net, game: e.game ?? 'chess',
           custom: !e.source && !ENGINES.some(c => c.id === e.id), threads: e.threads ?? null, hash: e.hash ?? null, fixedNodes: !!e.nodes,
           options: d?.list.map(o => ({ ...o, value: e.options?.[o.name] ?? o.def })), optionsError: d?.error,
         };
@@ -178,9 +184,9 @@ export class Manager extends EventEmitter {
         const out = join(tmp, 'x');
         await remove(out);
         try {
-          const exe = await unpack(file, a.name, out, c.exe, this.target.platform === 'win32');
+          const exe = await unpack(file, a.name, out, exeOf(c, this.target), this.target.platform === 'win32');
           // Leela senza rete non può cercare: qui basta che si presenti, la ricerca si prova con la rete.
-          const { name, noEval } = await probe(exe, [], { search: !c.nets });
+          const { name, noEval } = await probe(exe, [], { search: !c.nets, game: c.game, dialect: c.dialect });
           signal.throwIfAborted();
           const home = join(this.reg.dir, 'engines', `${c.id}-${version}-${randomId(3)}`);
           await mkdir(dirname(home));
@@ -204,7 +210,7 @@ export class Manager extends EventEmitter {
     } else {
       const old = this.reg.data.engines.find(e => e.id === c.id);
       // Un aggiornamento non deve far perdere le impostazioni.
-      this.reg.put({ id: c.id, name, path, source: c.id, version, build, stockfish: c.id === 'stockfish', noEval: noEval || undefined, options: old?.options, threads: old?.threads, hash: old?.hash });
+      this.reg.put({ id: c.id, name, path, source: c.id, version, build, stockfish: c.id === 'stockfish', game: c.game, dialect: c.dialect, noEval: noEval || undefined, options: old?.options, threads: old?.threads, hash: old?.hash });
       if (old) void this.trash(old.path);
     }
   }
@@ -264,8 +270,10 @@ export class Manager extends EventEmitter {
         this.adopt(lc0, path, name, cleanVersion(name), undefined);
         return;
       }
-      const { noEval } = await probe(path, [], { search: true });
-      this.reg.put({ id: `custom-${randomId(4)}`, name, path, stockfish: /^Stockfish\b/.test(name), noEval: noEval || undefined });
+      // Pikafish si riconosce dal nome; gli altri si considerano motori di scacchi.
+      const xq = /pikafish/i.test(name) ? { game: 'xiangqi' as const, dialect: { ranksFromZero: true } } : {};
+      const { noEval } = await probe(path, [], { search: true, ...xq });
+      this.reg.put({ id: `custom-${randomId(4)}`, name, path, stockfish: /^Stockfish\b/.test(name), noEval: noEval || undefined, ...xq });
     });
   }
 
@@ -291,7 +299,7 @@ export class Manager extends EventEmitter {
   async loadOptions(id: string) {
     const e = this.reg.data.engines.find(x => x.id === id);
     if (!e || !this.reg.available(e) || this.defs.get(e.path)?.list.length) return;
-    try { this.defs.set(e.path, { list: (await probe(this.reg.abs(e.path), e.args ?? [], { search: false })).defs }); }
+    try { this.defs.set(e.path, { list: (await probe(this.reg.abs(e.path), e.args ?? [], { search: false, dialect: e.dialect })).defs }); }
     catch (err) { this.defs.set(e.path, { list: [], error: (err as Error).message }); }
     this.changed();
   }

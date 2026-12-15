@@ -62,3 +62,15 @@ test('archivio senza il motore dentro: errore chiaro', async () => {
   const d = tmp(), f = join(d, 'z'); writeFileSync(f, zip({ 'leggimi.txt': 'x' }));
   await assert.rejects(unpack(f, 'a.zip', join(d, 'x'), /^stockfish/, true), /eseguibile non trovato/);
 });
+test('7z (come Pikafish): si estrae, la rete resta accanto al motore, e niente esce dalla cartella', async () => {
+  const d = tmp(), fx = join(import.meta.dirname, 'fixtures');
+  const exe = await unpack(join(fx, 'buono.7z'), 'Pikafish.2026-09-06.7z', join(d, 'x'), /^pikafish$/, false);
+  assert.equal(exe, join(d, 'x', 'pf', 'pikafish'));
+  assert.equal(readFileSync(exe, 'utf8'), 'ciao'); assert.equal(readFileSync(join(d, 'x', 'pf', 'pikafish.nnue'), 'utf8'), 'rete');
+  if (posix) assert.ok(statSync(exe).mode & 0o100);
+  // Un nome con "../": 7-Zip lo riporta dentro, o l'archivio viene rifiutato; fuori non si scrive mai.
+  await unpack(join(fx, 'fuori.7z'), 'a.7z', join(d, 'y', 'z'), /fuori/, false).catch(() => {});
+  assert.ok(!existsSync(join(d, 'y', 'fuori')) && !existsSync(join(d, 'fuori')));
+  writeFileSync(join(d, 'rotto'), 'non un archivio');
+  await assert.rejects(unpack(join(d, 'rotto'), 'a.7z', join(d, 'w'), /x/, false), /archivio non valido/);
+});

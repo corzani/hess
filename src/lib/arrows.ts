@@ -22,10 +22,8 @@ export interface Drawn extends Arrow { points: P[]; head: P[] }
 interface Seg { a: Arrow; from: P; dir: P; len: number; shift: number; width: number; lane: boolean }
 
 const GAP = .05, MAX = .82;
-const center = (sq: string, flip: boolean): P => {
-  const x = sq.charCodeAt(0) - 96.5, y = 8.5 - Number(sq[1]);
-  return flip ? [8 - x, 8 - y] : [x, y];
-};
+/** Una mossa → casa di partenza e di arrivo; vale anche per la decima traversa (a10). */
+export const ends = (uci: string): [string, string] => { const m = /^([a-z]\d+)([a-z]\d+)/.exec(uci); return m ? [m[1], m[2]] : [uci.slice(0, 2), uci.slice(2, 4)]; };
 const cross = (a: P, b: P) => a[0] * b[1] - a[1] * b[0], dot = (a: P, b: P) => a[0] * b[0] + a[1] * b[1];
 /** Stessa retta, e si sovrappongono per più di mezza casa: una coprirebbe l'altra. */
 function clash(a: Seg, b: Seg) {
@@ -35,10 +33,14 @@ function clash(a: Seg, b: Seg) {
   return Math.min(a.len, Math.max(s, e)) - Math.max(0, Math.min(s, e)) > .5;
 }
 
-/** Posiziona le frecce in modo che si vedano tutte: quelle sulla stessa linea corrono affiancate. Coordinate 0..8. */
-export function layoutArrows(arrows: Arrow[], flip = false): Drawn[] {
+/** Posiziona le frecce in modo che si vedano tutte: quelle sulla stessa linea corrono affiancate. Coordinate 0..colonne, 0..traverse. */
+export function layoutArrows(arrows: Arrow[], flip = false, files = 8, ranks = 8): Drawn[] {
+  const center = (sq: string): P => {
+    const x = sq.charCodeAt(0) - 96.5, y = ranks + .5 - Number(sq.slice(1));
+    return flip ? [files - x, ranks - y] : [x, y];
+  };
   const segs = arrows.map((a): Seg => {
-    const from = center(a.uci.slice(0, 2), flip), to = center(a.uci.slice(2, 4), flip), v: P = [to[0] - from[0], to[1] - from[1]], len = Math.hypot(...v);
+    const [f, t] = ends(a.uci), from = center(f), to = center(t), v: P = [to[0] - from[0], to[1] - from[1]], len = Math.hypot(...v);
     return { a, from, dir: [v[0] / len, v[1] / len], len, shift: 0, width: a.width, lane: false };
   });
   const todo = new Set(segs);
@@ -60,7 +62,7 @@ export function layoutArrows(arrows: Arrow[], flip = false): Drawn[] {
   }
   return segs.map(g => {
     // Più frecce che arrivano nella stessa casa da direzioni diverse: ognuna si ferma un po' prima della precedente, così le punte non si coprono.
-    const dest = g.a.uci.slice(2, 4), dirs = [...new Map(segs.filter(o => o.a.uci.slice(2, 4) === dest).map(o => [o.dir.map(n => n.toFixed(3)).join(), o.len])).entries()].sort((x, y) => x[1] - y[1] || (x[0] < y[0] ? -1 : 1));
+    const dest = ends(g.a.uci)[1], dirs = [...new Map(segs.filter(o => ends(o.a.uci)[1] === dest).map(o => [o.dir.map(n => n.toFixed(3)).join(), o.len])).entries()].sort((x, y) => x[1] - y[1] || (x[0] < y[0] ? -1 : 1));
     const place = dirs.findIndex(([k]) => k === g.dir.map(n => n.toFixed(3)).join()), back = dirs.length > 1 ? Math.min(g.len * .45, .1 + place * .3) : 0;
     const w = g.width / 2, head = g.lane ? w + .07 : Math.max(w * 2.3, .16), tip = g.len - back + (g.lane || back ? 0 : .1), neck = tip - head * (g.lane ? 2 : 1.7);
     const at = (along: number, side: number): P => [g.from[0] + g.dir[0] * along - g.dir[1] * (side + g.shift), g.from[1] + g.dir[1] * along + g.dir[0] * (side + g.shift)];
