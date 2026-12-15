@@ -1,39 +1,28 @@
-import { Chess, normalizeMove, type Position } from 'chessops/chess';
-import { INITIAL_FEN, makeFen, parseFen } from 'chessops/fen';
-import { makeSan, makeSanAndPlay, parseSan } from 'chessops/san';
-import { ChildNode, Node as PgnNode, makePgn, parsePgn, startingPosition, type Game, type PgnNodeData } from 'chessops/pgn';
-import { makeUci, parseUci } from 'chessops/util';
-import { stdUci } from '../../shared/moves.ts';
+import { rulesFor, type GameId, type GameRecord, type RecordNode, type Rules } from '../../shared/games/index.ts';
 
 export interface TreeNode {
   id: number; ply: number; fen: string; san: string; uci: string;
   parent: TreeNode | null; children: TreeNode[];
 }
-export interface GameTree { root: TreeNode; headers: Map<string, string> }
+export interface GameTree { game: GameId; root: TreeNode; headers: Map<string, string> }
 
 let nextId = 1;
 
-export function posOf(fen: string): Position { return Chess.fromSetup(parseFen(fen).unwrap()).unwrap(); }
+export const rulesOf = (t: GameTree) => rulesFor(t.game);
 
-export function newTree(fen = INITIAL_FEN, headers = new Map<string, string>()): GameTree {
-  const pos = posOf(fen);
-  const ply = (pos.fullmoves - 1) * 2 + (pos.turn === 'black' ? 1 : 0);
-  return { headers, root: { id: nextId++, ply, fen: makeFen(pos.toSetup()), san: '', uci: '', parent: null, children: [] } };
+/** Eccezione se la posizione non è valida. */
+export function newTree(r: Rules, fen = r.start, headers = new Map<string, string>()): GameTree {
+  const std = r.fen(fen);
+  return { game: r.id, headers, root: { id: nextId++, ply: r.ply(std), fen: std, san: '', uci: '', parent: null, children: [] } };
 }
 
 /** Aggiunge (o ritrova) la mossa sotto `parent`. */
-export function addMove(parent: TreeNode, uci: string): TreeNode | null {
-  const pos = posOf(parent.fen);
-  const raw = parseUci(uci);
-  if (!raw) return null;
-  const m = normalizeMove(pos, raw);
-  if (!pos.isLegal(m)) return null;
-  const std = stdUci(pos, m);
-  const found = parent.children.find(c => c.uci === std);
+export function addMove(r: Rules, parent: TreeNode, uci: string): TreeNode | null {
+  const step = r.play(parent.fen, uci);
+  if (!step) return null;
+  const found = parent.children.find(c => c.uci === step.uci);
   if (found) return found;
-  const san = makeSanAndPlay(pos, m);
-  const n: TreeNode = { id: nextId++, ply: parent.ply + 1, fen: makeFen(pos.toSetup()), san, uci: std, parent, children: [] };
-  parent.children.push(n);
+  parent.children.push({ id: nextId++, ply: parent.ply + 1, fen: step.fen, san: step.san, uci: step.uci, parent, children: [] });
   return parent.children.at(-1)!;
 }
 
@@ -50,61 +39,43 @@ export function mainline(root: TreeNode): TreeNode[] {
 
 export interface PvStep { uci: string; san: string; fen: string; ply: number }
 /** Variante del motore in notazione leggibile, con la posizione dopo ogni mossa. */
-export function walkPv(fen: string, ply: number, pv: string[], max = 99): PvStep[] {
-  const pos = posOf(fen);
+export function walkPv(r: Rules, fen: string, ply: number, pv: string[], max = 99): PvStep[] {
   const out: PvStep[] = [];
   for (const uci of pv.slice(0, max)) {
-    const raw = parseUci(uci);
-    if (!raw) break;
-    const m = normalizeMove(pos, raw);
-    if (!pos.isLegal(m)) break;
-    const san = makeSanAndPlay(pos, m);
-    out.push({ uci, san, fen: makeFen(pos.toSetup()), ply: ++ply });
+    const step = r.play(fen, uci);
+    if (!step) break;
+    fen = step.fen;
+    out.push({ uci, san: step.san, fen, ply: ++ply });
   }
   return out;
 }
-export function sanOf(fen: string, uci: string): string {
-  const pos = posOf(fen), raw = parseUci(uci);
-  if (!raw) return uci;
-  const m = normalizeMove(pos, raw);
-  return pos.isLegal(m) ? makeSan(pos, m) : uci;
-}
+/** La mossa scritta per le persone; se non è legale, com'è arrivata. */
+export const sanOf = (r: Rules, fen: string, uci: string): string => r.play(fen, uci)?.san ?? uci;
+/** Come sanOf, già pronta da mostrare. */
+export const nameOf = (r: Rules, fen: string, uci: string): string => r.show(sanOf(r, fen, uci));
 
-const FIG: Record<string, string> = { K: '♔', Q: '♕', R: '♖', B: '♗', N: '♘' };
-/** Figurine al posto delle lettere: si leggono in qualunque lingua. */
-export const fig = (san: string) => san.replace(/[KQRBN]/g, c => FIG[c]);
 /** Numero di mossa da mostrare prima di un semitratto; `force` per la prima di una riga. */
 export const moveNo = (ply: number, force = false) =>
   ply % 2 === 1 ? `${(ply + 1) / 2}.` : force ? `${ply / 2}…` : '';
 
 /** `wrap` rende reattivo l'albero PRIMA di riempirlo: così `nodo.parent` e il nodo raggiunto dalla radice sono lo stesso oggetto. */
-export function treeFromPgn(g: Game<PgnNodeData>, wrap: (t: GameTree) => GameTree = t => t): GameTree {
-  const start = startingPosition(g.headers).unwrap();
-  const tree = wrap(newTree(makeFen(start.toSetup()), g.headers));
-  const stack: [PgnNode<PgnNodeData>, TreeNode][] = [[g.moves, tree.root]];
+export function treeFromRecord(r: Rules, g: GameRecord, wrap: (t: GameTree) => GameTree = t => t): GameTree {
+  if (!g.start) throw new Error('posizione iniziale non valida');
+  const tree = wrap(newTree(r, g.start, g.headers));
+  const stack: [RecordNode[], TreeNode][] = [[g.moves, tree.root]];
   while (stack.length) {
     const [src, dst] = stack.pop()!;
-    const pos = posOf(dst.fen);
-    for (const c of src.children) {
-      const m = parseSan(pos, c.data.san);
-      const n = m && addMove(dst, makeUci(m));
-      if (n) stack.push([c, n]);
+    for (const c of src) {
+      const uci = r.fromSan(dst.fen, c.san);
+      const n = uci && addMove(r, dst, uci);
+      if (n) stack.push([c.children, n]);
     }
   }
   return tree;
 }
 
-export function readPgn(text: string): Game<PgnNodeData>[] {
-  return parsePgn(text).filter(g => g.moves.children.length || g.headers.has('FEN'));
+export function toRecord(t: GameTree): GameRecord {
+  const copy = (n: TreeNode): RecordNode[] => n.children.map(c => ({ san: c.san, children: copy(c) }));
+  return { headers: t.headers, start: t.root.fen, moves: copy(t.root) };
 }
-
-export function toPgn(t: GameTree): string {
-  const moves = new PgnNode<PgnNodeData>();
-  const copy = (src: TreeNode, dst: PgnNode<PgnNodeData>) => {
-    for (const c of src.children) { const n = new ChildNode<PgnNodeData>({ san: c.san }); dst.children.push(n); copy(c, n); }
-  };
-  copy(t.root, moves);
-  const headers = new Map(t.headers);
-  if (t.root.fen !== INITIAL_FEN) { headers.set('SetUp', '1'); headers.set('FEN', t.root.fen); }
-  return makePgn({ headers, moves });
-}
+export const writeTree = (t: GameTree) => rulesOf(t).writeGame(toRecord(t));

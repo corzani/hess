@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { EngineInfo } from '../../shared/types';
   import { shortName, showScore } from '../../shared/score';
-  import { fig, sanOf } from '../lib/tree';
+  import { nameOf } from '../lib/tree';
   import { s } from '../lib/session.svelte';
   let { engines }: { engines: EngineInfo[] } = $props();
   const rows = $derived.by(() => {
@@ -22,7 +22,7 @@
     <thead><tr><th>Mossa</th>{#each engines as e (e.id)}<th><i class="key" style:background="var(--e{e.slot})"></i>{shortName(e, engines)}</th>{/each}</tr></thead>
     <tbody>
       {#each rows as r (r.uci)}
-        <tr><th><button class="bare" onclick={() => s.play(r.uci)}>{fig(sanOf(s.node.fen, r.uci))}</button></th>
+        <tr><th><button class="bare" onclick={() => s.play(r.uci)}>{nameOf(s.rules, s.node.fen, r.uci)}</button></th>
           {#each engines as e (e.id)}{@const c = r.cells[e.id]}
             <td class="num" class:top={c?.rank === 1}>{#if c}<b>{c.rank}°</b> {c.text}{:else}<span class="muted">–</span>{/if}</td>{/each}
         </tr>

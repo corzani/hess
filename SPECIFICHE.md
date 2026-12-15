@@ -37,6 +37,15 @@ Una GUI di analisi scacchistica migliore di quelle esistenti, costruita guardand
 - **Maia** = mosse umane per Elo (Lichess, 1100–1900). Un solo nodo (con la ricerca smetterebbe di imitare), temperatura 1, `ucinewgame` prima di ogni domanda. Le frecce Maia sono **piene, non tratteggiate**, e si devono vedere **tutte**.
 - FEN e PGN si incollano o trascinano ovunque; importazione, copia PGN/FEN, nuova partita, varianti.
 
+## Giochi
+
+- All'avvio una finestra chiede **a che cosa giochi**: Scacchi, Xiangqi, Shogi. Il gioco dell'ultima volta ha già il fuoco (basta Invio). Prima della scelta nessun motore lavora.
+- Si cambia gioco quando si vuole col pulsante a quattro quadrati in alto («Cambia gioco»): i motori si fermano, e tornando si ritrova la partita.
+- Ogni gioco ha partita e preferenze sue (gli scacchi tengono quelle di prima).
+- Il codice di scacchi è dietro un'interfaccia comune (`Rules` in `shared/games/`): regole, notazione, fine partita, formato. Per xiangqi e shogi si aggiungerà un'altra implementazione, non un'altra app.
+- Maia e «Valore pezzi» esistono solo per gli scacchi: negli altri giochi non compaiono.
+- Piano: fase 1 (scelta del gioco e codice generico) fatta; fase 2 xiangqi (regole con ffish.js, scacchiera chessgroundx, motori Pikafish e Fairy‑Stockfish); fase 3 shogi (protocollo USI, YaneuraOu e Fairy‑Stockfish, formati SFEN/KIF/CSA). UCCI per ora no: i motori di oggi parlano UCI.
+
 ## Interfaccia
 
 - Spazio usato bene, niente roba ammassata: tre colonne allineate a tutta altezza
@@ -72,4 +81,4 @@ Una GUI di analisi scacchistica migliore di quelle esistenti, costruita guardand
 
 - Possibili aggiunte al gioco: orologio, suggerimento a richiesta, scelta del tempo per mossa.
 - Proposte ancora senza risposta: angoli arrotondati in alto alla finestra; schede sotto Analisi quando c'è un solo motore; frecce Maia più o meno trasparenti secondo la probabilità; provare Maia-3; modalità portabile; build Windows tramite GitHub; includere Lc0 nel pacchetto.
-- Sezione per giocare a Xiangqi e shogi. nel caso il motore sarà fairy stockfish ed i protocolli più usati tipo ucci e da decidere. Vale sempre quello che c'è per gli scacchi, puoi giocare contro il computer o avere tutta la parte di analisi che è, chiaramente, diversa per ogni gioco visto che supporta diversi motori o formati. Magari all'avvio mettere una finestra di selezione gioco.
+- Xiangqi e shogi (vedi «Giochi»): come per gli scacchi, analisi e partita contro il computer, ognuno con i suoi motori e formati. Fatta la fase 1; mancano le fasi 2 e 3.

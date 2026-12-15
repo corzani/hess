@@ -65,7 +65,7 @@ test('fine partita: matto, stallo e materiale insufficiente, senza motori al lav
   await loadText(p, '1. f3 e5 2. g4 Qh4# 0-1'); await p.keyboard.press('End'); await verdict(p).getByText('Scacco matto: vince il nero.').waitFor();
   assert.equal(await p.locator('.engine').count(), 0);
   await loadText(p, '7k/5Q2/6K1/8/8/8/8/8 b - - 0 1'); await verdict(p).getByText('Stallo: patta.').waitFor();
-  await loadText(p, '4k3/8/8/8/8/8/8/4K3 w - - 0 1'); await verdict(p).getByText('materiale insufficiente').waitFor();
+  await loadText(p, '4k3/8/8/8/8/8/8/4K3 w - - 0 1'); await verdict(p).getByText('Materiale insufficiente per dare matto: patta.').waitFor();
 });
 test('promozione: si sceglie il pezzo, o si annulla', opt, async t => {
   const { p } = await launch(t, { engines: [fake('sf')] });
@@ -138,6 +138,14 @@ test('disposizione: niente di tagliato, e con una partita lunga scorre solo l\'e
       await p.locator('.humans tbody tr').first().waitFor();
     }
   }
+});
+test('la barra in alto sta su una riga a 1366 pixel anche con sei motori dai nomi lunghi', opt, async t => {
+  const names = ['Stockfish 19', 'Reckless 1', 'Berserk 13', 'Viridithas 19', 'PlentyChess 6', 'Stormphrax 7'];
+  const { resize, p } = await launch(t, { engines: names.map((n, i) => fake(`m${i}`, n)) });
+  await resize(1366, 768); await p.waitForTimeout(200);
+  for (const n of ['Cambia gioco', 'Gestisci motori']) await p.getByRole('button', { name: n }).waitFor();
+  const h = await p.evaluate(() => document.querySelector('.setup')!.getBoundingClientRect().height);
+  assert.ok(h < 60, `barra alta ${h}: è andata a capo`);
 });
 test('alla riapertura ritrova partita e scelte', opt, async t => {
   const one = await launch(t, { engines: [fake('sf')] });

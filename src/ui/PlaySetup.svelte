@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { INITIAL_FEN } from 'chessops/fen';
   import type { Opponent } from '../../shared/types';
   import { SF_LEVELS, opponentLabel, type Side } from '../lib/play';
   import { s } from '../lib/session.svelte';
@@ -14,7 +13,7 @@
   /** Le scelte possibili, come testo per la tendina: "maia:1500", "eng:<id>:<elo o vuoto>". */
   const engines = $derived(s.engines.filter(e => e.available && !e.human));
   const choices = $derived([
-    ...s.levels.map(elo => `maia:${elo}`),
+    ...(s.def.maia ? s.levels.map(elo => `maia:${elo}`) : []),
     ...engines.flatMap(e => e.id === s.auxId ? SF_LEVELS.map(l => `eng:${e.id}:${l ?? ''}`) : [`eng:${e.id}:`]),
   ]);
   const parse = (c: string): Opponent => {
@@ -26,7 +25,7 @@
   const who = $derived(choices.includes(picked) ? picked : fallback);
   let side = $state<Side | 'random'>(saved.side ?? 'white');
   let from = $state<'start' | 'here'>('start');
-  const elsewhere = $derived(s.node.fen !== INITIAL_FEN);
+  const elsewhere = $derived(s.node.fen !== s.rules.start);
 
   function start() {
     if (!who) return;
@@ -35,7 +34,7 @@
     s.startMatch({ opponent, label: opponentLabel(opponent, s.engines), side, fen: from === 'here' ? s.node.fen : undefined });
     open = false;
   }
-  const SIDES: [Side | 'random', string][] = [['white', 'Bianco'], ['black', 'Nero'], ['random', 'A caso']];
+  const SIDES = $derived<[Side | 'random', string][]>([['white', s.def.sides.white], ['black', s.def.sides.black], ['random', 'A caso']]);
 </script>
 
 <dialog bind:this={dlg} onclose={() => (open = false)} aria-labelledby="play-title">
@@ -46,7 +45,7 @@
   {:else}
     <label class="row">Avversario
       <select aria-label="Avversario" value={who} onchange={e => (picked = e.currentTarget.value)}>
-        {#if s.levels.length}
+        {#if s.def.maia && s.levels.length}
           <optgroup label="Come una persona (Maia)">{#each s.levels as elo (elo)}<option value="maia:{elo}">Maia {elo}</option>{/each}</optgroup>
         {/if}
         {#each engines as e (e.id)}
@@ -63,7 +62,7 @@
       {#if who.startsWith('maia:')}Sceglie le mosse come le giocherebbe una persona di quel livello (Elo Lichess): sbaglia come sbagliano le persone.
       {:else if who.endsWith(':')}A piena forza un motore non perde: serve per mettersi alla prova, non per vincere.
       {:else}Stockfish con la forza limitata: gioca più debole, ma i suoi errori non somigliano a quelli di una persona.{/if}
-      {#if !s.levels.length}<br><button class="bare link" onclick={() => { open = false; s.openManager('lc0'); }}>Installa le reti Maia</button> per un avversario che gioca come una persona.{/if}
+      {#if s.def.maia && !s.levels.length}<br><button class="bare link" onclick={() => { open = false; s.openManager('lc0'); }}>Installa le reti Maia</button> per un avversario che gioca come una persona.{/if}
     </p>
     <div class="row">Giochi con il
       <div class="seg" role="group" aria-label="Colore">{#each SIDES as [v, name] (v)}<button aria-pressed={side === v} onclick={() => (side = v)}>{name}</button>{/each}</div>

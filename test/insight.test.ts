@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { insights, judgeGame } from '../src/lib/insight.ts';
-import { addMove, fig, newTree, readPgn, toPgn, treeFromPgn, mainline } from '../src/lib/tree.ts';
+import { addMove, newTree, treeFromRecord, mainline, writeTree } from '../src/lib/tree.ts';
+import { chess } from '../shared/games/chess.ts';
 import type { ReviewPoint, Snapshot } from '../shared/types.ts';
 
 // Morphy 1858, dopo 15.Axd7+: Stockfish 19 multi-thread dichiara Cxd7 −5 e non vede il matto in 2.
@@ -12,15 +13,15 @@ const snap: Snapshot = {
   nodes: 1, nps: 1, hashfull: 0, tbhits: 0, time: 3000, bestmove: 'f6d7',
 };
 test('la controprova smaschera la mossa che prende matto', () => {
-  const t = insights(FEN, snap, [], { score: { mate: 2 }, reply: ['b3b8', 'd7b8', 'd1d8'] }).map(i => i.text);
+  const t = insights(chess, FEN, snap, [], { score: { mate: 2 }, reply: ['b3b8', 'd7b8', 'd1d8'] }).map(i => i.text);
   assert.match(t[0], /Controprova fallita: ♘xd7 perde per ♕b8\+ \(matto in 2\)/);
   assert.match(t[1], /a 27 preferiva ♕xd7/);
   const due = { ...snap, lines: [...snap.lines, { ...snap.lines[0], mp: 2, score: { cp: 986 }, pv: ['e6d7'] }] };
-  const u = insights(FEN, due, [], { score: { mate: 2 }, reply: ['b3b8'] });
+  const u = insights(chess, FEN, due, [], { score: { mate: 2 }, reply: ['b3b8'] });
   assert.ok(!u.some(i => i.text.includes('preferibile') || i.text.includes('Mossa unica')));
 });
 test('se la mossa regge non si dice nulla', () => {
-  assert.ok(!insights(FEN, snap, [], { score: { cp: 520 }, reply: ['b3b7'] }).some(i => i.text.includes('Controprova')));
+  assert.ok(!insights(chess, FEN, snap, [], { score: { cp: 520 }, reply: ['b3b7'] }).some(i => i.text.includes('Controprova')));
 });
 test('revisione: giocare la prima scelta non è mai una svista per colpa del motore', () => {
   const pts = new Map<number, ReviewPoint>([
@@ -40,10 +41,10 @@ test('una svista vera resta una svista', () => {
 });
 test('albero: arrocco in UCI standard, varianti, andata e ritorno PGN', () => {
   const pgn = '1. e4 e5 (1... c5 2. Nf3) 2. Nf3 Nc6 3. Bc4 Bc5 4. O-O *';
-  const t = treeFromPgn(readPgn(pgn)[0]);
+  const t = treeFromRecord(chess, chess.readGames(pgn)[0]);
   assert.equal(mainline(t.root).at(-1)!.uci, 'e1g1');
-  assert.equal(addMove(mainline(t.root).at(-2)!, 'e1h1')!.uci, 'e1g1');
-  assert.ok(toPgn(t).includes('( 1... c5 2. Nf3 )'));
-  assert.equal(fig('Nbxd2+'), '♘bxd2+');
-  assert.equal(newTree().root.ply, 0);
+  assert.equal(addMove(chess, mainline(t.root).at(-2)!, 'e1h1')!.uci, 'e1g1');
+  assert.ok(writeTree(t).includes('( 1... c5 2. Nf3 )'));
+  assert.equal(chess.show('Nbxd2+'), '♘bxd2+');
+  assert.equal(newTree(chess).root.ply, 0);
 });

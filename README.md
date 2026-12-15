@@ -11,7 +11,7 @@ App desktop leggera (Tauri: circa 3 MB da scaricare, 7 MB installata), che funzi
 ## Com'è fatto
 
     src/          interfaccia (Svelte): scacchiera, pannelli, sessione
-    shared/       tipi e funzioni comuni a interfaccia e motori (UCI, punteggi, mosse)
+    shared/       tipi e funzioni comuni a interfaccia e motori (UCI, punteggi); shared/games/ regole di ogni gioco
     core/         motori: analisi, controprova, Maia, gestore, registro, catalogo e versioni provate
     host/node/    file, processi e download con Node, più il server web della versione browser
     host/tauri/   gli stessi file per l'app: chiedono a Rust. Più l'avvio dell'app (main.ts)
@@ -20,6 +20,7 @@ App desktop leggera (Tauri: circa 3 MB da scaricare, 7 MB installata), che funzi
     test/         prove; test/e2e/ pilota la finestra vera
     pronto/       l'app costruita
 
+- Ogni gioco (`shared/games/`) ha le sue regole dietro la stessa interfaccia `Rules`: posizione, mosse, notazione, fine partita, formato delle partite. L'interfaccia non usa chessops direttamente: passa da `s.rules`. Gli scacchi usano chessops (`shared/games/chess.ts`).
 - `core/` prende file e processi da `#host/…`. Con Node li dà `package.json` (`host/node`); per l'app `vite.config.ts` usa `host/tauri`, e anche `node:path` e `node:events` lì dentro.
 - `vite build` crea `dist/app`, l'app; `vite build --mode browser` (`npm run build`) crea `dist/web`, la pagina del browser.
 - Rust di scacchi non sa nulla. La pagina non può scrivere fuori dalla cartella dati, scaricare da siti fuori catalogo, né avviare programmi che l'utente non ha installato o scelto.

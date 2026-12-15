@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fmtScore, winPct } from '../../shared/score';
-  import { fig, mainline, moveNo } from '../lib/tree';
+  import { mainline, moveNo } from '../lib/tree';
   import type { Score } from '../../shared/types';
   import type { Glyph, Judged } from '../lib/insight';
   import { s } from '../lib/session.svelte';
@@ -22,12 +22,12 @@
     const r = (e.currentTarget as Element).getBoundingClientRect();
     return Math.min(n - 1, Math.max(0, Math.round(((e.clientX - r.left) / r.width) * (n - 1))));
   };
-  const label = (i: number) => line[i]?.san ? `${moveNo(line[i].ply, true)} ${fig(line[i].san)}` : 'Inizio';
+  const label = (i: number) => line[i]?.san ? `${moveNo(line[i].ply, true)} ${s.rules.show(line[i].san)}` : 'Inizio';
 </script>
 
 <section>
   <header>
-    {#if values.size > 1}<p class="small num counts">{#each [true, false] as w (w)}<span><span class="muted">{w ? 'Bianco' : 'Nero'}:</span> sviste {count(w, '??')}, errori {count(w, '?')}, imprecisioni {count(w, '?!')}</span>{/each}</p>{/if}
+    {#if values.size > 1}<p class="small num counts">{#each [true, false] as w (w)}<span><span class="muted">{s.def.sides[w ? 'white' : 'black']}:</span> sviste {count(w, '??')}, errori {count(w, '?')}, imprecisioni {count(w, '?!')}</span>{/each}</p>{/if}
     <div class="do">
     {#if s.reviewing}
       <span class="muted num">{s.review.size}/{s.reviewTotal}</span><button onclick={() => s.stopReview()}>Ferma</button>
@@ -41,7 +41,7 @@
     {#if stale}<p class="muted small">La linea principale è cambiata: il grafico si riferisce a quella analizzata.</p>{/if}
     <div class="plot" bind:clientWidth={W}>
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-      <svg width={W} height={H} role="img" aria-label="Probabilità di vittoria del bianco mossa per mossa"
+      <svg width={W} height={H} role="img" aria-label="Probabilità di vittoria del {s.def.sides.white.toLowerCase()} mossa per mossa"
         onpointermove={e => (hover = idx(e))} onpointerleave={() => (hover = null)} onclick={e => s.go(line[idx(e)])}>
         <rect width={W} height={H} class="black" /><path d={area} class="white" />
         <line x1="0" x2={W} y1={H / 2} y2={H / 2} class="mid" />

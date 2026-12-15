@@ -4,11 +4,12 @@ import { insights, judge, judgeGame, refuted } from '../src/lib/insight.ts';
 import { winPct, winPctFor, fmtScore } from '../shared/score.ts';
 import type { HistoryPoint, Line, ReviewPoint, Score, Snapshot } from '../shared/types.ts';
 import { START } from './support/util.ts';
+import { chess } from '../shared/games/chess.ts';
 
 const BLACK = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
 const line = (mp: number, move: string, score: Score, o: Partial<Line> = {}): Line => ({ mp, depth: 20, seldepth: 30, score, pv: [move], pvDepth: 20, ...o });
 const snap = (lines: Line[], o: Partial<Snapshot> = {}): Snapshot => ({ lines, history: [], nodes: 1, nps: 1, hashfull: 0, tbhits: 0, time: 1000, ...o });
-const say = (fen: string, s: Snapshot | undefined, everyone: Parameters<typeof insights>[2] = []) => insights(fen, s, everyone).map(i => i.text);
+const say = (fen: string, s: Snapshot | undefined, everyone: Parameters<typeof insights>[3] = []) => insights(chess, fen, s, everyone).map(i => i.text);
 const pts = (...p: [number, string][]): HistoryPoint[] => p.map(([t, move], i) => ({ t, move, depth: i + 1, score: { cp: 0 } }));
 
 test('senza dati non si inventa nulla', () => { assert.deepEqual(say(START, undefined), []); assert.deepEqual(say(START, snap([])), []); });

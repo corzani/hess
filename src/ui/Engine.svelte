@@ -1,14 +1,14 @@
 <script lang="ts">
   import type { EngineInfo, Line } from '../../shared/types';
   import { fmtScore, showScore, winPctFor } from '../../shared/score';
-  import { fig, moveNo, sanOf, walkPv } from '../lib/tree';
+  import { moveNo, nameOf, walkPv } from '../lib/tree';
   import { s, type EngineView } from '../lib/session.svelte';
 
   let { info, view }: { info: EngineInfo; view?: EngineView } = $props();
   let open = $state<number | null>(null), more = $state(false);
 
   const snap = $derived(view?.snap);
-  const white = $derived(s.node.fen.split(' ')[1] === 'w');
+  const white = $derived(s.rules.turn(s.node.fen) === 'white');
   const top = $derived(snap?.lines[0]);
   const big = (n: number) => n >= 1e9 ? (n / 1e9).toFixed(1) + ' G' : n >= 1e6 ? (n / 1e6).toFixed(1) + ' M' : n >= 1e3 ? Math.round(n / 1e3) + ' k' : String(n);
   const LABEL = { off: '', starting: 'Avvio…', searching: 'Pensa', done: 'Finito', crashed: 'Arrestato', missing: 'Non trovato' };
@@ -33,7 +33,7 @@
     {@const [w, d, b] = top.wdl}
     <div class="wdl" title="Previsione del motore per una partita fra motori">
       <span class="num">V {(w / 10).toFixed(0)}%</span>
-      <div class="stack" role="img" aria-label="Bianco vince {w / 10}%, patta {d / 10}%, nero vince {b / 10}%">
+      <div class="stack" role="img" aria-label="{s.def.sides.white} vince {w / 10}%, patta {d / 10}%, {s.def.sides.black.toLowerCase()} vince {b / 10}%">
         <i style:flex={w} class="w"></i><i style:flex={d} class="d"></i><i style:flex={b} class="b"></i>
       </div>
       <span class="num">P {(d / 10).toFixed(0)}%</span><span class="num">S {(b / 10).toFixed(0)}%</span>
@@ -42,9 +42,9 @@
 
   <ol>
     {#each snap?.lines ?? [] as l, rank (l.pv[0])}
-      {@const steps = walkPv(s.node.fen, s.node.ply, l.pv, open === l.mp ? 60 : 14)}
+      {@const steps = walkPv(s.rules, s.node.fen, s.node.ply, l.pv, open === l.mp ? 60 : 14)}
       <li>
-        <button class="bare score num" onclick={() => s.play(l.pv[0])} title={info.human ? 'Quanto si aspetta per il Bianco in questa posizione. Gioca questa mossa' : `Gioca questa mossa${loss(l) >= .5 ? `: perde ${loss(l).toFixed(0)} punti rispetto alla prima` : ''}`}>
+        <button class="bare score num" onclick={() => s.play(l.pv[0])} title={info.human ? `Quanto si aspetta per il ${s.def.sides.white} in questa posizione. Gioca questa mossa` : `Gioca questa mossa${loss(l) >= .5 ? `: perde ${loss(l).toFixed(0)} punti rispetto alla prima` : ''}`}>
           <!-- Maia giudica la posizione, non le singole mosse: ripetere lo stesso numero su ogni riga ingannerebbe. -->
           {#if info.human && rank}{rank + 1}°{:else}{l.provisional ? (l.provisional === 'lower' ? '≥' : '≤') : ''}{showScore(l.score, info.human)}{/if}
         </button>
@@ -54,10 +54,10 @@
             <button class="bare mv" class:first={i === 0}
               onmouseenter={() => (s.preview = { fen: st.fen, uci: st.uci })} onmouseleave={() => (s.preview = null)}
               onfocus={() => (s.preview = { fen: st.fen, uci: st.uci })} onblur={() => (s.preview = null)}
-              onclick={() => s.playLine(l.pv.slice(0, i + 1))}>{#if no}<span class="no num">{no}</span>{/if}{fig(st.san)}</button>
+              onclick={() => s.playLine(l.pv.slice(0, i + 1))}>{#if no}<span class="no num">{no}</span>{/if}{s.rules.show(st.san)}</button>
           {/each}
           {#if l.probe}
-            <span class="probe num">{l.probe.move === l.pv[0] ? '' : fig(sanOf(s.node.fen, l.probe.move)) + ' '}{l.probe.bound === 'lower' ? '≥' : '≤'} {fmtScore(l.probe.score)}?</span>
+            <span class="probe num">{l.probe.move === l.pv[0] ? '' : nameOf(s.rules, s.node.fen, l.probe.move) + ' '}{l.probe.bound === 'lower' ? '≥' : '≤'} {fmtScore(l.probe.score)}?</span>
           {/if}
         </div>
         <button class="bare more" aria-expanded={open === l.mp} aria-label="Mostra tutta la variante" onclick={() => (open = open === l.mp ? null : l.mp)}>{open === l.mp ? '▴' : '▾'}</button>

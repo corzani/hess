@@ -1,12 +1,11 @@
 <script lang="ts">
   import { verdict } from '../lib/play';
-  import { posOf } from '../lib/tree';
   import { s } from '../lib/session.svelte';
 
   let { onnew }: { onnew: () => void } = $props();
   const g = $derived(s.match!);
   const atEnd = $derived(s.node.id === s.lastNode.id);
-  const check = $derived(posOf(s.node.fen).isCheck());
+  const check = $derived(s.rules.isCheck(s.node.fen));
   const how = $derived(g.result && verdict(g.result, g.side));
   const TITLE = { won: 'Hai vinto!', lost: 'Hai perso', draw: 'Patta' };
 
@@ -29,7 +28,7 @@
     {:else if s.error}
       <button onclick={() => s.retryMatch()}>Riprova</button>
     {/if}
-    <p class="who">Contro <b>{g.label}</b> · hai il {g.side === 'white' ? 'Bianco' : 'Nero'}</p>
+    <p class="who">Contro <b>{g.label}</b> · hai il {s.def.sides[g.side]}</p>
   </div>
   <div class="acts">
     {#if g.result}

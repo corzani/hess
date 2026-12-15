@@ -1,6 +1,7 @@
 import type { ReviewPoint, Score, Snapshot } from '../../shared/types.ts';
 import { winPctFor } from '../../shared/score.ts';
-import { fig, sanOf, walkPv } from './tree.ts';
+import type { Rules } from '../../shared/games/index.ts';
+import { nameOf, walkPv } from './tree.ts';
 import { fmtScore } from '../../shared/score.ts';
 
 export type Tone = 'plain' | 'good' | 'warn' | 'bad';
@@ -9,21 +10,21 @@ export interface Insight { tone: Tone; text: string }
 const pts = (n: number) => `${Math.round(n)} ${Math.round(n) === 1 ? 'punto' : 'punti'}`;
 
 /** Traduce i numeri del motore principale in frasi. Solo cose che i dati dicono davvero. */
-export function insights(fen: string, snap: Snapshot | undefined, everyone: { name: string; snap: Snapshot; human?: boolean }[],
+export function insights(r: Rules, fen: string, snap: Snapshot | undefined, everyone: { name: string; snap: Snapshot; human?: boolean }[],
   check?: { score: Score; reply: string[] }): Insight[] {
   const out: Insight[] = [];
   const top = snap?.lines[0];
   if (!snap || !top) return out;
-  const white = fen.split(' ')[1] === 'w';
+  const white = r.turn(fen) === 'white';
   const wp = (s: Score) => winPctFor(s, white);
-  const san = (u: string) => fig(sanOf(fen, u));
+  const san = (u: string) => nameOf(r, fen, u);
   const best = san(top.pv[0]);
 
   const failed = !!check && refuted(top.score, check.score, white);
   if (failed) {
-    const reply = walkPv(fen, 0, [top.pv[0], ...check.reply], 2)[1];
+    const reply = walkPv(r, fen, 0, [top.pv[0], ...check.reply], 2)[1];
     const what = 'mate' in check.score ? `matto in ${Math.abs(check.score.mate)}` : `in realtà ${fmtScore(check.score)}`;
-    out.push({ tone: 'bad', text: `Controprova fallita: ${best} perde per ${reply ? fig(reply.san) : '?'} (${what}). Non fidarti di questa riga.` });
+    out.push({ tone: 'bad', text: `Controprova fallita: ${best} perde per ${reply ? r.show(reply.san) : '?'} (${what}). Non fidarti di questa riga.` });
   }
   const deepest = snap.history.reduce((a, p) => (p.depth > a.depth ? p : a), snap.history[0]);
   if (snap.bestmove && deepest && deepest.move !== top.pv[0] && deepest.depth >= top.depth + 4)

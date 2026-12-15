@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { fig, mainline, moveNo, type TreeNode } from '../lib/tree';
+  import { mainline, moveNo, type TreeNode } from '../lib/tree';
   import { GLYPH_NAME, type Glyph } from '../lib/insight';
   import { s } from '../lib/session.svelte';
   let { glyphs }: { glyphs: Map<number, Glyph> } = $props();
@@ -20,7 +20,7 @@
 {#snippet mv(n: TreeNode, force: boolean)}
   {@const g = glyphs.get(n.id)}
   <button class="bare mv" class:black={n.ply % 2 === 0} class:cur={n.id === s.node.id} aria-current={n.id === s.node.id} onclick={() => s.go(n)} title={g ? GLYPH_NAME[g] : undefined}>
-    {#if moveNo(n.ply, force)}<span class="no num">{moveNo(n.ply, force)}</span>{/if}{fig(n.san)}{#if g}<b class={g === '??' ? 'bad' : 'warn'}>{g}</b>{/if}</button>
+    {#if moveNo(n.ply, force)}<span class="no num">{moveNo(n.ply, force)}</span>{/if}{s.rules.show(n.san)}{#if g}<b class={g === '??' ? 'bad' : 'warn'}>{g}</b>{/if}</button>
 {/snippet}
 
 {#snippet variation(n: TreeNode)}
