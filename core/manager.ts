@@ -7,7 +7,7 @@ import { staticEval } from './aux.ts';
 import type { Dialect } from '../shared/games/dialect.ts';
 import type { GameId } from '../shared/games/types.ts';
 import { rulesReady } from './games.ts';
-import { ENGINES, NETS, cleanVersion, compareVersions, exeOf, pickAssets, platformKey, type Build, type CatalogEngine, type CatalogNet, type CpuTarget, type Release } from './catalog.ts';
+import { ENGINES, NETS, siblings, cleanVersion, compareVersions, exeOf, pickAssets, platformKey, type Build, type CatalogEngine, type CatalogNet, type CpuTarget, type Release } from './catalog.ts';
 import { checkNet, download, unpack } from '#host/download.ts';
 import { UciProcess } from '#host/process.ts';
 import type { Entry, Registry } from './registry.ts';
@@ -64,6 +64,7 @@ export class Manager extends EventEmitter {
     this.cacheFile = join(reg.dir, 'versioni.json');
     try { this.releases = new Map(JSON.parse(readText(this.cacheFile) ?? '[]')); } catch { /* prima volta */ }
     reg.on('change', () => this.changed());
+    this.shareCopies();
   }
 
   private changed() { this.emit('state'); this.lastEmit = Date.now(); }
@@ -106,7 +107,7 @@ export class Manager extends EventEmitter {
 
   /** La versione provata è scritta nell'app; quella più nuova, se c'è, la dice GitHub. */
   private choices(c: CatalogEngine, b: Build) {
-    const tested = pickAssets(b, this.tested[c.id] ?? [], this.target);
+    const tested = pickAssets(b, this.tested[c.same ?? c.id] ?? [], this.target);
     const last = pickAssets(b, this.releases.get(c.repo)?.list ?? [], this.target);
     const newer = last && (!tested || compareVersions(cleanVersion(last.tag), cleanVersion(tested.tag)) > 0) ? last : null;
     return { tested: tested ?? undefined, newer: newer ?? undefined };
@@ -170,6 +171,14 @@ export class Manager extends EventEmitter {
     const pick = this.choices(c, b)[newer ? 'newer' : 'tested'];
     if (!pick) throw new Error('nessun file adatto a questo computer nelle ultime versioni');
     const version = cleanVersion(pick.tag);
+    // Lo stesso programma è già installato per un altro gioco: si usa quel file, senza scaricarlo di nuovo.
+    const have = siblings(c).map(x => this.reg.data.engines.find(e => e.id === x.id))
+      .find(e => e && e.version === version && e.build === b.id && this.reg.owns(e.path) && this.reg.available(e));
+    if (have) {
+      t.phase = 'Collaudo'; this.changed();
+      await this.adoptAll(c, this.reg.abs(have.path), version, b.id, signal);
+      return;
+    }
     const tmp = join(this.reg.dir, 'tmp', randomId(6));
     await mkdir(tmp);
     try {
@@ -188,15 +197,30 @@ export class Manager extends EventEmitter {
           // Leela senza rete non può cercare: qui basta che si presenti, la ricerca si prova con la rete.
           const { name, noEval } = await probe(exe, [], { search: !c.nets, game: c.game, dialect: c.dialect });
           signal.throwIfAborted();
-          const home = join(this.reg.dir, 'engines', `${c.id}-${version}-${randomId(3)}`);
+          const home = join(this.reg.dir, 'engines', `${c.same ?? c.id}-${version}-${randomId(3)}`);
           await mkdir(dirname(home));
           await rename(out, home);
-          this.adopt(c, join(home, exe.slice(out.length + 1)), name, version, b.id, noEval);
+          const path = join(home, exe.slice(out.length + 1));
+          this.adopt(c, path, name, version, b.id, noEval);
+          await this.adoptAll(c, path, version, b.id, signal);
           return;
         } catch (e) { if (signal.aborted) throw e; last = new Error(`${a.name}: ${(e as Error).message}`); }
       }
       throw last ?? new Error('installazione non riuscita');
     } finally { await remove(tmp).catch(() => {}); }
+  }
+
+  /** Installa lo stesso file anche per gli altri giochi che lo usano, ognuno col suo collaudo. Chi non lo supera resta com'era. */
+  private async adoptAll(c: CatalogEngine, exe: string, version: string, build: string, signal: AbortSignal) {
+    for (const x of siblings(c)) {
+      const e = this.reg.data.engines.find(y => y.id === x.id);
+      if (e && this.reg.abs(e.path) === exe) continue;
+      try {
+        const { name, noEval } = await probe(exe, [], { search: true, game: x.game, dialect: x.dialect });
+        signal.throwIfAborted();
+        this.adopt(x, exe, name, version, build, noEval);
+      } catch (err) { if (x === c || signal.aborted) throw err; }
+    }
   }
 
   private adopt(c: CatalogEngine, exe: string, name: string, version: string | undefined, build: string | undefined, noEval = false) {
@@ -214,13 +238,32 @@ export class Manager extends EventEmitter {
       if (old) void this.trash(old.path);
     }
   }
-  /** Cancella solo ciò che l'app stessa ha installato, dopo aver lasciato ai processi il tempo di chiudersi. */
+  /** La cartella dell'app che contiene un file installato ("engines/fairy-14.0.1-abc"). */
+  private home(path: string) {
+    const [kind, first] = this.reg.rel(this.reg.abs(path)).split(/[\\/]/);
+    return first ? join(kind, first) : null;
+  }
+  /** Cancella solo ciò che l'app stessa ha installato e che nessun'altra voce usa più,
+   *  dopo aver lasciato ai processi il tempo di chiudersi. */
   private async trash(path: string) {
     if (!this.reg.owns(path)) return;
-    const [kind, first] = this.reg.rel(this.reg.abs(path)).split(/[\\/]/);
-    if (!first) return;
+    const home = this.home(path);
+    if (!home) return;
     await new Promise(r => setTimeout(r, 1200));
-    await remove(join(this.reg.dir, kind, first)).catch(() => {});
+    const { engines, lc0 } = this.reg.data;
+    const used = [...engines.flatMap(e => [e.path, e.options?.WeightsFile]), lc0?.path].some(p => p && this.reg.owns(p) && this.home(p) === home);
+    if (!used) await remove(join(this.reg.dir, home)).catch(() => {});
+  }
+  /** Fairy-Stockfish installato due volte (prima che lo si condividesse fra i giochi): resta un file solo. */
+  private shareCopies() {
+    for (const c of ENGINES.filter(x => x.same)) {
+      const [main, dup] = [c.same!, c.id].map(id => this.reg.data.engines.find(e => e.id === id));
+      if (!main || !dup || main.path === dup.path || main.version !== dup.version || main.build !== dup.build) continue;
+      if (!this.reg.owns(main.path) || !this.reg.owns(dup.path) || !this.reg.available(main)) continue;
+      const old = dup.path;
+      this.reg.put({ ...dup, path: main.path });
+      void this.trash(old);
+    }
   }
 
   /** Scarica una rete; se Leela manca ed è installabile, prima installa Leela. */

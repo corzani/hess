@@ -98,7 +98,7 @@ test('versione nuova non provata: si prova, perde solo "Valore pezzi", e si torn
 test('ogni motore ha una versione provata, firmata, per tutti i sistemi del catalogo', async () => {
   const t = (await import('../core/tested.json', { with: { type: 'json' } })).default as Record<string, Release[]>;
   for (const c of ENGINES) for (const b of c.builds) for (const k of Object.keys(b.assets)) {
-    const [platform, arch] = k.split('-'), p = pickAssets(b, t[c.id], cpu(platform, arch, null));
+    const [platform, arch] = k.split('-'), p = pickAssets(b, t[c.same ?? c.id], cpu(platform, arch, null));
     assert.ok(p, `${c.id} ${k}`);
     for (const a of p.assets) { assert.match(a.digest!, /^sha256:[0-9a-f]{64}$/); assert.ok(a.browser_download_url.startsWith(`https://github.com/${c.repo}/`)); }
   }

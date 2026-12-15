@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { ENGINES, type Release } from '../core/catalog.ts';
 import { Manager } from '../core/manager.ts';
+import { FAIRY_ELO, strengthOf } from '../core/opponent.ts';
 import { Registry } from '../core/registry.ts';
 import { fake, logOf, make7z, posix, script, serve, sleep, tmp, until, writeExe } from './support/util.ts';
 
@@ -186,13 +187,49 @@ test('Pikafish aggiunto dal disco: riconosciuto dal nome, diventa un motore di x
   assert.deepEqual(m.state().tasks, []);
   assert.deepEqual([reg.data.engines[0].game, reg.data.engines[0].dialect], ['xiangqi', { ranksFromZero: true }]);
 });
-test('Fairy-Stockfish per lo shogi: lo stesso file, collaudato con UCI_Variant shogi', { skip: !posix }, async () => {
+test('Fairy-Stockfish per xiangqi e shogi: un solo file, scaricato una volta, installato per tutti e due', { skip: !posix }, async () => {
   const f = files({ 'fairy-stockfish-largeboard_x86-64': script('Fairy-Stockfish 14.0.1 XQ', '--variants') }), s = await serve(byPath(f));
-  const reg = new Registry(tmp()), m = new Manager(reg, linux(), { 'fairy-shogi': [release('fairy_sf_14_0_1_xq', s.url, f)] });
-  assert.equal(m.state().engines.find(e => e.id === 'fairy-shogi')!.game, 'shogi');
+  const reg = new Registry(tmp()), m = new Manager(reg, linux(), { fairy: [release('fairy_sf_14_0_1_xq', s.url, f)] });
+  // Le versioni provate dello shogi sono quelle della voce dello xiangqi.
+  assert.equal(m.state().engines.find(e => e.id === 'fairy-shogi')!.builds[0].version, '14.0.1');
   await m.install('fairy-shogi');
   assert.deepEqual(m.state().tasks, []);
-  const e = reg.data.engines[0];
-  assert.deepEqual([e.id, e.game, e.dialect], ['fairy-shogi', 'shogi', { variant: 'shogi' }]);
-  s.close();
+  assert.equal(s.hits.length, 1, 'scaricato una volta');
+  const [x, sh] = ['fairy', 'fairy-shogi'].map(id => reg.data.engines.find(e => e.id === id)!);
+  assert.deepEqual([x.game, x.dialect, sh.game, sh.dialect], ['xiangqi', { variant: 'xiangqi' }, 'shogi', { variant: 'shogi' }]);
+  assert.equal(x.path, sh.path);
+  assert.deepEqual([strengthOf(x), strengthOf(sh)], [FAIRY_ELO, FAIRY_ELO], 'livelli di forza in tutti e due i giochi');
+  assert.deepEqual(m.state().engines.filter(e => e.id.startsWith('fairy')).map(e => e.installed?.vs), ['tested', 'tested']);
+  // Tolto per lo shogi, il file resta per lo xiangqi; tolto anche lì, se ne va.
+  m.remove('fairy-shogi'); await sleep(1500);
+  assert.ok(reg.available(x)); assert.equal(reg.data.engines.length, 1);
+  // Reinstallato per lo shogi: niente download, si riusa il file dello xiangqi.
+  await m.install('fairy-shogi');
+  assert.equal(s.hits.length, 1); assert.equal(reg.data.engines.find(e => e.id === 'fairy-shogi')!.path, x.path);
+  m.remove('fairy'); m.remove('fairy-shogi'); await sleep(1500);
+  assert.ok(!existsSync(reg.abs(x.path)));
+});
+test('Fairy-Stockfish installato due volte (prima della condivisione): all\'avvio resta un file solo', { skip: !posix }, () => {
+  const reg = new Registry(tmp()), exe = (d: string) => writeExe(join(mkdirSync(join(reg.dir, 'engines', d), { recursive: true })!, 'fairy-stockfish'), script('Fairy-Stockfish 14.0.1 XQ', '--variants'));
+  const a = exe('fairy-14.0.1-aaa'), b = exe('fairy-shogi-14.0.1-bbb');
+  reg.put({ id: 'fairy', name: 'F', path: reg.rel(a), source: 'fairy', version: '14.0.1', build: 'auto', game: 'xiangqi', dialect: { variant: 'xiangqi' } });
+  reg.put({ id: 'fairy-shogi', name: 'F', path: reg.rel(b), source: 'fairy-shogi', version: '14.0.1', build: 'auto', game: 'shogi', dialect: { variant: 'shogi' }, threads: 3 });
+  const m = new Manager(reg, linux(), {});
+  const sh = reg.data.engines.find(e => e.id === 'fairy-shogi')!;
+  assert.equal(sh.path, reg.rel(a)); assert.equal(sh.threads, 3, 'le impostazioni restano');
+  return sleep(1500).then(() => { assert.ok(existsSync(a)); assert.ok(!existsSync(b)); m.removeAllListeners(); });
+});
+test('un file usato da più voci non si cancella finché una lo usa: anche aggiornando una sola voce', { skip: !posix }, async () => {
+  const reg = new Registry(tmp()), a = writeExe(join(mkdirSync(join(reg.dir, 'engines', 'fairy-14.0.0-aaa'), { recursive: true })!, 'fairy-stockfish'), script('Fairy-Stockfish 14.0.0', '--variants'));
+  reg.put({ id: 'fairy', name: 'F', path: reg.rel(a), source: 'fairy', version: '14.0.0', build: 'auto', game: 'xiangqi', dialect: { variant: 'xiangqi' } });
+  reg.put({ id: 'fairy-shogi', name: 'F', path: reg.rel(a), source: 'fairy-shogi', version: '14.0.0', build: 'auto', game: 'shogi', dialect: { variant: 'shogi' } });
+  const f = files({ 'fairy-stockfish-largeboard_x86-64': script('Fairy-Stockfish 14.0.1 XQ', '--variants') }), s = await serve(byPath(f));
+  const m = new Manager(reg, linux(), { fairy: [release('fairy_sf_14_0_1_xq', s.url, f)] });
+  await m.install('fairy');
+  // L'aggiornamento vale per tutti e due i giochi; solo allora la vecchia cartella se ne va.
+  assert.deepEqual(reg.data.engines.map(e => e.version), ['14.0.1', '14.0.1']);
+  await sleep(1500);
+  assert.ok(!existsSync(a));
+  m.remove('fairy-shogi'); await sleep(1500);
+  assert.ok(reg.available(reg.data.engines[0]));
 });

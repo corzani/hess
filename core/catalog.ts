@@ -16,10 +16,19 @@ export interface CatalogEngine {
   dialect?: Dialect;
   builds: Build[];
   unsupported?: Record<string, string>;
+  /** Lo stesso programma di un'altra voce (Fairy-Stockfish per più giochi): un solo file, scaricato una volta,
+   *  installato per tutte le voci insieme; versioni provate e aggiornamenti sono quelli dell'altra voce. */
+  same?: string;
 }
+/** Le voci che usano lo stesso file di c, c compresa. */
+export const siblings = (c: CatalogEngine) => ENGINES.filter(x => (x.same ?? x.id) === (c.same ?? c.id));
 
 const A512 = ['avx512f', 'avx512bw', 'avx512vl', 'avx512dq'];
 const auto = (assets: Build['assets']): Build[] => [{ id: 'auto', label: '', assets }];
+const FAIRY = auto({
+  'linux-x64': [{ re: /^fairy-stockfish-largeboard_x86-64-bmi2$/, needs: ['avx2', 'bmi2'] }, { re: /^fairy-stockfish-largeboard_x86-64-modern$/, needs: ['popcnt', 'sse4_1'] }, { re: /^fairy-stockfish-largeboard_x86-64$/ }],
+  'win32-x64': [{ re: /^fairy-stockfish-largeboard_x86-64-bmi2\.exe$/ }, { re: /^fairy-stockfish-largeboard_x86-64-modern\.exe$/ }, { re: /^fairy-stockfish-largeboard_x86-64\.exe$/ }],
+});
 
 export const ENGINES: CatalogEngine[] = [
   {
@@ -91,23 +100,17 @@ export const ENGINES: CatalogEngine[] = [
   },
   {
     id: 'fairy', name: 'Fairy-Stockfish', repo: 'fairy-stockfish/Fairy-Stockfish', license: 'GPL-3.0', game: 'xiangqi', dialect: { variant: 'xiangqi' },
-    about: 'Stockfish per molte varianti: un secondo parere, diverso da Pikafish. Può anche giocare a forza ridotta.',
+    about: 'Stockfish per molte varianti: un secondo parere, diverso da Pikafish. Può anche giocare a forza ridotta. Lo stesso file serve anche per lo shogi.',
     exe: /^fairy-stockfish/,
-    builds: auto({
-      'linux-x64': [{ re: /^fairy-stockfish-largeboard_x86-64-bmi2$/, needs: ['avx2', 'bmi2'] }, { re: /^fairy-stockfish-largeboard_x86-64-modern$/, needs: ['popcnt', 'sse4_1'] }, { re: /^fairy-stockfish-largeboard_x86-64$/ }],
-      'win32-x64': [{ re: /^fairy-stockfish-largeboard_x86-64-bmi2\.exe$/ }, { re: /^fairy-stockfish-largeboard_x86-64-modern\.exe$/ }, { re: /^fairy-stockfish-largeboard_x86-64\.exe$/ }],
-    }),
+    builds: FAIRY,
     unsupported: { darwin: 'Il progetto non pubblica una versione per macOS con la rete dello xiangqi.' },
   },
   {
-    // Lo stesso programma della voce per lo xiangqi, installato a parte e avviato con UCI_Variant shogi.
-    id: 'fairy-shogi', name: 'Fairy-Stockfish', repo: 'fairy-stockfish/Fairy-Stockfish', license: 'GPL-3.0', game: 'shogi', dialect: { variant: 'shogi' },
-    about: 'Gioca anche a shogi, con la valutazione classica. Può giocare a forza ridotta. Per motori più forti (YaneuraOu e altri USI) usa «Aggiungi da file».',
+    // Lo stesso programma della voce per lo xiangqi: lo stesso file, avviato con UCI_Variant shogi.
+    id: 'fairy-shogi', name: 'Fairy-Stockfish', repo: 'fairy-stockfish/Fairy-Stockfish', license: 'GPL-3.0', game: 'shogi', dialect: { variant: 'shogi' }, same: 'fairy',
+    about: 'Gioca anche a shogi, con la valutazione classica. Può giocare a forza ridotta. Lo stesso file serve anche per lo xiangqi. Per motori più forti (YaneuraOu e altri USI) usa «Aggiungi da file».',
     exe: /^fairy-stockfish/,
-    builds: auto({
-      'linux-x64': [{ re: /^fairy-stockfish-largeboard_x86-64-bmi2$/, needs: ['avx2', 'bmi2'] }, { re: /^fairy-stockfish-largeboard_x86-64-modern$/, needs: ['popcnt', 'sse4_1'] }, { re: /^fairy-stockfish-largeboard_x86-64$/ }],
-      'win32-x64': [{ re: /^fairy-stockfish-largeboard_x86-64-bmi2\.exe$/ }, { re: /^fairy-stockfish-largeboard_x86-64-modern\.exe$/ }, { re: /^fairy-stockfish-largeboard_x86-64\.exe$/ }],
-    }),
+    builds: FAIRY,
     unsupported: { darwin: 'Il progetto non pubblica una versione per macOS.' },
   },
 ];
