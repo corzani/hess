@@ -80,6 +80,9 @@ export interface Xray {
   opening: Record<string, number>;
 }
 
+/** Contro chi si gioca: Maia di un livello (come una persona), oppure un motore, Stockfish anche a forza limitata. */
+export type Opponent = { kind: 'maia'; elo: number } | { kind: 'engine'; id: string; elo?: number };
+
 export type ClientMsg =
   | { t: 'analyse'; job: number; fen: string; moves: string[]; engines: string[]; multipv: number; movetime: number | null }
   | { t: 'stop' }
@@ -90,6 +93,8 @@ export type ClientMsg =
   | { t: 'human'; job: number; fen: string; moves: string[] }
   | { t: 'review'; job: number; fen: string; moves: string[]; nodes: number }
   | { t: 'review-stop' }
+  /** la mossa del computer nella partita contro di lui */
+  | { t: 'play'; job: number; fen: string; moves: string[]; opponent: Opponent }
   | { t: 'mgr-open' } | { t: 'mgr-close' }
   | { t: 'mgr-install'; id: string; build?: string; newer?: boolean }
   | { t: 'mgr-net'; id: string; build?: string }
@@ -112,5 +117,6 @@ export type ServerMsg =
   | { t: 'human'; job: number; levels: { elo: number; moves: Record<string, number> }[]; reason?: string }
   | { t: 'review'; job: number; point: ReviewPoint; total: number }
   | { t: 'review-end'; job: number; error?: string }
+  | { t: 'played'; job: number; move: string; reason?: undefined } | { t: 'played'; job: number; move: null; reason: string }
   | { t: 'mgr'; state: ManagerState }
   | { t: 'error'; message: string };

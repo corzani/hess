@@ -1,7 +1,9 @@
 import type { WinBar } from './winbar';
-import type { ClientMsg, EngineInfo, EngineStatus, ManagerState, ReviewPoint, ServerMsg, Snapshot } from '../../shared/types.ts';
+import { INITIAL_FEN } from 'chessops/fen';
+import type { ClientMsg, EngineInfo, EngineStatus, ManagerState, Opponent, ReviewPoint, ServerMsg, Snapshot } from '../../shared/types.ts';
 import { fromForecast } from '../../shared/score.ts';
 import { addMove, mainline, newTree, pathTo, posOf, readPgn, toPgn, treeFromPgn, type GameTree, type TreeNode } from './tree.ts';
+import { lastOwnMove, outcome, pgnDate, resigned, type Match, type Result, type Side } from './play.ts';
 
 declare global {
   interface Window { engineBridge?: { open(on: (m: ServerMsg) => void): void; send(m: ClientMsg): void; pickEngine(): void; bar?: WinBar } }
@@ -26,6 +28,8 @@ class Session {
   engines = $state.raw<EngineInfo[]>([]);
   threads = $state(0);
   hasAux = $state(false);
+  /** lo Stockfish delle domande brevi: è anche quello a cui si può limitare la forza */
+  auxId = $state<string | null>(null);
   levels = $state.raw<number[]>([]);
   /** scheda da mostrare aprendo il gestore */
   managerAt = $state('');
@@ -78,6 +82,18 @@ class Session {
 
   maximized = $state(false);
 
+  /** partita contro il computer in corso (o appena finita); null = analisi */
+  match = $state.raw<Match | null>(saved.match ?? null);
+  /** il computer sta scegliendo la mossa */
+  thinking = $state(false);
+  /** l'ultima posizione della partita */
+  lastNode = $derived(mainline(this.tree.root).at(-1)!);
+  myTurn = $derived(!!this.match && !this.match.result && !this.thinking && this.node.id === this.lastNode.id && this.node.fen.split(' ')[1] === this.match.side[0]);
+  canUndo = $derived(!!this.match && !!lastOwnMove(mainline(this.tree.root), this.match.side));
+  private playJob = 0;
+  private playSent = 0;
+  private playRetry = $state(0);
+
   connect() {
     const bridge = window.engineBridge;
     bridge?.bar?.watch(m => { this.maximized = m; });
@@ -96,7 +112,7 @@ class Session {
   private receive(m: ServerMsg) {
     switch (m.t) {
       case 'hello':
-        this.engines = m.engines; this.threads = m.threads; this.hasAux = !!m.aux; this.levels = m.levels;
+        this.engines = m.engines; this.threads = m.threads; this.hasAux = !!m.aux; this.auxId = m.aux; this.levels = m.levels;
         // Primo avvio, o il motore scelto non c'è più: si accende il primo disponibile.
         if (!m.engines.some(e => e.available && this.active.includes(e.id))) {
           const first = m.engines.find(e => e.available && !e.human) ?? m.engines.find(e => e.available);
@@ -121,6 +137,14 @@ class Session {
       case 'review-end':
         if (m.job === this.reviewJob) { this.reviewing = false; if (m.error) this.error = `Analisi della partita interrotta: ${m.error}`; }
         break;
+      case 'played': {
+        if (m.job !== this.playJob) break;
+        if (m.move === null) { this.thinking = false; this.error = m.reason; break; }
+        // Una risposta istantanea sembra un riflesso, non una mossa: si aspetta almeno mezzo secondo.
+        const move = m.move;
+        setTimeout(() => { if (m.job === this.playJob) { const n = addMove(this.node, move); if (n) this.node = n; } }, Math.max(0, 500 - (Date.now() - this.playSent)));
+        break;
+      }
       case 'mgr': this.manager = m.state; break;
       case 'error': this.error = m.message; break;
     }
@@ -128,19 +152,19 @@ class Session {
 
   /** Chiamata da un effect: ogni dipendenza letta qui fa ripartire l'analisi. */
   sync() {
-    const { node, active, multipv, movetime, running, connected, ended } = this;
+    const { node, active, multipv, movetime, running, connected, ended } = this, playing = !!this.match;
     const revs = this.revs;
     if (!connected) return;
     const job = ++this.job;
     this.views = {}; this.verdicts = {}; this.preview = null;
-    if (!running || ended || !revs) { this.send({ t: 'stop' }); return; }
+    if (!running || ended || !revs || playing) { this.send({ t: 'stop' }); return; }
     const path = pathTo(node);
     this.send({ t: 'analyse', job, fen: path[0].fen, moves: path.slice(1).map(n => n.uci), engines: [...active], multipv, movetime });
   }
   syncHuman() {
     const path = pathTo(this.node), job = ++this.humanJob;
     this.human = null;
-    if (this.connected && this.shown === 'human' && this.levelsKey && !this.ended) this.send({ t: 'human', job, fen: path[0].fen, moves: path.slice(1).map(n => n.uci) });
+    if (this.connected && this.shown === 'human' && this.levelsKey && !this.ended && !this.match) this.send({ t: 'human', job, fen: path[0].fen, moves: path.slice(1).map(n => n.uci) });
   }
   openManager(at = '') { this.managerAt = at; this.managing = true; this.send({ t: 'mgr-open' }); }
   closeManager() { this.managing = false; this.send({ t: 'mgr-close' }); }
@@ -151,12 +175,12 @@ class Session {
   syncThreat() {
     const fen = this.node.fen, job = ++this.threatJob;
     this.threat = null;
-    if (this.connected && this.threatOn && !this.ended) this.send({ t: 'threat', job, fen });
+    if (this.connected && this.threatOn && !this.ended && !this.match) this.send({ t: 'threat', job, fen });
   }
   syncXray() {
     const fen = this.node.fen, job = ++this.xrayJob;
     this.xray = null;
-    if (this.connected && this.xrayOn && !this.ended) this.send({ t: 'xray', job, fen });
+    if (this.connected && this.xrayOn && !this.ended && !this.match) this.send({ t: 'xray', job, fen });
   }
 
   play(uci: string) { const n = addMove(this.node, uci); if (n) this.node = n; return !!n; }
@@ -181,7 +205,50 @@ class Session {
   private setTree(t: GameTree) {
     this.stopReview();
     this.review = new Map(); this.reviewLine = [];
-    this.tree = t; this.node = this.tree.root; this.error = '';
+    this.tree = t; this.node = this.tree.root; this.error = ''; this.match = null;
+  }
+
+  /** Chiamata da un effect: se tocca al computer, gli chiede la mossa; se la partita è finita, lo segna. */
+  syncMatch() {
+    const g = this.match, node = this.node, last = this.lastNode, connected = this.connected;
+    void this.playRetry;
+    const job = ++this.playJob;
+    this.thinking = false;
+    if (!g || g.result || !connected || node.id !== last.id) return;
+    const path = pathTo(node), r = outcome(path);
+    if (r) { this.finish(r); return; }
+    if (node.fen.split(' ')[1] === g.side[0]) return;
+    this.thinking = true; this.playSent = Date.now();
+    this.send({ t: 'play', job, fen: path[0].fen, moves: path.slice(1).map(n => n.uci), opponent: g.opponent });
+  }
+  startMatch(o: { opponent: Opponent; label: string; side: Side | 'random'; fen?: string }) {
+    const side: Side = o.side === 'random' ? (Math.random() < .5 ? 'white' : 'black') : o.side;
+    const headers = new Map([['Event', 'Partita contro il computer'], ['Date', pgnDate()], ['White', side === 'white' ? 'Tu' : o.label], ['Black', side === 'black' ? 'Tu' : o.label]]);
+    const start = o.fen ?? INITIAL_FEN;
+    this.games = []; this.setTree(newTree(start, headers));
+    this.match = { opponent: o.opponent, label: o.label, side, start: this.tree.root.fen, result: null };
+    this.orientation = side;
+  }
+  /** Rivincita: stesso avversario e stessa partenza, colori invertiti. */
+  rematch() { const g = this.match; if (g) this.startMatch({ ...g, side: g.side === 'white' ? 'black' : 'white', fen: g.start }); }
+  private finish(r: Result) {
+    this.match = { ...this.match!, result: r };
+    this.tree.headers = new Map(this.tree.headers).set('Result', r.score);
+  }
+  resign() { if (this.match && !this.match.result) this.finish(resigned(this.match.side)); }
+  /** Toglie l'ultima mossa dell'utente e la risposta del computer; vale anche a partita finita. */
+  undo() {
+    const g = this.match;
+    const u = g && lastOwnMove(mainline(this.tree.root), g.side);
+    if (!g || !u) return;
+    this.remove(u); this.node = u.parent!; this.error = '';
+    if (g.result) { this.match = { ...g, result: null }; const h = new Map(this.tree.headers); h.delete('Result'); this.tree.headers = h; }
+  }
+  retryMatch() { this.error = ''; this.playRetry++; }
+  /** Si torna all'analisi con la partita sulla scacchiera. */
+  leaveMatch(review = false) {
+    this.match = null; this.thinking = false;
+    if (review) { this.tab = 'game'; if (this.hasAux) this.startReview(400_000); }
   }
   reset() { this.games = []; this.setTree(newTree()); }
 
@@ -215,9 +282,9 @@ class Session {
   stopReview() { this.reviewing = false; this.send({ t: 'review-stop' }); }
 
   persist() {
-    const data = { active: this.active, multipv: this.multipv, movetime: this.movetime, threatOn: this.threatOn, tab: this.tab, pgn: toPgn(this.tree) };
+    const data = { active: this.active, multipv: this.multipv, movetime: this.movetime, threatOn: this.threatOn, tab: this.tab, pgn: toPgn(this.tree), match: this.match };
     try { localStorage.setItem(KEY, JSON.stringify(data)); } catch { /* spazio esaurito: pazienza */ }
   }
-  restore() { if (saved.pgn && this.load(saved.pgn)) this.last(); this.error = ''; }
+  restore() { if (saved.pgn && this.load(saved.pgn)) { this.last(); this.match = saved.match ?? null; } this.error = ''; }
 }
 export const s = new Session();

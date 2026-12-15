@@ -60,11 +60,16 @@ Una GUI di analisi scacchistica migliore di quelle esistenti, costruita guardand
 - Le prove **non escono in rete** (download da un server locale, niente GitHub), usano un finto motore deterministico (`test/support/fake-uci.mjs`) o lo Stockfish locale, e non mostrano finestre.
 - Mai toccare i dati veri in `~/.config/chess-gui` durante le prove.
 
+## Giocare contro il computer
+
+- Pulsante «Gioca» nella barra in alto. Si sceglie: avversario (Maia a un livello = come una persona, estrae la mossa con le probabilità della rete; Stockfish a forza limitata con `UCI_LimitStrength`/`UCI_Elo` 1320–3190 o piena; altri motori a piena forza), colore (bianco/nero/a caso), partenza (iniziale o la posizione sulla scacchiera).
+- Durante la partita niente aiuti: analisi ferma, niente barra, frecce, minaccia, valore pezzi, schede. Al posto dell'analisi il pannello della partita: «Tocca a te» / «… sta pensando», Annulla mossa, Abbandona (con conferma). In alto «Torna all'analisi».
+- Fine automatica: matto, stallo, materiale insufficiente, tripla ripetizione, 50 mosse; più l'abbandono. Poi «Rivincita» (colori invertiti), «Analizza la partita» (scheda Partita e revisione), «Nuova partita».
+- PGN con Event, Date, giocatori («Tu» e l'avversario) e risultato. La partita in corso si ritrova riaprendo l'app.
+- Messaggi `play` → `played`; il motore avversario ha un processo suo. Senza orologio, per ora.
+
 ## Da fare
 
-- **Giocare contro il computer** (chiesto, non ancora iniziato). Idea:
-  - avvio da un pulsante "Gioca": avversario (Maia a un livello = gioca come una persona, sceglie in base alle probabilità; Stockfish a forza limitata con `UCI_LimitStrength`/`UCI_Elo` 1320–3190, o al massimo), colore (bianco/nero/a caso), dalla posizione iniziale o da quella attuale. Senza orologio nella prima versione;
-  - durante la partita niente aiuti: analisi ferma, niente barra, frecce, minaccia, valore pezzi, schede; al posto dell'analisi un pannello "Tocca a te" / "Sta pensando…", Annulla mossa, Abbandona;
-  - fine: matto, stallo, materiale insufficiente, ripetizione, 50 mosse, abbandono; risultato, "Rivincita" e "Analizza partita";
-  - protocollo: nuovo messaggio per chiedere la mossa al computer, con un processo motore suo.
+- Possibili aggiunte al gioco: orologio, suggerimento a richiesta, scelta del tempo per mossa.
 - Proposte ancora senza risposta: angoli arrotondati in alto alla finestra; schede sotto Analisi quando c'è un solo motore; frecce Maia più o meno trasparenti secondo la probabilità; provare Maia-3; modalità portabile; build Windows tramite GitHub; includere Lc0 nel pacchetto.
+- Sezione per giocare a Xiangqi e shogi. nel caso il motore sarà fairy stockfish ed i protocolli più usati tipo ucci e da decidere. Vale sempre quello che c'è per gli scacchi, puoi giocare contro il computer o avere tutta la parte di analisi che è, chiaramente, diversa per ogni gioco visto che supporta diversi motori o formati. Magari all'avvio mettere una finestra di selezione gioco.

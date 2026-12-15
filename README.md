@@ -65,6 +65,16 @@ Si gestiscono da **Gestisci motori**: download, aggiornamenti, reti per Leela e 
 - I dati stanno nella cartella dell'utente (su Linux `~/.config/chess-gui`); con `npm start` in `data/`.
 - `engines.json` serve solo in sviluppo, per importare al primo avvio i binari in `engines/`.
 
+## Giocare contro il computer
+
+«Gioca», in alto: si sceglie l'avversario, il colore e se partire dall'inizio o dalla posizione sulla scacchiera.
+
+- **Maia** (un livello da 1100 a 1900) gioca come una persona: estrae la mossa con le probabilità della rete, tolte quelle sotto il 5% (`core/opponent.ts`).
+- **Stockfish** a forza limitata (`UCI_LimitStrength` e `UCI_Elo`, da 1320 a 3190) o piena; gli altri motori a piena forza, con le loro impostazioni. Un secondo a mossa, in un processo a parte.
+- Durante la partita niente analisi, barra, frecce, minaccia, valore pezzi e schede; tasti solo per muoversi fra le mosse e girare la scacchiera. Incollare o trascinare una partita non fa nulla.
+- Fine: matto, stallo, materiale insufficiente, tripla ripetizione e 50 mosse (applicate da sole), abbandono (con conferma). Poi rivincita a colori invertiti, oppure analisi della partita.
+- «Annulla mossa» toglie l'ultima mossa propria e la risposta. La partita in corso si ritrova riaprendo l'app.
+
 ## Tasti
 
 ← → mosse · ↑ ↓ inizio/fine · 1–8 gioca la linea n · A pausa · M minaccia · V valore pezzi · U scheda «Chi la trova?» · F gira.
