@@ -32,9 +32,11 @@ pub fn programs(dir: &Path, data: &Value) -> HashSet<(PathBuf, Vec<String>)> {
 pub fn saved(dir: &Path) -> Value {
     fs::read_to_string(dir.join("motori.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null)
 }
+/// Argomenti che l'app stessa usa per avviare un motore scelto dall'utente: nessuno, o "hub" (Scan e i motori di dama).
+pub fn plain(args: &[String]) -> bool { args.is_empty() || args == ["hub"] }
 pub fn may_list(dir: &Path, old: &HashSet<(PathBuf, Vec<String>)>, picked: &HashSet<PathBuf>, new: &Value) -> Result<(), String> {
     for (path, args) in programs(dir, new) {
-        let ours = args.is_empty() && (inside(dir, &path, &["engines"]) || picked.contains(&path) || old.iter().any(|(p, _)| *p == path));
+        let ours = plain(&args) && (inside(dir, &path, &["engines"]) || picked.contains(&path) || old.iter().any(|(p, _)| *p == path));
         if !ours && !old.contains(&(path.clone(), args)) { return Err(format!("programma non permesso: {}", path.display())); }
     }
     Ok(())
@@ -212,8 +214,8 @@ mod tests {
         let old = programs(d, &json!({ "engines": [{ "path": "/mio/motore", "args": ["-x"] }], "lc0": { "path": "/usr/bin/lc0" } }));
         let picked = HashSet::from([PathBuf::from("/scelto")]);
         let try_one = |path: &str, args: Value| may_list(d, &old, &picked, &json!({ "engines": [{ "path": path, "args": args }] }));
-        for (p, a) in [("engines/sf/stockfish", json!([])), ("/mio/motore", json!(["-x"])), ("/mio/motore", json!([])), ("/usr/bin/lc0", json!([])), ("/scelto", Value::Null)] { assert!(try_one(p, a).is_ok(), "{p}"); }
-        for (p, a) in [("/bin/sh", json!([])), ("../fuori", json!([])), ("/scelto", json!(["-c", "x"])), ("engines/sf/stockfish", json!(["x"])), ("/mio/motore", json!(["-y"])), ("tmp/x", json!([]))] { assert!(try_one(p, a).is_err(), "{p}"); }
+        for (p, a) in [("engines/sf/stockfish", json!([])), ("/mio/motore", json!(["-x"])), ("/mio/motore", json!([])), ("/usr/bin/lc0", json!([])), ("/scelto", Value::Null), ("/scelto", json!(["hub"])), ("engines/scan/scan", json!(["hub"]))] { assert!(try_one(p, a).is_ok(), "{p}"); }
+        for (p, a) in [("/bin/sh", json!([])), ("../fuori", json!([])), ("/scelto", json!(["-c", "x"])), ("/scelto", json!(["hub", "x"])), ("/bin/sh", json!(["hub"])), ("engines/sf/stockfish", json!(["x"])), ("/mio/motore", json!(["-y"])), ("tmp/x", json!([]))] { assert!(try_one(p, a).is_err(), "{p}"); }
         assert!(may_list(d, &old, &picked, &json!({ "engines": [], "lc0": { "path": "/bin/sh" } })).is_err());
     }
     #[test]

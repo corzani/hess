@@ -1,5 +1,6 @@
 //! Avvia i motori e passa righe di testo. Di scacchi qui non si sa nulla.
-use crate::{files::{inside, programs, saved}, App};
+use crate::{files::{inside, plain, programs, saved}, App};
+use std::collections::HashSet;
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
@@ -29,9 +30,7 @@ pub type Shared = Arc<Mutex<Engines>>;
 
 #[tauri::command(async)]
 pub fn engine_start(app: State<App>, shared: State<Shared>, path: PathBuf, args: Vec<String>, on: Channel<Event>) -> Result<u32, String> {
-    // Solo motori scaricati da noi (anche durante il collaudo), scelti dall'utente, o già in elenco con quegli argomenti.
-    let ours = args.is_empty() && (inside(&app.dir, &path, &["engines", "tmp"]) || app.picked.lock().unwrap().contains(&path));
-    if !ours && !programs(&app.dir, &saved(&app.dir)).iter().any(|(p, a)| *p == path && (a.is_empty() && args.is_empty() || *a == args)) {
+    if !may_start(&app.dir, &app.picked.lock().unwrap(), &programs(&app.dir, &saved(&app.dir)), &path, &args) {
         return Err("motore non in elenco".into());
     }
     let mut cmd = Command::new(&path);
@@ -42,6 +41,12 @@ pub fn engine_start(app: State<App>, shared: State<Shared>, path: PathBuf, args:
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000); // niente finestra nera
     start(shared.inner(), cmd, move |e| { let _ = on.send(e); })
+}
+/// Solo motori scaricati da noi (anche durante il collaudo) o scelti dall'utente, con gli argomenti dell'app,
+/// oppure già in elenco con quegli argomenti.
+fn may_start(dir: &std::path::Path, picked: &HashSet<PathBuf>, listed: &HashSet<(PathBuf, Vec<String>)>, path: &PathBuf, args: &[String]) -> bool {
+    let ours = plain(args) && (inside(dir, path, &["engines", "tmp"]) || picked.contains(path));
+    ours || listed.iter().any(|(p, a)| p == path && a == args)
 }
 fn start(shared: &Shared, mut cmd: Command, on: impl Fn(Event) + Send + 'static) -> Result<u32, String> {
     let mut s = shared.lock().unwrap(); // prima di avviare: così la chiusura o lo vede in elenco o lo impedisce
@@ -138,6 +143,15 @@ mod tests {
         let id = start(shared, cmd, move |e| { let _ = tx.send(e); }).unwrap();
         let pid = shared.lock().unwrap().procs[&id].lock().unwrap().id();
         (id, pid, rx)
+    }
+    #[test]
+    fn si_avviano_solo_i_motori_permessi_e_scan_col_suo_argomento() {
+        let d = std::path::Path::new("/dati");
+        let picked = HashSet::from([PathBuf::from("/scelto/scan")]);
+        let listed = HashSet::from([(PathBuf::from("/mio/motore"), vec!["-x".to_string()])]);
+        let ok = |p: &str, a: &[&str]| may_start(d, &picked, &listed, &PathBuf::from(p), &a.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        for (p, a) in [("/scelto/scan", &[][..]), ("/scelto/scan", &["hub"][..]), ("/dati/engines/x/sf", &[][..]), ("/dati/tmp/scan", &["hub"][..]), ("/mio/motore", &["-x"][..])] { assert!(ok(p, a), "{p} {a:?}"); }
+        for (p, a) in [("/bin/sh", &[][..]), ("/bin/sh", &["hub"][..]), ("/scelto/scan", &["-c", "x"][..]), ("/scelto/scan", &["hub", "x"][..]), ("/mio/motore", &[][..]), ("/dati/nets/x", &[][..])] { assert!(!ok(p, a), "{p} {a:?}"); }
     }
     fn running(pid: u32) -> bool { std::path::Path::new(&format!("/proc/{pid}")).exists() }
     fn exit(rx: &mpsc::Receiver<Event>) -> String { loop { if let Event::Exit(w) = rx.recv_timeout(Duration::from_secs(5)).unwrap() { return w; } } }

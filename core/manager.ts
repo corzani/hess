@@ -317,9 +317,12 @@ export class Manager extends EventEmitter {
         await probe(path, o.args, { search: true, game: o.game, dialect: o.dialect });
         this.reg.put({ id: `custom-${randomId(4)}`, name, path, ...o, args: o.args.length ? o.args : undefined });
       };
-      // Scan si riconosce dal nome o dal suo scan.ini: niente attese per gli altri protocolli.
-      if (/scan/i.test(basename(path)) || exists(join(dirname(path), 'scan.ini'))) {
-        if (await asOther('hub').then(() => true, () => false)) return;
+      // Scan si riconosce dal nome: niente attese per gli altri protocolli. (Non dal suo scan.ini: nell'app
+      // "exists" risponde sì finché Rust non ha controllato, e ogni file scelto sembrerebbe Scan.)
+      if (/scan/i.test(basename(path))) {
+        const err = await asOther('hub').then(() => null, (e: Error) => e);
+        if (!err) return;
+        throw new Error(`sembra Scan, ma non risponde come motore Hub (${err.message})`);
       }
       let first: Error | null = null;
       const uci = await probe(path, [], { search: false, helloMs: 5_000 }).catch((e: Error) => { first = e; return null; });
