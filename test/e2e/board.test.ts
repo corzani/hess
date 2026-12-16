@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { fake, logOf, maias, tmp } from '../support/util.ts';
-import { launch, loadText, move, moves, tab, verdict } from './app.ts';
+import { fake, logOf, maias, tmp, until } from '../support/util.ts';
+import { launch, loadText, move, moves, pickGame, tab, verdict } from './app.ts';
 
 const opt = { timeout: 60_000 };
 
@@ -154,16 +154,27 @@ test('alla riapertura ritrova partita e scelte', opt, async t => {
   const { p } = await launch(t, { dir: one.dir });
   assert.deepEqual(await moves(p), ['1.e4', 'c5']); assert.equal(await p.getByLabel('Linee').inputValue(), '5');
 });
-test('Fischer Random: nuova partita col numero, il motore la analizza, e si arrocca portando il re sulla torre', opt, async t => {
-  const log = join(tmp(), 'l'), { p } = await launch(t, { engines: [fake('sf', 'Stockfish 19', '--log', log)] });
-  await p.getByRole('button', { name: '960', exact: true }).click();
-  await p.getByLabel('Numero della posizione (0–959)').fill('1000'); assert.ok(await p.getByRole('button', { name: 'Inizia', exact: true }).isDisabled());
-  await p.getByLabel('Numero della posizione (0–959)').fill('959'); await p.getByRole('button', { name: 'Inizia', exact: true }).click();
-  await p.locator('.names', { hasText: 'Fischer Random n. 959' }).waitFor();
+test('Fischer Random si sceglie all\'avvio: partita sua, «Nuova» a caso, numero a scelta, il motore la analizza, arrocco col re sulla torre', opt, async t => {
+  const log = join(tmp(), 'l'), { p } = await launch(t, { engines: [fake('sf', 'Stockfish 19', '--log', log)], variant: '960' });
+  const number = async () => Number(/n\. (\d+)/.exec(await p.locator('.names', { hasText: 'Fischer Random n.' }).innerText())![1]);
+  const first = await number();
+  assert.ok(first >= 0 && first <= 959 && first !== 518);
   // Il finto motore, come Stockfish, esce se riceve il 960 senza UCI_Chess960: qui deve pensare.
   await p.locator('.engine ol > li').first().waitFor();
   assert.ok(logOf(log).includes('setoption name UCI_Chess960 value true'));
-  assert.ok(logOf(log).some(l => l.startsWith('position fen rkrnnqbb/pppppppp/8/8/8/8/PPPPPPPP/RKRNNQBB w KQkq - 0 1')));
+  // «Nuova» ne dà un'altra a caso (se per caso esce la stessa, si riprova).
+  await until(async () => { await p.getByRole('button', { name: 'Nuova', exact: true }).click(); return await number() !== first; }, 'nuova posizione');
+  await p.getByRole('button', { name: 'Scegli numero' }).click();
+  await p.getByLabel('Numero della posizione (0–959)').fill('1000'); assert.ok(await p.getByRole('button', { name: 'Inizia', exact: true }).isDisabled());
+  await p.getByLabel('Numero della posizione (0–959)').fill('959'); await p.getByRole('button', { name: 'Inizia', exact: true }).click();
+  assert.equal(await number(), 959);
+  await until(() => logOf(log).some(l => l.startsWith('position fen rkrnnqbb/pppppppp/8/8/8/8/PPPPPPPP/RKRNNQBB w KQkq - 0 1')), 'posizione 959 al motore');
+  // Gli scacchi classici hanno la loro partita, senza nulla del 960; tornando, la 959 è ancora lì.
+  await p.getByRole('button', { name: 'Cambia gioco' }).click(); await pickGame(p, 'chess', 'standard');
+  assert.equal(await p.locator('.names', { hasText: 'Fischer Random' }).count(), 0);
+  assert.equal(await p.getByRole('button', { name: 'Scegli numero' }).count(), 0);
+  await p.getByRole('button', { name: 'Cambia gioco' }).click(); await pickGame(p, 'chess', '960');
+  assert.equal(await number(), 959);
   // Re in b1, torri in a1 e h1: re sulla torre h1 = arrocco corto; b1c1 resterebbe una mossa del re.
   await loadText(p, 'rk5r/pppppppp/8/8/8/8/PPPPPPPP/RK5R w KQkq - 0 1');
   await move(p, 'b1', 'h1');

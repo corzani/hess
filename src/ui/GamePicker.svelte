@@ -1,7 +1,7 @@
 <script lang="ts">
   import { GAMES, type GameDef, type GameId } from '../../shared/games';
   import { loadFfish } from '../lib/ffish';
-  import { lastGame, s } from '../lib/session.svelte';
+  import { lastGame, lastVariant, s } from '../lib/session.svelte';
   import { dragBar } from '../lib/winbar';
   import WinButtons from './WinButtons.svelte';
 
@@ -12,20 +12,42 @@
   const focus = (el: HTMLElement, on: boolean) => { if (on) el.focus(); };
 
   let loading = $state<GameId | null>(null), failed = $state('');
+  /** Secondo passo: il gioco scelto, se ha varianti. */
+  let picked = $state<GameDef | null>(null);
   /** Le regole di xiangqi e shogi stanno in ffish (WebAssembly): si caricano la prima volta che servono. */
-  async function open(g: GameDef) {
+  async function open(g: GameDef, variant?: string) {
+    if (g.variants && !variant) { picked = g; return; }
     failed = '';
     try {
       if (g.ffish) { loading = g.id; await loadFfish(); }
-      s.choose(g.id);
+      s.choose(g.id, variant);
     } catch (e) { failed = `Non riesco a caricare le regole di ${g.name}: ${(e as Error).message}`; }
     finally { loading = null; }
   }
+  const back = () => { const g = picked; picked = null; queueMicrotask(() => document.querySelector<HTMLElement>(`.picker [data-game="${g?.id}"]`)?.focus()); };
 </script>
 
+<svelte:window onkeydown={e => { if (e.key === 'Escape' && picked) back(); }} />
 <div class="picker" class:titled={titleBar}>
   {#if titleBar}<header use:dragBar={titleBar}><span class="app">Scacchiera di analisi</span><WinButtons /></header>{/if}
   <main>
+    {#if picked}
+      {@const g = picked}
+      {@const lastV = lastVariant(g.id)}
+      <h1>{g.name}: quale variante?</h1>
+      <ul>
+        {#each g.variants ?? [] as v (v.id)}
+          <li>
+            <button class="game" data-variant={v.id} class:last={v.id === lastV} disabled={!!loading} onclick={() => open(g, v.id)} use:focus={v.id === lastV}>
+              <span class="icon" aria-hidden="true">{v.icon}</span>
+              <span class="name">{v.name}</span>
+              <span class="blurb">{v.blurb}</span>
+            </button>
+          </li>
+        {/each}
+      </ul>
+      <button class="quiet" onclick={back}>← Indietro</button>
+    {:else}
     <h1>A che cosa giochi?</h1>
     <ul>
       {#each GAMES as g (g.id)}
@@ -38,6 +60,7 @@
         </li>
       {/each}
     </ul>
+    {/if}
     {#if failed}<p class="bad" role="alert">{failed}</p>{/if}
     <p class="muted">Lo puoi cambiare quando vuoi con il pulsante a quattro quadrati, in alto.</p>
   </main>

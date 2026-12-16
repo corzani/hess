@@ -4,7 +4,7 @@
   import { engineArrows } from './lib/arrows';
   import { insights, judgeGame, refuted, type Glyph } from './lib/insight';
   import { nameOf, writeTree } from './lib/tree';
-  import { chess960Number, chess960Start, random960 } from '../shared/games/chess';
+  import { chess960Number, chess960Start } from '../shared/games/chess';
   import { s, type Tab } from './lib/session.svelte';
   import GamePicker from './ui/GamePicker.svelte';
   import Board from './ui/Board.svelte';
@@ -72,13 +72,13 @@
   const ending = $derived(end ? `${end.why}: ${end.winner ? `vince il ${s.def.sides[end.winner].toLowerCase()}` : 'patta'}.` : '');
 
   function load(t: string) { if (s.load(t)) { importing = false; text = ''; } }
-  // Fischer Random: numero scelto, o a caso se il campo è vuoto.
+  // Fischer Random: «Nuova» ne dà una a caso; qui se ne sceglie una col numero (vuoto = a caso).
   let fr = $state(false), frNo = $state<number | null>(null);
   const frOk = $derived(frNo === null || (Number.isInteger(frNo) && frNo >= 0 && frNo <= 959));
   const frNow = $derived(s.game === 'chess' ? chess960Number(s.tree.root.fen) : null);
   function start960() {
     if (!frOk) return;
-    s.reset(chess960Start(frNo ?? random960())); fr = false; frNo = null;
+    s.reset(frNo === null ? undefined : chess960Start(frNo)); fr = false; frNo = null;
   }
   async function copy(t: string, what: string) {
     try { await navigator.clipboard.writeText(t); toast = `${what} copiato`; } catch { toast = 'Copia non riuscita'; }
@@ -140,7 +140,7 @@
         <button aria-pressed={s.active.includes(e.id)} disabled={!e.available} onclick={() => s.toggle(e.id)} title={e.available ? '' : 'File non trovato: apri Gestisci motori'}>
           <i class="dot" style:background="var(--e{e.slot})"></i>{e.name}</button>
       {/each}
-      <button class="quiet gear" onclick={() => s.leave()} aria-label="Cambia gioco" title="Cambia gioco: {s.def.name}">
+      <button class="quiet gear" onclick={() => s.leave()} aria-label="Cambia gioco" title="Cambia gioco: {s.def.name}{s.vdef && s.vdef !== s.def.variants?.[0] ? ` (${s.vdef.name})` : ''}">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1"/></svg>
       </button>
       <button class="quiet gear" onclick={() => s.openManager()} aria-label="Gestisci motori" title="Gestisci motori: installa, aggiorna, impostazioni">
@@ -219,7 +219,6 @@
         <button class="quiet" onclick={() => copy(writeTree(s.tree), s.game === 'draughts' ? 'PDN' : 'PGN')}>{s.game === 'draughts' ? 'Copia PDN' : 'Copia PGN'}</button>
         <button class="quiet" onclick={() => copy(s.rules.shareFen?.(s.node.fen) ?? s.node.fen, s.rules.shareFen ? 'SFEN' : 'FEN')}>{s.rules.shareFen ? 'Copia SFEN' : 'Copia FEN'}</button>
         {#if !s.match}<button class="quiet" onclick={() => s.reset()}>Nuova</button>{/if}
-        {#if !s.match && s.game === 'chess'}<button class="quiet" onclick={() => (fr = !fr)} aria-expanded={fr} title="Nuova partita di Fischer Random (Chess960)">960</button>{/if}
         {#if toast}<span class="muted small" role="status">{toast}</span>{/if}
       </header>
       {#if importing && !s.match}
@@ -228,14 +227,17 @@
           <button class="primary" disabled={!text.trim()} onclick={() => load(text)}>Carica</button>
         </div>
       {/if}
-      {#if fr && !s.match && s.game === 'chess'}
+      {#if fr && !s.match && s.variant === '960'}
         <div class="import fr">
           <label>Fischer Random, posizione n. <input type="number" min="0" max="959" step="1" bind:value={frNo} placeholder="a caso" aria-label="Numero della posizione (0–959)" onkeydown={e => e.key === 'Enter' && start960()}></label>
           <button class="primary" disabled={!frOk} onclick={start960}>Inizia</button>
           <p class="muted small">Vuoto: una a caso. L’arrocco si fa portando il re sulla torre.</p>
         </div>
       {/if}
-      {#if frNow !== null && frNow !== 518}<p class="names">Fischer Random n. {frNow}</p>{/if}
+      {#if frNow !== null && frNow !== 518}
+        <p class="names">Fischer Random n. {frNow}
+          {#if s.variant === '960' && !s.match}<button class="bare link" onclick={() => (fr = !fr)} aria-expanded={fr}>Scegli numero</button>{/if}</p>
+      {/if}
       {#if s.games.length}
         <select class="games" aria-label="Partita" onchange={e => s.games[Number(e.currentTarget.value)].load()}>
           {#each s.games as g, i (i)}<option value={i}>{g.label}</option>{/each}</select>
@@ -294,7 +296,7 @@
   .small { font-size: 12px; } .msg { margin: 0; padding: 9px 11px; } .badt { color: var(--bad); }
   .game { display: flex; flex-direction: column; flex: 1; min-height: 0; } .game header { display: flex; flex-wrap: wrap; align-items: center; padding: 6px 8px; border-bottom: 1px solid var(--line); } .game header button { padding-inline: 6px; }
   .import { padding: 10px 14px 0; display: grid; gap: 6px; } textarea { width: 100%; background: var(--sunken); border: 1px solid var(--line); border-radius: 6px; padding: 7px; resize: vertical; }
-  .fr input { width: 7em; margin-left: 6px; } .fr p { margin: 0; }
+  .fr input { width: 7em; margin-left: 6px; } .fr p { margin: 0; } .names .link { margin-left: 8px; font-weight: 400; }
   .games { margin: 10px 14px 0; min-width: 0; } .names { margin: 10px 14px 0; font-weight: 600; }
   .extra { display: flex; flex-direction: column; flex: 0 0 clamp(240px, 44%, 400px); min-height: 0; }
   .tabs { display: flex; flex-wrap: wrap; padding: 0 6px; border-bottom: 1px solid var(--line); }
