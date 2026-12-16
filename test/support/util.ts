@@ -44,10 +44,11 @@ export const script = (name = 'Stockfish 19', ...flags: string[]) =>
   `#!/bin/sh\nexec "${process.execPath}" "${FAKE}" --name "${name}" ${flags.map(f => `"${f}"`).join(' ')}\n`;
 export function writeExe(file: string, text: string) { writeFileSync(file, text); chmodSync(file, 0o755); return file; }
 
-export async function until<T>(f: () => T | undefined | null | false, what = 'condizione', ms = 8000): Promise<T> {
+/** Aspetta che f dia un valore vero (anche una promessa: si aspetta il suo risultato). */
+export async function until<T>(f: () => T | undefined | null | false | Promise<T | undefined | null | false>, what = 'condizione', ms = 8000): Promise<T> {
   const end = Date.now() + ms;
   for (;;) {
-    const v = f();
+    const v = await f();
     if (v) return v;
     if (Date.now() > end) throw new Error(`mai avvenuto: ${what}`);
     await new Promise(r => setTimeout(r, 10));

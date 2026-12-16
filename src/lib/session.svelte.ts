@@ -2,7 +2,7 @@ import type { WinBar } from './winbar';
 import type { ClientMsg, EngineInfo, EngineStatus, ManagerState, Opponent, ReviewPoint, ServerMsg, Snapshot } from '../../shared/types.ts';
 import { fromForecast } from '../../shared/score.ts';
 import { chess } from '../../shared/games/chess.ts';
-import { gameDef, isGame, rulesFor, type GameId } from '../../shared/games/index.ts';
+import { gameDef, isGame, rulesFor, variantOf, type GameId } from '../../shared/games/index.ts';
 import { addMove, mainline, newTree, pathTo, treeFromRecord, writeTree, type GameTree, type TreeNode } from './tree.ts';
 import { lastOwnMove, outcome, pgnDate, resigned, type Match, type Result, type Side } from './play.ts';
 
@@ -16,12 +16,18 @@ export type Verdict = Extract<ServerMsg, { t: 'verify' }>;
 type Xray = Extract<ServerMsg, { t: 'xray' }>;
 type Human = Extract<ServerMsg, { t: 'human' }>;
 
-/** Dati salvati di ogni gioco; gli scacchi tengono la chiave di sempre. */
-const keyOf = (g: GameId) => (g === 'chess' ? 'chess-gui' : `chess-gui-${g}`);
+/** Dati salvati di ogni gioco e variante; gli scacchi classici tengono la chiave di sempre. */
+const keyOf = (g: GameId, v: string | null) => {
+  const base = g === 'chess' ? 'chess-gui' : `chess-gui-${g}`;
+  return v && v !== variantOf(g)!.id ? `${base}-${v}` : base;
+};
 const read = (k: string) => { try { return JSON.parse(localStorage.getItem(k) ?? '{}'); } catch { return {}; } };
 /** l'ultimo gioco scelto, proposto alla riapertura */
 const LAST = 'chess-gui-gioco';
 export const lastGame = (): GameId => { const g = localStorage.getItem(LAST); return isGame(g) ? g : 'chess'; };
+/** l'ultima variante scelta di un gioco */
+const lastKey = (g: GameId) => `chess-gui-variante-${g}`;
+export const lastVariant = (g: GameId): string | null => variantOf(g, localStorage.getItem(lastKey(g)))?.id ?? null;
 
 const reactive = (t: GameTree) => { const r = $state(t); return r; };
 
@@ -50,6 +56,11 @@ class Session {
   auxId = $derived(this.auxes[this.tree.game] ?? null);
   hasAux = $derived(!!this.auxId && this.engines.some(e => e.id === this.auxId));
   def = $derived(gameDef(this.tree.game));
+  /** la variante aperta (null se il gioco non ne ha) */
+  variant = $state<string | null>(null);
+  vdef = $derived(this.game ? variantOf(this.game, this.variant) : null);
+  /** posizione di una partita nuova: quella della variante (Fischer Random: una a caso) o quella del gioco */
+  private fresh() { return this.vdef?.start?.() ?? this.rules.start; }
   node = $state<TreeNode>(this.tree.root);
   games = $state.raw<{ label: string; load: () => void }[]>([]);
   orientation = $state<'white' | 'black'>('white');
@@ -244,7 +255,7 @@ class Session {
   startMatch(o: { opponent: Opponent; label: string; side: Side | 'random'; fen?: string }) {
     const side: Side = o.side === 'random' ? (Math.random() < .5 ? 'white' : 'black') : o.side;
     const headers = new Map([['Event', 'Partita contro il computer'], ['Date', pgnDate()], ['White', side === 'white' ? 'Tu' : o.label], ['Black', side === 'black' ? 'Tu' : o.label]]);
-    this.games = []; this.setTree(newTree(this.rules, o.fen ?? this.rules.start, headers));
+    this.games = []; this.setTree(newTree(this.rules, o.fen ?? this.fresh(), headers));
     this.match = { opponent: o.opponent, label: o.label, side, start: this.tree.root.fen, result: null };
     this.orientation = side;
   }
@@ -269,8 +280,8 @@ class Session {
     this.match = null; this.thinking = false;
     if (review) { this.tab = 'game'; if (this.hasAux) this.startReview(400_000); }
   }
-  /** Nuova partita, dalla posizione iniziale o da quella indicata (Fischer Random). */
-  reset(fen = this.rules.start) { this.games = []; this.setTree(newTree(this.rules, fen)); }
+  /** Nuova partita, dalla posizione iniziale della variante o da quella indicata. */
+  reset(fen = this.fresh()) { this.games = []; this.setTree(newTree(this.rules, fen)); }
 
   /** Accetta indifferentemente FEN o PGN. */
   load(text: string): boolean {
@@ -308,16 +319,17 @@ class Session {
     const g = this.game;
     if (!g) return;
     const data = { active: this.active, multipv: this.multipv, movetime: this.movetime, threatOn: this.threatOn, tab: this.tab, pgn: writeTree(this.tree), match: this.match };
-    try { localStorage.setItem(keyOf(g), JSON.stringify(data)); } catch { /* spazio esaurito: pazienza */ }
+    try { localStorage.setItem(keyOf(g, this.variant), JSON.stringify(data)); } catch { /* spazio esaurito: pazienza */ }
   }
-  /** Apre un gioco con le sue preferenze e la partita lasciata l'ultima volta. */
-  choose(g: GameId) {
-    const saved = read(keyOf(g));
-    try { localStorage.setItem(LAST, g); } catch { /* pazienza */ }
+  /** Apre un gioco (e una sua variante) con le sue preferenze e la partita lasciata l'ultima volta. */
+  choose(g: GameId, v?: string) {
+    const variant = variantOf(g, v)?.id ?? null, saved = read(keyOf(g, variant));
+    try { localStorage.setItem(LAST, g); if (variant) localStorage.setItem(lastKey(g), variant); } catch { /* pazienza */ }
+    this.variant = variant;
     this.active = saved.active ?? ['stockfish']; this.multipv = saved.multipv ?? 3;
     this.movetime = saved.movetime === undefined ? 30000 : saved.movetime;
     this.threatOn = saved.threatOn ?? false; this.tab = saved.tab ?? null; this.xrayOn = false;
-    this.games = []; this.setTree(newTree(rulesFor(g)));
+    this.games = []; this.setTree(newTree(rulesFor(g), variantOf(g, variant)?.start?.()));
     if (saved.pgn && this.load(saved.pgn)) { this.last(); this.match = saved.match ?? null; }
     this.orientation = this.match?.side ?? 'white';
     this.error = '';

@@ -145,14 +145,14 @@ test('senza motori il dialogo lo dice; incollare una FEN durante la partita non 
   assert.equal((await moves(p))[0], '1.e4');
 });
 
-test('partita contro il computer da una posizione di Fischer Random, e la rivincita riparte dalla stessa', opt, async t => {
-  const { p } = await launch(t, { engines: [fake('sf', 'Stockfish 19')] });
+test('Fischer Random contro il computer: si parte da una posizione nuova a caso, e la rivincita riparte dalla stessa', opt, async t => {
+  const { p } = await launch(t, { engines: [fake('sf', 'Stockfish 19')], variant: '960' });
   await p.locator('.engine').first().waitFor();
   await p.getByRole('button', { name: 'Gioca', exact: true }).click();
   const d = p.locator('dialog[open]');
   await d.getByLabel('Avversario').selectOption('eng:sf:');
   await d.getByRole('button', { name: 'Nero', exact: true }).click();
-  await d.getByRole('button', { name: 'Fischer Random' }).click();
+  assert.equal(await d.getByRole('button', { name: 'Una nuova a caso' }).getAttribute('aria-pressed'), 'true');
   await d.getByRole('button', { name: 'Inizia', exact: true }).click();
   await p.locator('.match', { hasText: 'Tocca a te' }).waitFor();
   assert.equal((await moves(p)).length, 1, 'il computer ha giocato col bianco');

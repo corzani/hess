@@ -16,8 +16,15 @@ test('all\'avvio si sceglie il gioco: scacchi, xiangqi, shogi e dama, e nessun m
   // Tasti e FEN incollate non fanno nulla finché non si è scelto.
   await p.keyboard.press('a'); await p.waitForTimeout(500);
   assert.ok(!logOf(log).some(l => l.startsWith('go')), 'nessuna analisi prima della scelta');
-  // Il gioco dell'ultima volta ha già il fuoco: basta Invio.
+  // Il gioco dell'ultima volta ha già il fuoco: basta Invio. Gli scacchi chiedono poi la variante (Esc torna indietro).
   assert.ok(await card(p, 'chess').evaluate(e => e === document.activeElement));
+  await p.keyboard.press('Enter');
+  await p.getByText('Scacchi: quale variante?').waitFor();
+  assert.deepEqual((await p.locator('.picker [data-variant] .name').allInnerTexts()), ['Classici', 'Fischer Random']);
+  await p.keyboard.press('Escape'); await p.getByText('A che cosa giochi?').waitFor();
+  assert.ok(await card(p, 'chess').evaluate(e => e === document.activeElement), 'tornando, il fuoco è sugli scacchi');
+  await p.keyboard.press('Enter'); await p.getByText('Scacchi: quale variante?').waitFor();
+  assert.ok(await p.locator('.picker [data-variant="standard"]').evaluate(e => e === document.activeElement));
   await p.keyboard.press('Enter');
   await verdict(p).getByText('e4').first().waitFor();
   assert.ok(logOf(log).some(l => l.startsWith('go')));
@@ -44,7 +51,7 @@ test('riaprendo l\'app si torna alla scelta, e la partita degli scacchi è ancor
   const { p } = await launch(t, { dir: one.dir, game: false });
   await p.getByText('A che cosa giochi?').waitFor();
   assert.equal(await p.evaluate(() => localStorage.getItem('chess-gui-gioco')), 'chess');
-  await p.keyboard.press('Enter'); await p.locator('.boardrow').waitFor();
+  await p.keyboard.press('Enter'); await p.keyboard.press('Enter'); await p.locator('.boardrow').waitFor();
   assert.deepEqual(await moves(p), ['1.e4']);
 });
 

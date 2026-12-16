@@ -4,6 +4,7 @@ import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { ENGINES, type Release } from '../../core/catalog.ts';
 import type { Entry } from '../../core/registry.ts';
+import { gameDef, type GameId } from '../../shared/games/index.ts';
 import { tmp } from '../support/util.ts';
 import { launchTauri, type App, type Page } from './tauri.ts';
 
@@ -14,7 +15,7 @@ const bin = process.env.CHESS_APP ?? fileURLToPath(new URL('../../pronto/chess-g
 
 /** Profilo usa e getta, finestra invisibile, nessun accesso alla rete esterna. */
 /** `game: false` lascia aperta la finestra di scelta del gioco; altrimenti si sceglie quel gioco (di solito gli scacchi). */
-export async function launch(t: TestContext, o: { engines?: Omit<Entry, 'slot'>[]; dir?: string; releases?: Record<string, Release[]>; game?: string | false } = {}): Promise<App> {
+export async function launch(t: TestContext, o: { engines?: Omit<Entry, 'slot'>[]; dir?: string; releases?: Record<string, Release[]>; game?: string | false; variant?: string } = {}): Promise<App> {
   const dir = o.dir ?? tmp(), log = join(dir, 'motore.log');
   if (!o.dir) {
     writeFileSync(join(dir, 'motori.json'), JSON.stringify({ threads: 2, hash: 64, engines: (o.engines ?? []).map((e, i) => ({ ...e, args: e.args && [...e.args, '--log', log], slot: i + 1 })) }));
@@ -23,12 +24,15 @@ export async function launch(t: TestContext, o: { engines?: Omit<Entry, 'slot'>[
   }
   if (!existsSync(bin)) throw new Error(`manca ${bin}: prima npm run dist`);
   const app = await launchTauri(t, bin, dir, log);
-  if (o.game !== false) await pickGame(app.p, o.game ?? 'chess');
+  if (o.game !== false) await pickGame(app.p, o.game ?? 'chess', o.variant);
   return app;
 }
 
-export async function pickGame(p: Page, id: string) {
+/** Sceglie il gioco e, se ne ha, la variante (di solito la prima, quella normale). */
+export async function pickGame(p: Page, id: string, variant?: string) {
   await p.locator(`.picker [data-game="${id}"]`).click();
+  const list = gameDef(id as GameId).variants;
+  if (list) await p.locator(`.picker [data-variant="${variant ?? list[0].id}"]`).click();
   await p.locator('.boardrow').waitFor();
 }
 export const tab = (p: Page, name: string) => p.locator('.tabs button', { hasText: name }).click();

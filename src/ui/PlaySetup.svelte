@@ -2,7 +2,6 @@
   import type { Opponent } from '../../shared/types';
   import { SF_LEVELS, opponentLabel, type Side } from '../lib/play';
   import { s } from '../lib/session.svelte';
-  import { chess960Start, random960 } from '../../shared/games/chess';
 
   let { open = $bindable() }: { open: boolean } = $props();
   let dlg: HTMLDialogElement;
@@ -27,15 +26,15 @@
   let picked = $state(saved.who ?? '');
   const who = $derived(choices.includes(picked) ? picked : fallback);
   let side = $state<Side | 'random'>(saved.side ?? 'white');
-  let from = $state<'start' | 'here' | '960'>('start');
+  let from = $state<'start' | 'here'>('start');
+  // Nel Fischer Random si può sempre ripartire da quella sulla scacchiera, o da una nuova.
   const elsewhere = $derived(s.node.fen !== s.rules.start);
 
   function start() {
     if (!who) return;
     const opponent = parse(who);
     try { localStorage.setItem(KEY, JSON.stringify({ who, side })); } catch { /* pazienza */ }
-    const fen = from === 'here' ? s.node.fen : from === '960' ? chess960Start(random960()) : undefined;
-    s.startMatch({ opponent, label: opponentLabel(opponent, s.engines), side, fen });
+    s.startMatch({ opponent, label: opponentLabel(opponent, s.engines), side, fen: from === 'here' ? s.node.fen : undefined });
     open = false;
   }
   const SIDES = $derived<[Side | 'random', string][]>([['white', s.def.sides.white], ['black', s.def.sides.black], ['random', 'A caso']]);
@@ -71,13 +70,9 @@
     <div class="row">Giochi con il
       <div class="seg" role="group" aria-label="Colore">{#each SIDES as [v, name] (v)}<button aria-pressed={side === v} onclick={() => (side = v)}>{name}</button>{/each}</div>
     </div>
-    {#if elsewhere || s.game === 'chess'}
+    {#if elsewhere}
       <div class="row">Si parte da
-        <div class="seg" role="group" aria-label="Partenza">
-          <button aria-pressed={from === 'start'} onclick={() => (from = 'start')}>Posizione iniziale</button>
-          {#if elsewhere}<button aria-pressed={from === 'here'} onclick={() => (from = 'here')}>Questa posizione</button>{/if}
-          {#if s.game === 'chess'}<button aria-pressed={from === '960'} onclick={() => (from = '960')} title="Fischer Random: pezzi della prima traversa mescolati, una delle 960 posizioni a caso">Fischer Random</button>{/if}
-        </div>
+        <div class="seg" role="group" aria-label="Partenza"><button aria-pressed={from === 'start'} onclick={() => (from = 'start')}>{s.vdef?.start ? 'Una nuova a caso' : 'Posizione iniziale'}</button><button aria-pressed={from === 'here'} onclick={() => (from = 'here')}>Questa posizione</button></div>
       </div>
     {/if}
     <p class="note">Durante la partita analisi, frecce e suggerimenti sono spenti. Alla fine puoi farla analizzare.</p>

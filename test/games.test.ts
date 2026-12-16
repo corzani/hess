@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chess } from '../shared/games/chess.ts';
-import { GAMES, gameDef, isGame, rulesFor } from '../shared/games/index.ts';
+import { chess, chess960Number } from '../shared/games/chess.ts';
+import { GAMES, gameDef, isGame, rulesFor, variantOf } from '../shared/games/index.ts';
 import { START } from './support/util.ts';
 
 test('elenco dei giochi: scacchi, xiangqi, shogi e dama, tutti con le loro regole', () => {
@@ -69,4 +69,13 @@ test('scacchi: PGN letto e riscritto, con posizione iniziale; FEN sbagliata segn
   assert.doesNotMatch(chess.writeGame({ headers: new Map(), start: START, moves: [] }), /FEN/);
   const two = chess.readGames('[FEN "x"]\n\n1. e4 *\n\n[White "B"]\n\n1. d4 *');
   assert.deepEqual(two.map(x => x.start), [null, START]);
+});
+
+test('varianti: gli scacchi hanno Classici e Fischer Random (che parte da una delle 960, mai la normale); gli altri giochi nessuna', () => {
+  assert.deepEqual(gameDef('chess').variants!.map(v => v.id), ['standard', '960']);
+  assert.equal(variantOf('chess')!.id, 'standard'); assert.equal(variantOf('chess', 'boh')!.id, 'standard');
+  assert.equal(variantOf('chess', 'standard')!.start, undefined, 'i classici partono dalla posizione di sempre');
+  const fr = variantOf('chess', '960')!;
+  for (let i = 0; i < 50; i++) { const n = chess960Number(fr.start!()); assert.ok(n !== null && n !== 518, String(n)); }
+  for (const g of ['xiangqi', 'shogi', 'draughts'] as const) assert.equal(variantOf(g, '960'), null);
 });
