@@ -5,7 +5,7 @@ import { GAMES, gameDef, isGame, rulesFor, variantOf } from '../shared/games/ind
 import { START } from './support/util.ts';
 
 test('elenco dei giochi: scacchi, xiangqi, shogi e dama, tutti con le loro regole', () => {
-  assert.deepEqual(GAMES.map(g => g.id), ['chess', 'xiangqi', 'shogi', 'draughts']);
+  assert.deepEqual(GAMES.filter(g => !g.parent).map(g => g.id), ['chess', 'xiangqi', 'shogi', 'draughts']);
   assert.deepEqual([gameDef('draughts').size, gameDef('draughts').maia, gameDef('draughts').ffish], [{ files: 10, ranks: 10 }, false, undefined]);
   assert.equal(rulesFor('chess'), chess);
   for (const g of GAMES) assert.equal(rulesFor(g.id).id, g.id);
@@ -71,8 +71,8 @@ test('scacchi: PGN letto e riscritto, con posizione iniziale; FEN sbagliata segn
   assert.deepEqual(two.map(x => x.start), [null, START]);
 });
 
-test('varianti: gli scacchi hanno Classici e Fischer Random (che parte da una delle 960, mai la normale); gli altri giochi nessuna', () => {
-  assert.deepEqual(gameDef('chess').variants!.map(v => v.id), ['standard', '960']);
+test('varianti: gli scacchi hanno Classici, Fischer Random (che parte da una delle 960, mai la normale) e quelle di Lichess; gli altri giochi nessuna', () => {
+  assert.deepEqual(gameDef('chess').variants!.map(v => v.id).slice(0, 2), ['standard', '960']);
   assert.equal(variantOf('chess')!.id, 'standard'); assert.equal(variantOf('chess', 'boh')!.id, 'standard');
   assert.equal(variantOf('chess', 'standard')!.start, undefined, 'i classici partono dalla posizione di sempre');
   const fr = variantOf('chess', '960')!;

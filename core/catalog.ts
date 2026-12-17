@@ -1,4 +1,5 @@
 /** Cosa si può installare e da dove. Solo fonti ufficiali dei rispettivi progetti. */
+import { LICHESS } from '../shared/games/lichess.ts';
 import type { Dialect } from '../shared/games/dialect.ts';
 import type { GameId } from '../shared/games/types.ts';
 export interface CpuTarget { platform: string; arch: string; /** null = sconosciute (Windows, macOS): si prova e si collauda */ flags: Set<string> | null }
@@ -113,6 +114,14 @@ export const ENGINES: CatalogEngine[] = [
     builds: FAIRY,
     unsupported: { darwin: 'Il progetto non pubblica una versione per macOS.' },
   },
+  // Le varianti degli scacchi di Lichess: sempre lo stesso file, con UCI_Variant uguale al nome del gioco.
+  ...LICHESS.map((v): CatalogEngine => ({
+    id: `fairy-${v}`, name: 'Fairy-Stockfish', repo: 'fairy-stockfish/Fairy-Stockfish', license: 'GPL-3.0', game: v, dialect: { variant: v }, same: 'fairy',
+    about: 'Lo Stockfish delle varianti: conosce questa e molte altre, con la valutazione classica. Può giocare a forza ridotta. Lo stesso file serve per tutte le varianti, per lo xiangqi e per lo shogi.',
+    exe: /^fairy-stockfish/,
+    builds: FAIRY,
+    unsupported: { darwin: 'Il progetto non pubblica una versione per macOS.' },
+  })),
 ];
 export const exeOf = (c: CatalogEngine, t: CpuTarget): RegExp => c.exe instanceof RegExp ? c.exe : c.exe[platformKey(t)] ?? /^$/;
 

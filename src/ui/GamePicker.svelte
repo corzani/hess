@@ -1,26 +1,29 @@
 <script lang="ts">
-  import { GAMES, type GameDef, type GameId } from '../../shared/games';
+  import { gameDef, TOP_GAMES, type GameDef, type GameId, type VariantDef } from '../../shared/games';
   import { loadFfish } from '../lib/ffish';
   import { lastGame, lastVariant, s } from '../lib/session.svelte';
   import { dragBar } from '../lib/winbar';
   import WinButtons from './WinButtons.svelte';
 
   const titleBar = window.engineBridge?.bar;
-  const last = lastGame();
+  // L'ultimo gioco può essere una variante (crazyhouse…): in prima pagina conta il suo gioco.
+  const last = gameDef(lastGame()).parent ?? lastGame();
   /** Un pezzo tipico di ogni gioco, come immagine della scheda. */
-  const ICON: Record<GameId, string> = { chess: '♞', xiangqi: '馬', shogi: '王', draughts: '⛂' };
+  const ICON: Partial<Record<GameId, string>> = { chess: '♞', xiangqi: '馬', shogi: '王', draughts: '⛂' };
   const focus = (el: HTMLElement, on: boolean) => { if (on) el.focus(); };
 
   let loading = $state<GameId | null>(null), failed = $state('');
   /** Secondo passo: il gioco scelto, se ha varianti. */
   let picked = $state<GameDef | null>(null);
   /** Le regole di xiangqi e shogi stanno in ffish (WebAssembly): si caricano la prima volta che servono. */
-  async function open(g: GameDef, variant?: string) {
-    if (g.variants && !variant) { picked = g; return; }
+  async function open(g: GameDef, v?: VariantDef) {
+    if (g.variants && !v) { picked = g; return; }
     failed = '';
     try {
       if (g.ffish) { loading = g.id; await loadFfish(); }
-      s.choose(g.id, variant);
+      // Una variante con regole sue è un gioco a sé; le altre (Fischer Random) sono una partenza diversa.
+      if (v?.game) s.choose(v.game, undefined, { family: g.id, variant: v.id });
+      else s.choose(g.id, v?.id);
     } catch (e) { failed = `Non riesco a caricare le regole di ${g.name}: ${(e as Error).message}`; }
     finally { loading = null; }
   }
@@ -35,10 +38,10 @@
       {@const g = picked}
       {@const lastV = lastVariant(g.id)}
       <h1>{g.name}: quale variante?</h1>
-      <ul>
+      <ul class="variants">
         {#each g.variants ?? [] as v (v.id)}
           <li>
-            <button class="game" data-variant={v.id} class:last={v.id === lastV} disabled={!!loading} onclick={() => open(g, v.id)} use:focus={v.id === lastV}>
+            <button class="game" data-variant={v.id} class:last={v.id === lastV} disabled={!!loading} onclick={() => open(g, v)} use:focus={v.id === lastV}>
               <span class="icon" aria-hidden="true">{v.icon}</span>
               <span class="name">{v.name}</span>
               <span class="blurb">{v.blurb}</span>
@@ -50,7 +53,7 @@
     {:else}
     <h1>A che cosa giochi?</h1>
     <ul>
-      {#each GAMES as g (g.id)}
+      {#each TOP_GAMES as g (g.id)}
         <li>
           <button class="game" data-game={g.id} class:last={g.id === last} disabled={!!loading} aria-busy={loading === g.id} onclick={() => open(g)} use:focus={g.id === last}>
             <span class="icon" aria-hidden="true">{ICON[g.id]}</span>
@@ -79,6 +82,10 @@
   .game.last:not(:disabled) { border-color: var(--accent); }
   .game:disabled { cursor: default; opacity: .6; }
   .icon { font-size: 64px; line-height: 1.1; }
+  /* Le varianti sono tante: schede più piccole, su più righe. */
+  .variants { max-width: 1000px; }
+  .variants .game { width: 180px; min-height: 160px; padding: 14px 12px; }
+  .variants .icon { font-size: 42px; }
   .name { font-size: 18px; font-weight: 650; }
   .blurb { color: var(--ink2); font-size: 13px; }
   .muted { color: var(--ink2); margin: 0; } .bad { color: var(--bad); margin: 0; }

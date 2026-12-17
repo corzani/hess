@@ -20,7 +20,7 @@ function find(steps: Step[]): Element[] {
   const ok = (s: string, t: Text, exact?: boolean) => typeof t !== 'string' ? new RegExp(t.re, t.flags).test(s) : exact ? s === norm(t) : s.toLowerCase().includes(norm(t).toLowerCase());
   const under = (root: ParentNode, css: string) => [...root.querySelectorAll(css)];
   const label = (e: Element) => norm(e.getAttribute('aria-label')) || norm([...((e as HTMLInputElement).labels ?? [])].map(l => l.textContent).join(' '));
-  const ROLE: Record<string, string> = { button: 'button, [role=button]', heading: 'h1, h2, h3, h4, h5, h6', dialog: 'dialog, [role=dialog]' };
+  const ROLE: Record<string, string> = { button: 'button, [role=button]', heading: 'h1, h2, h3, h4, h5, h6', dialog: 'dialog, [role=dialog]', group: '[role=group], fieldset' };
   const run = (list: Step[], root: ParentNode): Element[] => {
     let cur: ParentNode[] = [root];
     for (const s of list) {
@@ -60,6 +60,11 @@ class Driver {
   }
   keys(...k: string[]) {
     return this.call('POST', '/actions', { actions: [{ type: 'key', id: 'keys', actions: k.flatMap(x => [{ type: 'keyDown', value: KEYS[x] ?? x }, { type: 'keyUp', value: KEYS[x] ?? x }]) }] });
+  }
+  /** Preme in un punto, si sposta a passi e rilascia nell'altro: un trascinamento vero. */
+  drag(x1: number, y1: number, x2: number, y2: number) {
+    const at = (f: number) => ({ type: 'pointerMove', duration: 30, x: Math.round(x1 + (x2 - x1) * f), y: Math.round(y1 + (y2 - y1) * f) });
+    return this.call('POST', '/actions', { actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [{ ...at(0), duration: 0 }, { type: 'pointerDown', button: 0 }, at(.25), at(.5), at(.75), at(1), { type: 'pointerUp', button: 0 }] }] });
   }
   pointer(x: number, y: number, click: boolean) {
     return this.call('POST', '/actions', { actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [{ type: 'pointerMove', duration: 0, x: Math.round(x), y: Math.round(y) }, ...(click ? [{ type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 }] : [])] }] });
@@ -135,7 +140,7 @@ function page(d: Driver) {
     waitForFunction: <A = undefined>(f: (arg: A) => unknown, arg?: A) => d.until(String(f), () => d.js(f, arg)),
     waitForTimeout: async (ms: number) => { await sleep(ms); url = await d.call('GET', '/url'); },
     url: () => url,
-    mouse: { move: (x: number, y: number) => d.pointer(x, y, false), click: (x: number, y: number) => d.pointer(x, y, true) },
+    mouse: { move: (x: number, y: number) => d.pointer(x, y, false), click: (x: number, y: number) => d.pointer(x, y, true), drag: (x1: number, y1: number, x2: number, y2: number) => d.drag(x1, y1, x2, y2) },
     keyboard: { press: (k: string) => d.keys(k) },
     /** foto della pagina, in PNG: per guardare com'è venuta */
     screenshot: async (file: string) => writeFileSync(file, Buffer.from(await d.call('GET', '/screenshot') as string, 'base64')),

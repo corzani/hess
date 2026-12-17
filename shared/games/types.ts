@@ -1,6 +1,8 @@
 /** Ciò che l'app deve sapere di un gioco (scacchi, xiangqi, shogi…): regole, notazione, formati. */
 
-export type GameId = 'chess' | 'xiangqi' | 'shogi' | 'draughts';
+export type GameId = 'chess' | 'xiangqi' | 'shogi' | 'draughts'
+  // varianti degli scacchi di Lichess: giochi a sé (regole, motori e partite loro), elencati sotto gli scacchi
+  | 'crazyhouse' | 'atomic' | 'kingofthehill' | '3check' | 'horde' | 'racingkings' | 'antichess';
 /** Chi muove per primo è sempre 'white', anche dove il colore ha un altro nome. */
 export type Side = 'white' | 'black';
 
