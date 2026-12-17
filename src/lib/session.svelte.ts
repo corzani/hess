@@ -321,10 +321,17 @@ class Session {
     const data = { active: this.active, multipv: this.multipv, movetime: this.movetime, threatOn: this.threatOn, tab: this.tab, pgn: writeTree(this.tree), match: this.match };
     try { localStorage.setItem(keyOf(g, this.variant), JSON.stringify(data)); } catch { /* spazio esaurito: pazienza */ }
   }
-  /** Apre un gioco (e una sua variante) con le sue preferenze e la partita lasciata l'ultima volta. */
-  choose(g: GameId, v?: string) {
+  /**
+   * Apre un gioco (e una sua variante) con le sue preferenze e la partita lasciata l'ultima volta.
+   * `from`: il gioco è una variante di un altro (crazyhouse degli scacchi): all'avvio si ripropone quella.
+   */
+  choose(g: GameId, v?: string, from?: { family: GameId; variant: string }) {
     const variant = variantOf(g, v)?.id ?? null, saved = read(keyOf(g, variant));
-    try { localStorage.setItem(LAST, g); if (variant) localStorage.setItem(lastKey(g), variant); } catch { /* pazienza */ }
+    try {
+      localStorage.setItem(LAST, g);
+      if (variant) localStorage.setItem(lastKey(g), variant);
+      if (from) localStorage.setItem(lastKey(from.family), from.variant);
+    } catch { /* pazienza */ }
     this.variant = variant;
     this.active = saved.active ?? ['stockfish']; this.multipv = saved.multipv ?? 3;
     this.movetime = saved.movetime === undefined ? 30000 : saved.movetime;

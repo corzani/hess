@@ -5,6 +5,7 @@
   import { insights, judgeGame, refuted, type Glyph } from './lib/insight';
   import { nameOf, writeTree } from './lib/tree';
   import { chess960Number, chess960Start } from '../shared/games/chess';
+  import { checksLeft } from '../shared/games/lichess';
   import { s, type Tab } from './lib/session.svelte';
   import GamePicker from './ui/GamePicker.svelte';
   import Board from './ui/Board.svelte';
@@ -233,6 +234,10 @@
           <button class="primary" disabled={!frOk} onclick={start960}>Inizia</button>
           <p class="muted small">Vuoto: una a caso. L’arrocco si fa portando il re sulla torre.</p>
         </div>
+      {/if}
+      {#if s.game === '3check'}
+        {@const c = checksLeft(s.node.fen)}
+        {#if c}<p class="names">Scacchi da dare per vincere: Bianco {c.white} · Nero {c.black}</p>{/if}
       {/if}
       {#if frNow !== null && frNow !== 518}
         <p class="names">Fischer Random n. {frNow}

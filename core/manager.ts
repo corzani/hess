@@ -164,6 +164,7 @@ export class Manager extends EventEmitter {
     const c = ENGINES.find(e => e.id === id);
     const b = c?.builds.find(x => x.id === (buildId ?? c.builds[0].id));
     if (!c || !b) return Promise.resolve();
+    if (this.reg.data.declined?.includes(id)) this.reg.data.declined = this.reg.data.declined.filter(x => x !== id);
     return this.task(id, c.name, (t, s) => this.doInstall(c, b, t, s, newer));
   }
 
@@ -215,6 +216,7 @@ export class Manager extends EventEmitter {
     for (const x of siblings(c)) {
       const e = this.reg.data.engines.find(y => y.id === x.id);
       if (e && this.reg.abs(e.path) === exe) continue;
+      if (!e && x !== c && this.reg.data.declined?.includes(x.id)) continue; // tolto apposta da quel gioco
       try {
         const { name, noEval } = await probe(exe, [], { search: true, game: x.game, dialect: x.dialect });
         signal.throwIfAborted();
@@ -256,6 +258,14 @@ export class Manager extends EventEmitter {
   }
   /** Fairy-Stockfish installato due volte (prima che lo si condividesse fra i giochi): resta un file solo. */
   private shareCopies() {
+    // Un gioco nuovo servito da un file già installato (Fairy-Stockfish per le varianti degli scacchi):
+    // risulta subito installato, senza scaricare niente; salvo che l'utente l'abbia tolto apposta.
+    for (const c of ENGINES) {
+      if (this.reg.data.engines.some(e => e.id === c.id) || this.reg.data.declined?.includes(c.id)) continue;
+      const have = siblings(c).map(x => this.reg.data.engines.find(e => e.id === x.id)).find(e => e && this.reg.owns(e.path) && this.reg.available(e));
+      if (!have) continue;
+      this.reg.put({ id: c.id, name: have.name, path: have.path, source: c.id, version: have.version, build: have.build, game: c.game, dialect: c.dialect, noEval: have.noEval });
+    }
     for (const c of ENGINES.filter(x => x.same)) {
       const [main, dup] = [c.same!, c.id].map(id => this.reg.data.engines.find(e => e.id === id));
       if (!main || !dup || main.path === dup.path || main.version !== dup.version || main.build !== dup.build) continue;
@@ -357,6 +367,8 @@ export class Manager extends EventEmitter {
     }
     const e = this.reg.data.engines.find(x => x.id === id || (x.net && x.net === id));
     if (!e) return;
+    const c = ENGINES.find(x => x.id === e.id);
+    if (c && siblings(c).length > 1) this.reg.data.declined = [...new Set([...this.reg.data.declined ?? [], c.id])];
     this.reg.remove(e.id);
     void this.trash(e.net ? e.options!.WeightsFile : e.path);
   }

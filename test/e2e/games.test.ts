@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { dfake, fake, logOf, sfake, until, xfake } from '../support/util.ts';
-import { launch, loadText, move, moves, pickGame, verdict } from './app.ts';
+import { launch, loadText, move, moves, pickGame, square, verdict } from './app.ts';
 
 const opt = { timeout: 60_000 };
 const card = (p: Awaited<ReturnType<typeof launch>>['p'], id: string) => p.locator(`.picker [data-game="${id}"]`);
@@ -20,7 +20,7 @@ test('all\'avvio si sceglie il gioco: scacchi, xiangqi, shogi e dama, e nessun m
   assert.ok(await card(p, 'chess').evaluate(e => e === document.activeElement));
   await p.keyboard.press('Enter');
   await p.getByText('Scacchi: quale variante?').waitFor();
-  assert.deepEqual((await p.locator('.picker [data-variant] .name').allInnerTexts()), ['Classici', 'Fischer Random']);
+  assert.deepEqual((await p.locator('.picker [data-variant] .name').allInnerTexts()).slice(0, 2), ['Classici', 'Fischer Random']);
   await p.keyboard.press('Escape'); await p.getByText('A che cosa giochi?').waitFor();
   assert.ok(await card(p, 'chess').evaluate(e => e === document.activeElement), 'tornando, il fuoco è sugli scacchi');
   await p.keyboard.press('Enter'); await p.getByText('Scacchi: quale variante?').waitFor();
@@ -311,4 +311,42 @@ test('dama con il suo motore Hub: analisi, linea giocata col tasto, e una partit
   await p.waitForFunction(() => document.querySelectorAll('.moves .mv').length === 2);
   await p.locator('.match', { hasText: 'Tocca a te' }).waitFor();
   assert.equal((await moves(p))[0], '1.32-28');
+});
+
+test('varianti degli scacchi: si scelgono all\'avvio, crazyhouse coi pezzi in mano rimessi col clic, Fairy-Stockfish le analizza', opt, async t => {
+  const fz = { ...fake('fz', 'Fairy-Stockfish 14', '--variants'), game: 'crazyhouse' as const, dialect: { variant: 'crazyhouse' } };
+  const { p, log } = await launch(t, { engines: [fz, fake('sf', 'Stockfish 19')], game: false });
+  await card(p, 'chess').click(); await p.getByText('Scacchi: quale variante?').waitFor();
+  assert.deepEqual(await p.locator('.picker [data-variant] .name').allInnerTexts(),
+    ['Classici', 'Fischer Random', 'Crazyhouse', 'Atomica', 'Re della collina', 'Tre scacchi', 'Orda', 'Corsa dei re', 'Antiscacchi']);
+  await p.locator('.picker [data-variant="crazyhouse"]').click(); await p.locator('.boardrow').waitFor();
+  assert.deepEqual((await p.locator('.chips > button').allInnerTexts()).map(x => x.trim()).filter(Boolean), ['Fairy-Stockfish 14'], 'solo il motore delle varianti');
+  await p.locator('.engine ol > li').first().waitFor();
+  assert.ok(logOf(log).includes('setoption name UCI_Variant value crazyhouse'));
+  for (const [a, b] of [['e2', 'e4'], ['d7', 'd5'], ['e4', 'd5'], ['g8', 'f6']]) await move(p, a, b);
+  await p.waitForFunction(() => document.querySelectorAll('.moves .mv').length === 4);
+  const white = p.getByRole('group', { name: 'Pezzi in mano al Bianco' }), black = p.getByRole('group', { name: 'Pezzi in mano al Nero' });
+  await white.getByRole('button', { name: 'Pedone in mano: 1' }).waitFor();
+  assert.ok(await black.getByRole('button', { name: 'Pedone in mano: 0' }).isDisabled());
+  // Il pedone non si può mettere in ottava (g8 è vuota dopo Cf6): la scacchiera resta com'era.
+  await white.getByRole('button', { name: 'Pedone in mano: 1' }).click(); await p.mouse.click(...await square(p, 'g8'));
+  await p.waitForTimeout(300); assert.equal((await moves(p)).length, 4); assert.equal(await p.locator('cg-board piece').count(), 31);
+  // Lo stesso trascinandolo: chessground lo appoggerebbe lì, ma la scacchiera torna com'era.
+  const b = (await white.getByRole('button', { name: 'Pedone in mano: 1' }).boundingBox())!;
+  await p.mouse.drag(b.x + b.width / 2, b.y + b.height / 2, ...await square(p, 'g8'));
+  await p.waitForTimeout(300); assert.equal((await moves(p)).length, 4);
+  await p.waitForFunction(() => document.querySelectorAll('cg-board piece:not(.ghost)').length === 31 && ![...document.querySelectorAll('cg-board piece')].some(e => (e as HTMLElement & { cgKey?: string }).cgKey === 'g8'));
+  await white.getByRole('button', { name: 'Pedone in mano: 1' }).click(); await p.mouse.click(...await square(p, 'e6'));
+  await p.waitForFunction(() => document.querySelectorAll('.moves .mv').length === 5);
+  assert.equal((await moves(p))[4], '3.P@e6');
+  await white.getByRole('button', { name: 'Pedone in mano: 0' }).waitFor();
+  await until(() => logOf(log).some(l => / moves e2e4 d7d5 e4d5 g8f6 P@e6$/.test(l)), 'il motore riceve il pezzo rimesso');
+  // Tornando alla scelta, sugli scacchi c'è il fuoco e fra le varianti il crazyhouse.
+  await p.getByRole('button', { name: 'Cambia gioco' }).click(); await p.getByText('A che cosa giochi?').waitFor();
+  assert.ok(await card(p, 'chess').evaluate(e => e === document.activeElement));
+  await p.keyboard.press('Enter'); await p.getByText('Scacchi: quale variante?').waitFor();
+  assert.ok(await p.locator('.picker [data-variant="crazyhouse"]').evaluate(e => e === document.activeElement));
+  await p.locator('.picker [data-variant="3check"]').click(); await p.locator('.boardrow').waitFor();
+  await p.locator('.names', { hasText: 'Scacchi da dare per vincere: Bianco 3 · Nero 3' }).waitFor();
+  await verdict(p).getByText('Nessun motore installato per Tre scacchi').waitFor();
 });

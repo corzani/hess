@@ -3,7 +3,8 @@
   import { Chessground as ChessgroundX } from 'chessgroundx';
   import type { Api } from 'chessground/api';
   import type { Key } from 'chessground/types';
-  import { gameDef } from '../../shared/games';
+  import { chessBoard, gameDef } from '../../shared/games';
+  import { pocketsOf } from '../../shared/games/lichess';
   import { useXiangqiCss } from '../lib/xiangqiArt';
   import { useShogiCss } from '../lib/shogiArt';
   import { useDraughtsCss } from '../lib/draughtsArt';
@@ -26,7 +27,8 @@
   let api: Api | undefined;
   // La scacchiera si crea per un gioco e non cambia: cambiando gioco si ricrea tutta la pagina.
   const game = untrack(() => rules.id), size = gameDef(game).size;
-  const wide = game !== 'chess';
+  // Scacchi e loro varianti: chessground coi pezzi di sempre; gli altri giochi: chessgroundx.
+  const wide = !chessBoard(game);
   /** chessgroundx scrive la decima traversa come ":" (a: = a10). */
   const toKey = (sq: string) => (wide ? sq.replace('10', ':') : sq) as Key;
   const fromKey = (k: string) => (wide ? k.replace(':', '10') : k);
@@ -36,7 +38,25 @@
   /** La posizione come la legge chessgroundx (la dama ha una FEN sua). */
   const boardFen = (f: string) => rules.boardFen?.(f) ?? f;
   /** Shogi: una riga sopra e una sotto la scacchiera per i pezzi in mano. */
-  const hands = !!gameDef(game).hands, rows = size.ranks + (hands ? 2 : 0);
+  const hands = !!gameDef(game).hands;
+  /** Crazyhouse: i pezzi in mano in una riga sopra e una sotto, disegnati dalla pagina (chessground non li ha). */
+  const pockets = !!gameDef(game).pockets, rows = size.ranks + (hands || pockets ? 2 : 0);
+  const POCKET = [['p', 'pawn', 'Pedone'], ['n', 'knight', 'Cavallo'], ['b', 'bishop', 'Alfiere'], ['r', 'rook', 'Torre'], ['q', 'queen', 'Donna']] as const;
+  const inHand = $derived(pockets ? pocketsOf(fen) : null);
+  /** il pezzo in mano scelto col clic: il prossimo clic su una casa lo mette lì */
+  let drop = $state<string | null>(null);
+  $effect(() => { void fen; drop = null; });
+  const canDrop = (color: 'white' | 'black') => !frozen && !locked && color === turn;
+  function grab(e: PointerEvent, letter: string, role: string, color: 'white' | 'black') {
+    if (!canDrop(color) || e.button !== 0) return;
+    // Sempre una scelta, mai un interruttore: un trascinamento finito fuori non deve lasciarlo «acceso» al contrario.
+    drop = letter;
+    // Trascinandolo, chessground lo porta sulla scacchiera e chiama afterNewPiece.
+    api?.dragNewPiece({ role: role as never, color }, e as never);
+  }
+  const roleLetter = (role: string) => POCKET.find(p => p[1] === role)?.[0];
+  /** Rimettere un pezzo: se la mossa non è legale (pedone in prima traversa…) la scacchiera torna com'era. */
+  function dropAt(letter: string, k: Key) { drop = null; onmove(`${letter.toUpperCase()}@${k}`); setTimeout(place, 0); }
   let handTop = $state<HTMLDivElement>(), handBottom = $state<HTMLDivElement>();
   const HAND = ['p', 'l', 'n', 's', 'g', 'b', 'r'].map(r => `${r}-piece`);
   let promo = $state<{ from: string; to: string; color: 'white' | 'black'; choices: string[] } | null>(null);
@@ -70,7 +90,9 @@
   $effect(() => {
     const config = {
       animation: { duration: 140 }, premovable: { enabled: false }, highlight: { check: true, lastMove: true },
-      drawable: { brushes }, movable: { events: { after: moved } },
+      drawable: { brushes }, movable: { events: { after: moved, ...(pockets ? { afterNewPiece: (role: string, k: Key) => dropAt(roleLetter(role)!, k) } : {}) } },
+      // Pezzo in mano scelto col clic, poi la casa: si rimette lì.
+      events: pockets ? { select: (k: Key) => { if (drop) { const d = drop; drop = null; dropAt(d, k); } } } : {},
     };
     // Shogi: pezzi in mano e coordinate alla giapponese (numeri in alto, lettere a destra: notazione 1 di chessgroundx).
     // chessgroundx legge i pezzi in mano dalla posizione: gliene serve una già all'avvio.
@@ -112,8 +134,22 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="wrap" class:xq={game === 'xiangqi'} class:sh={game === 'shogi'} class:dr={game === 'draughts'} style:aspect-ratio="{size.files} / {rows}" class:frozen onpointermove={over} onpointerdowncapture={() => (hover = '')} onpointerleave={() => (hover = '')}>
   <!-- chessgroundx riscrive lo stile dei contenitori dei pezzi in mano: l'altezza la dà il contenitore esterno. -->
+  {#if pockets && inHand}
+    {#each [['top', orientation === 'white' ? 'black' : 'white'], ['bottom', orientation]] as [where, color] (where)}
+      {@const c = color as 'white' | 'black'}
+      <div class="pocket cg-wrap {where}" style:height="{100 / rows}%" role="group" aria-label="Pezzi in mano al {c === 'white' ? 'Bianco' : 'Nero'}">
+        {#each POCKET as [l, role, name] (l)}
+          {@const n = inHand[c][l] ?? 0}
+          <button class="pk" class:on={drop === l && c === turn} disabled={!n || !canDrop(c)} aria-label="{name} in mano: {n}" aria-pressed={drop === l && c === turn}
+            onpointerdown={e => n && grab(e, l, role, c)}>
+            <piece class="{role} {c}" class:none={!n}></piece>{#if n > 1}<span class="n">{n}</span>{/if}
+          </button>
+        {/each}
+      </div>
+    {/each}
+  {/if}
   {#if hands}<div class="hand top" style:height="{100 / rows}%"><div bind:this={handTop}></div></div><div class="hand bottom" style:height="{100 / rows}%"><div bind:this={handBottom}></div></div>{/if}
-  <div class="field" style:top="{hands ? 100 / rows : 0}%" style:bottom="{hands ? 100 / rows : 0}%">
+  <div class="field" style:top="{hands || pockets ? 100 / rows : 0}%" style:bottom="{hands || pockets ? 100 / rows : 0}%">
   <div class="cg" bind:this={el}></div>
   <svg class="arrows" viewBox="0 0 {size.files} {size.ranks}" aria-hidden="true">
     {#each drawn as a (a.uci + a.color)}<polygon points={path(a.points)} data-move={a.uci} data-color={a.color} fill={ink(a)} />{/each}
@@ -167,6 +203,13 @@
   .field { position: absolute; left: 0; right: 0; }
   .hand { position: absolute; left: 0; right: 0; padding: 3px 0; background: #c9a466; border-radius: 4px; box-sizing: border-box; }
   .hand.top { top: 0; } .hand.bottom { bottom: 0; }
+  .pocket { position: absolute; left: 0; right: 0; display: flex; gap: 2px; padding: 2px 0; box-sizing: border-box; }
+  .pocket.top { top: 0; } .pocket.bottom { bottom: 0; }
+  .pk { position: relative; flex: 0 0 12.5%; height: 100%; padding: 0; border: 0; border-radius: 4px; background: var(--sunken); }
+  .pk:disabled { cursor: default; } .pk.on { outline: 2px solid var(--accent); }
+  .pocket :global(piece) { position: absolute; inset: 0; width: 100%; height: 100%; transform: none; }
+  .pocket :global(piece.none) { opacity: .18; }
+  .pk .n { position: absolute; right: 2px; bottom: 0; z-index: 3; padding: 0 4px; border-radius: 8px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; }
   .frozen { outline: 3px dashed var(--accent); outline-offset: 2px; border-radius: 4px; }
   .arrows { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 4; pointer-events: none; }
   .arrows polygon { fill-opacity: .82; stroke: rgb(0 0 0 / .45); stroke-width: .018; stroke-linejoin: round; }

@@ -16,12 +16,17 @@
  * "re prende torre", e un arrocco scritto e1g1 lo fa uscire con codice 6.
  *   --usi             parla USI, come YaneuraOu: "usi"/"usiok", SFEN, mosse "7g7f" e "P*5e", tempo con "byoyomi"
  * Xiangqi (FEN con 10 traverse) e shogi (9) usano le regole di ffish: le stesse dell'app.
+ * Le varianti di Lichess (UCI_Variant crazyhouse, atomic…) quelle di chessops; senza la variante giusta
+ * una posizione con pezzi in mano o scacchi da dare lo fa uscire con codice 4.
  */
 import { appendFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { Chess } from 'chessops/chess';
+import { setupPosition } from 'chessops/variant';
 import { INITIAL_FEN, makeFen, parseFen } from 'chessops/fen';
 import { makeUci, parseUci } from 'chessops/util';
+import { normalizeMove } from 'chessops/chess';
+const normalizeVariant = (pos, m) => normalizeMove(pos, m);
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { moveFromUsi, moveToUsi, sfenFromText } from '../../shared/games/usi.ts';
@@ -47,6 +52,7 @@ const VALUES = {
   xiangqi: { p: 100, c: 450, r: 900, n: 400, b: 200, a: 200, k: 0 },
   shogi: { p: 100, l: 300, n: 300, s: 450, g: 500, b: 700, r: 800, k: 0 },
 };
+const LICHESS = ['crazyhouse', 'atomic', 'kingofthehill', '3check', 'horde', 'racingkings', 'antichess'];
 const variantOf = fen => ({ 10: 'xiangqi', 9: 'shogi' })[fen.split(' ')[0].replace(/\[.*$/, '').split('/').length];
 async function loadFfish() {
   if (ffish) return ffish;
@@ -126,7 +132,7 @@ createInterface({ input: process.stdin }).on('line', l => {
     say('option name Threads type spin default 1 min 1 max 1024');
     say('option name Hash type spin default 16 min 1 max 65536');
     if (!flag('single')) say('option name MultiPV type spin default 1 min 1 max 256');
-    if (flag('variants')) say('option name UCI_Variant type combo default chess var chess var xiangqi var shogi');
+    if (flag('variants')) say(`option name UCI_Variant type combo default chess ${['chess', 'xiangqi', 'shogi', ...LICHESS].map(v => 'var ' + v).join(' ')}`);
     say('option name UCI_Chess960 type check default false');
     say('option name UCI_ShowWDL type check default false');
     say('option name UCI_LimitStrength type check default false');
@@ -153,13 +159,15 @@ createInterface({ input: process.stdin }).on('line', l => {
       xq = { variant, fen, moves: ranks0 ? moves.map(u => shift(u, 1)) : moves };
     } else {
       xq = null;
-      pos = Chess.fromSetup(parseFen(fen).unwrap()).unwrap();
+      const rule = LICHESS.includes(opts.UCI_Variant) ? opts.UCI_Variant : 'chess';
+      if (rule === 'chess' && (fen.includes('[') || /\d\+\d/.test(fen))) { say('info string variante sbagliata'); process.exit(4); }
+      pos = rule === 'chess' ? Chess.fromSetup(parseFen(fen).unwrap()).unwrap() : setupPosition(rule, parseFen(fen).unwrap()).unwrap();
       const c960 = opts.UCI_Chess960 === 'true';
       if (!c960 && is960(pos)) { say('info string serve UCI_Chess960'); process.exit(5); }
       for (const u of moves) {
         const m = parseUci(u);
         if (c960 && pos.board.king.has(m.from) && Math.abs(m.to - m.from) === 2 && !pos.board[pos.turn].has(m.to)) { say(`info string arrocco scritto male: ${u}`); process.exit(6); }
-        pos.play(m);
+        pos.play(rule === 'chess' ? m : normalizeVariant(pos, m));
       }
     }
   } else if (w[0] === 'go') { if (xq) loadFfish().then(() => go(w)); else go(w); }

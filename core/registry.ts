@@ -21,7 +21,11 @@ export interface Entry {
   noEval?: boolean;
 }
 export interface Runtime { path: string; version?: string; build?: string }
-interface Data { threads: number; hash: number; engines: Entry[]; lc0?: Runtime }
+interface Data {
+  threads: number; hash: number; engines: Entry[]; lc0?: Runtime;
+  /** voci del catalogo che l'utente ha tolto pur avendone il file (Fairy-Stockfish per un gioco): non si rimettono da sole */
+  declined?: string[];
+}
 
 /** Elenco persistente dei motori dell'utente, nella sua cartella dati. Emette "change". */
 export class Registry extends EventEmitter {
