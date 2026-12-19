@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { num, t, tx } from '../../shared/i18n';
   import type { EngineInfo, HistoryPoint } from '../../shared/types';
   import { shortName, showScore, winPct } from '../../shared/score';
   import { nameOf } from '../lib/tree';
@@ -12,12 +13,12 @@
   const series = $derived(engines.map(e => ({ e, pts: (s.views[e.id]?.snap?.history ?? []), time: s.views[e.id]?.snap?.time ?? 0 }))
     .filter(x => x.pts.length)
     .map(x => {
-      // Prima di T0 ms è rumore: si tiene solo l'ultimo valore, portato al bordo.
+      // Before T0 ms it is noise: only the last value is kept, moved to the edge.
       const early = x.pts.filter(p => p.t < T0).at(-1);
       const pts = [...(early ? [{ ...early, t: T0 }] : []), ...x.pts.filter(p => p.t >= T0)];
       return { ...x, pts };
     }));
-  // Spazio per le etichette a destra: cresce con i nomi lunghi.
+  // Room for the labels on the right: grows with long names.
   const R = $derived(Math.min(W * .4, Math.max(92, ...series.map(q => 14 + 6.3 * (shortName(q.e, engines).length + 1 + name(q.pts.at(-1)!.move).length)))));
   const tMax = $derived(Math.max(1000, ...series.map(x => x.time)));
   const range = $derived.by(() => {
@@ -35,7 +36,7 @@
   const at = (pts: HistoryPoint[], t: number) => pts.filter(p => p.t <= t).at(-1) ?? pts[0];
   const name = (u: string) => nameOf(s.rules, s.node.fen, u);
 
-  // Etichette a destra: si distanziano per non sovrapporsi.
+  // Labels on the right: spaced out so they do not overlap.
   const labels = $derived.by(() => {
     const l = series.map(q => ({ id: q.e.id, slot: q.e.slot, text: `${shortName(q.e, engines)} ${name(q.pts.at(-1)!.move)}`, y: y(winPct(q.pts.at(-1)!.score)) })).sort((a, b) => a.y - b.y);
     for (let i = 1; i < l.length; i++) l[i].y = Math.max(l[i].y, l[i - 1].y + 13);
@@ -47,20 +48,20 @@
     const f = Math.min(1, Math.max(0, (px - L) / (W - L - R)));
     hover = T0 * Math.pow(tMax / T0, f);
   }
-  const ms = (t: number) => t < 1000 ? `${Math.round(t)} ms` : `${(t / 1000).toFixed(1)} s`;
+  const ms = (v: number) => v < 1000 ? `${Math.round(v)} ms` : `${num(v / 1000, 1)} s`;
 </script>
 
 <section class="evo">
-  <p class="cap">Vittoria del {s.def.sides.white.toLowerCase()}, in %. Ogni punto è un cambio di mossa.{#if series.some(q => q.e.human)} Maia dà un giudizio solo, perciò è piatta.{/if}</p>
+  <p class="cap">{t('WIN_FOR_WHITE_IN_EACH', { white: tx(s.def.sides.white) })}{#if series.some(q => q.e.human)} {t('MAIA_GIVES_SINGLE_JUDGEMENT_SO')}{/if}</p>
   <div class="plot" bind:clientWidth={W}>
-    <svg width={W} height={H} role="img" aria-label="Andamento della valutazione nel tempo di ricerca" onpointermove={move} onpointerleave={() => (hover = null)}>
+    <svg width={W} height={H} role="img" aria-label={t('EVALUATION_OVER_SEARCH_TIME')} onpointermove={move} onpointerleave={() => (hover = null)}>
       {#each [range[0], (range[0] + range[1]) / 2, range[1]] as v (v)}
         <line x1={L} x2={W - R} y1={y(v)} y2={y(v)} class="grid" /><text x={L - 6} y={y(v) + 4} text-anchor="end">{Math.round(v)}</text>
       {/each}
-      {#each ticks as t (t)}<text x={x(t)} y={H - 5} text-anchor="middle">{t < 1000 ? '0,1 s' : t / 1000 + ' s'}</text>{/each}
+      {#each ticks as tk (tk)}<text x={x(tk)} y={H - 5} text-anchor="middle">{tk < 1000 ? `${num(0.1, 1)} s` : tk / 1000 + ' s'}</text>{/each}
       {#each series as q (q.e.id)}
         <path d={path(q.pts, q.time)} fill="none" stroke="var(--e{q.e.slot})" stroke-width="2" stroke-linejoin="round" />
-        <!-- Chi ha già finito (Maia risponde in pochi ms) resta della sua idea: la linea prosegue fino in fondo. -->
+        <!-- Engines that have finished (Maia answers in a few ms) keep their opinion: the line runs to the end. -->
         {#if x(q.time) < W - R - 1}<line x1={x(q.time)} x2={W - R} y1={y(winPct(q.pts.at(-1)!.score))} y2={y(winPct(q.pts.at(-1)!.score))} stroke="var(--e{q.e.slot})" stroke-width="2" class="rest" data-engine={q.e.id} />{/if}
         {#each flips(q.pts) as p (p.t + p.move)}
           <circle cx={x(p.t)} cy={y(winPct(p.score))} r="4" fill="var(--e{q.e.slot})" stroke="var(--surface)" stroke-width="2" />
@@ -71,14 +72,14 @@
     </svg>
     {#if hover !== null && series.length}
       <div class="tip" style:left="{Math.min(x(hover) + 10, W - 190)}px" style:top="6px">
-        <div class="muted num">dopo {ms(hover)}</div>
+        <div class="muted num">{t('AFTER_TIME', { time: ms(hover) })}</div>
         {#each series as q (q.e.id)}
           {@const p = at(q.pts, hover)}
-          <div class="num"><i class="key" style:background="var(--e{q.e.slot})"></i><b>{showScore(p.score, q.e.human)} {name(p.move)}</b> <span class="muted">{q.e.name}, prof. {p.depth}</span></div>
+          <div class="num"><i class="key" style:background="var(--e{q.e.slot})"></i><b>{showScore(p.score, q.e.human)} {name(p.move)}</b> <span class="muted">{q.e.name}, {t('DEPTH')} {p.depth}</span></div>
         {/each}
       </div>
     {/if}
-    {#if !series.length}<p class="muted empty">Il grafico parte con l'analisi.</p>{/if}
+    {#if !series.length}<p class="muted empty">{t('CHART_STARTS_WITH_ANALYSIS')}</p>{/if}
   </div>
 </section>
 

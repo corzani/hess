@@ -13,78 +13,78 @@ test.before(() => loadFfish());
 const SFEN = 'lnsgkgsnl/1r5b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 1';
 const line = (fen: string, ...moves: string[]) => moves.reduce((f, m) => { const s = r.play(f, m); assert.ok(s, `${m} legale`); return s!.fen; }, fen);
 
-test('shogi è disponibile: Sente e Gote, 9×9 con i pezzi in mano', () => {
+test('shogi is available: Sente and Gote, 9×9 with pieces in hand', () => {
   assert.equal(rulesFor('shogi'), r);
   assert.deepEqual([gameDef('shogi').size, gameDef('shogi').sides, gameDef('shogi').hands], [{ files: 9, ranks: 9 }, { white: 'Sente', black: 'Gote' }, ['p', 'l', 'n', 's', 'g', 'b', 'r']]);
 });
 
-test('case e mosse fra Fairy-Stockfish e USI, andata e ritorno', () => {
+test('squares and moves between Fairy-Stockfish and USI, round trip', () => {
   for (const [fairy, usi] of [['c3c4', '7g7f'], ['b2h8+', '8h2b+'], ['P@e5', 'P*5e'], ['g9h8', '3a2b'], ['a1i9', '9i1a']]) {
     assert.equal(moveToUsi(fairy), usi); assert.equal(moveFromUsi(usi), fairy);
   }
   assert.equal(moveToUsi('(none)'), '(none)');
 });
 
-test('SFEN: la posizione iniziale, i pezzi in mano e il turno del Gote', () => {
+test('SFEN: the starting position, pieces in hand and Gote to move', () => {
   assert.equal(fenToSfen(S), SFEN);
   assert.equal(sfenFromText(SFEN), S);
   assert.equal(r.fen(`sfen ${SFEN}`), S);
-  const mid = line(S, 'c3c4', 'g7g6', 'b2h8+', 'g9h8'); // il Sente ha preso un alfiere, e il Gote anche
+  const mid = line(S, 'c3c4', 'g7g6', 'b2h8+', 'g9h8'); // Sente has taken a bishop, and so has Gote
   assert.match(mid, /\[Bb\] w /);
   assert.equal(fenToSfen(mid), 'lnsgkg1nl/1r5s1/pppppp1pp/6p2/9/2P6/PP1PPPPPP/7R1/LNSGKGSNL b Bb 5');
   assert.equal(r.fen(fenToSfen(mid)).split(' ').slice(0, 2).join(' '), mid.split(' ').slice(0, 2).join(' '), 'andata e ritorno');
-  // Lo SFEN non ha il contatore delle semimosse senza catture: si confrontano posizione e turno.
+  // SFEN has no counter of plies without captures: position and turn are compared.
   const gote = line(S, 'c3c4'), same = (f: string) => f.split(' ').slice(0, 2).join(' ');
   assert.equal(fenToSfen(gote).split(' ')[1], 'w'); assert.equal(same(r.fen(fenToSfen(gote))), same(gote));
   assert.equal(sfenFromText('4k4/9/9/9/9/9/9/9/4K4 b 2P3p 1'), '4k4/9/9/9/9/9/9/9/4K4[PPppp] w - - 0 1');
   assert.ok(isSfen(SFEN) && isSfen(`position sfen ${SFEN}`) && !isSfen(S));
-  assert.equal(r.shareFen!(S), SFEN, 'si copia come SFEN');
+  assert.equal(r.shareFen!(S), SFEN, 'copied as SFEN');
 });
 
-test('posizioni: si riconoscono e quelle di altri giochi si rifiutano', () => {
+test('positions: recognised, and those of other games refused', () => {
   assert.ok(r.isFen(S) && r.isFen(SFEN));
   for (const bad of ['rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPPP/RNBQKBNR w KQkq - 0 1', 'rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C5C1/9/RNBAKABNR w - - 0 1']) {
     assert.ok(!r.isFen(bad)); assert.throws(() => r.fen(bad));
   }
 });
 
-test('mosse, notazione Hodges, pezzi in mano e paracadutaggi', () => {
+test('moves, Hodges notation, pieces in hand and drops', () => {
   assert.deepEqual(r.play(S, 'c3c4')!.san, 'P-7f');
   assert.equal(r.play(S, 'c3c5'), null);
   assert.equal(r.turn(line(S, 'c3c4')), 'black');
   const mid = line(S, 'c3c4', 'g7g6', 'b2h8+', 'g9h8');
   assert.equal(r.play(line(S, 'c3c4', 'g7g6'), 'b2h8+')!.san, 'Bx2b+');
   const drops = r.dests(mid).get('B@')!;
-  assert.ok(drops.includes('e5') && !drops.includes('e1'), 'si paracaduta solo su case vuote');
+  assert.ok(drops.includes('e5') && !drops.includes('e1'), 'drops only on empty squares');
   assert.deepEqual(r.play(mid, 'B@e5')!.san, 'B*5e');
   assert.deepEqual(r.squares('B@e5'), ['e5', 'e5']); assert.deepEqual(r.squares('b2h8+'), ['b2', 'h8']);
-  assert.equal(r.fromSan(mid, 'B*5e'), 'B@e5'); assert.equal(r.fromSan(mid, 'P*5e'), null, 'pedone in mano non c\'è');
+  assert.equal(r.fromSan(mid, 'B*5e'), 'B@e5'); assert.equal(r.fromSan(mid, 'P*5e'), null, 'there is no pawn in hand');
   assert.equal(r.fromSan(S, 'P-7f'), 'c3c4'); assert.equal(r.fromSan(S, '7g7f'), 'c3c4'); assert.equal(r.fromSan(S, 'c3c4'), 'c3c4');
 });
 
-test('promozione: facoltativa nella zona, obbligata dove il pezzo non potrebbe più muovere', () => {
+test('promotion: optional in the zone, forced where the piece could no longer move', () => {
   const after = line(S, 'c3c4', 'g7g6');
   assert.deepEqual(r.promotions(after, 'b2', 'h8'), ['+', ''], 'l\'alfiere sceglie');
-  assert.deepEqual(r.promotions(S, 'c3', 'c4'), [], 'fuori dalla zona nessuna scelta');
+  assert.deepEqual(r.promotions(S, 'c3', 'c4'), [], 'outside the zone no choice');
   const pawn = 'k8/4P4/9/9/9/9/9/9/4K4[] w - - 0 1';
-  assert.deepEqual(r.promotions(pawn, 'e8', 'e9'), ['+'], 'pedone sull\'ultima traversa: per forza');
+  assert.deepEqual(r.promotions(pawn, 'e8', 'e9'), ['+'], 'pawn on the last rank: forced');
 });
 
-test('fine partita: matto, sennichite, e il pedone paracadutato non può dare matto', () => {
+test('game end: mate, sennichite, and a dropped pawn cannot give mate', () => {
   const mate = 'k8/9/1G7/9/9/9/9/9/4K4[G] w - - 0 1';
   const end = r.play(mate, 'G@b8')!;
-  assert.deepEqual(r.ending(end.fen), { winner: 'white', why: 'Scacco matto' });
-  // uchifuzume: dare matto paracadutando un pedone è vietato (qui il re non avrebbe scampo).
+  assert.deepEqual(r.ending(end.fen), { winner: 'white', why: 'CHECKMATE' });
+  // uchifuzume: giving mate by dropping a pawn is forbidden (here the king would have no escape).
   const pawn = 'kl7/9/1G7/9/9/9/9/9/4K4[P] w - - 0 1';
-  assert.equal(r.play(pawn, 'P@a8'), null); assert.ok(!r.dests(pawn).get('P@')!.includes('a8'), 'nemmeno sulla scacchiera');
-  assert.ok(r.play(pawn.replace('kl7', 'k8'), 'P@a8'), 'senza matto si può');
+  assert.equal(r.play(pawn, 'P@a8'), null); assert.ok(!r.dests(pawn).get('P@')!.includes('a8'), 'not on the board either');
+  assert.ok(r.play(pawn.replace('kl7', 'k8'), 'P@a8'), 'without mate it is allowed');
   const t = newTree(r);
   let n = t.root;
   for (let i = 0; i < 3; i++) for (const m of ['e1e2', 'e9e8', 'e2e1', 'e8e9']) n = addMove(r, n, m)!;
-  assert.deepEqual(outcome(r, [t.root, ...mainline(t.root).slice(1)].slice(0, 13)), { score: '1/2-1/2', why: 'Sennichite: quattro volte la stessa posizione' });
+  assert.deepEqual(outcome(r, [t.root, ...mainline(t.root).slice(1)].slice(0, 13)), { score: '1/2-1/2', why: 'SENNICHITE_SAME_POSITION_FOUR_TIMES' });
 });
 
-test('KIF: intestazioni, "同", promozione e paracadutaggio', () => {
+test('KIF: headers, "同", promotion and drop', () => {
   const kif = `# ---- Kifu for Windows ----
 開始日時：2024/01/02 10:00:00
 棋戦：練習
@@ -104,10 +104,10 @@ test('KIF: intestazioni, "同", promozione e paracadutaggio', () => {
   const t = treeFromRecord(r, g);
   assert.deepEqual(mainline(t.root).slice(1).map(n => n.uci), ['c3c4', 'g7g6', 'b2h8+', 'g9h8', 'B@f5']);
   assert.deepEqual(mainline(t.root).slice(1).map(n => n.san), ['P-7f', 'P-3d', 'Bx2b+', 'Sx2b', 'B*4e']);
-  assert.equal(r.readGames(kif.replace('平手', '香落ち'))[0].start, null, 'gli handicap non si leggono (ancora)');
+  assert.equal(r.readGames(kif.replace('平手', '香落ち'))[0].start, null, 'handicaps are not read (yet)');
 });
 
-test('CSA, SFEN con mosse USI, e PGN che si rilegge uguale', () => {
+test('CSA, SFEN with USI moves, and a PGN that reads back the same', () => {
   const csa = 'V2.2\nN+山田\nN-田中\nPI\n+\n+7776FU\n-3334FU\n+8822UM\n-3122GI\n+0045KA\n%TORYO\n';
   const want = ['c3c4', 'g7g6', 'b2h8+', 'g9h8', 'B@f5'];
   const [c] = r.readGames(csa);
@@ -117,10 +117,10 @@ test('CSA, SFEN con mosse USI, e PGN che si rilegge uguale', () => {
   assert.deepEqual(mainline(treeFromRecord(r, u).root).slice(1).map(n => n.uci), want);
   const out = writeTree(treeFromRecord(r, c));
   assert.match(out, /\[Variant "shogi"\]/); assert.match(out, /B\*4e/);
-  assert.equal(writeTree(treeFromRecord(r, r.readGames(out)[0])), out, 'si rilegge uguale');
+  assert.equal(writeTree(treeFromRecord(r, r.readGames(out)[0])), out, 'reads back the same');
 });
 
-test('motori USI: protocollo, SFEN, case e tempo tradotti nei due sensi', () => {
+test('USI engines: protocol, SFEN, squares and time translated both ways', () => {
   const d = { usi: true };
   assert.equal(toEngine(d, 'uci'), 'usi'); assert.equal(toEngine(d, 'ucinewgame'), 'usinewgame');
   assert.equal(toEngine(d, `position fen ${S} moves c3c4 g7g6`), `position sfen ${SFEN} moves 7g7f 3c3d`);
@@ -134,7 +134,7 @@ test('motori USI: protocollo, SFEN, case e tempo tradotti nei due sensi', () => 
   assert.equal(fromEngine(d, 'bestmove resign'), 'bestmove (none)');
 });
 
-test('frecce: un paracadutaggio si disegna sulla casa d\'arrivo, non da un\'altra parte', () => {
+test('arrows: a drop is drawn on the arrival square, not somewhere else', () => {
   const [a] = layoutArrows([{ uci: 'B@e5', color: 1, width: .2 }], false, 9, 9);
   assert.ok(a, 'disegnato');
   const xs = a.points.map(p => p[0]), ys = a.points.map(p => p[1]);

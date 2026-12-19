@@ -1,4 +1,4 @@
-//! Rete: solo HTTPS, e solo verso i siti da cui il catalogo scarica.
+//! Network: HTTPS only, and only to the sites the catalogue downloads from.
 use crate::{files::{inside, text}, App};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -13,7 +13,7 @@ const HOSTS: [&str; 4] = ["api.github.com", "github.com", "storage.lczero.org", 
 const STALL: Duration = Duration::from_secs(30);
 pub type Cancels = Mutex<HashMap<u32, Arc<AtomicBool>>>;
 
-/// Durante i test si parla solo con questo computer: nessuna prova può uscire in rete.
+/// During tests we talk only to this computer: no test can reach the network.
 pub fn allowed(url: &str, testing: bool) -> bool {
     if testing { return url.starts_with("http://127.0.0.1:"); }
     HOSTS.iter().any(|h| url.strip_prefix("https://").and_then(|u| u.strip_prefix(h)).is_some_and(|rest| rest.starts_with('/')))
@@ -26,7 +26,7 @@ fn agent(testing: bool) -> ureq::Agent {
 #[tauri::command]
 pub async fn get_json(app: State<'_, App>, url: String) -> Result<Value, String> {
     let testing = app.testing;
-    if !allowed(&url, testing) { return Err("indirizzo non permesso".into()); }
+    if !allowed(&url, testing) { return Err("address not allowed".into()); }
     tauri::async_runtime::spawn_blocking(move || {
         let mut r = agent(testing).get(&url).header("accept", "application/vnd.github+json").config().timeout_global(Some(Duration::from_secs(20))).build().call().map_err(text)?;
         let status = r.status().as_u16();
@@ -40,8 +40,8 @@ pub struct Progress { done: u64, total: u64 }
 
 #[tauri::command]
 pub async fn download(app: State<'_, App>, cancels: State<'_, Cancels>, id: u32, url: String, dest: PathBuf, sha256: Option<String>, on: Channel<Progress>) -> Result<(), String> {
-    if !allowed(&url, app.testing) { return Err("indirizzo non permesso".into()); }
-    if !inside(&app.dir, &dest, &["tmp"]) { return Err("percorso non permesso".into()); }
+    if !allowed(&url, app.testing) { return Err("address not allowed".into()); }
+    if !inside(&app.dir, &dest, &["tmp"]) { return Err("path not allowed".into()); }
     let stop = Arc::new(AtomicBool::new(false));
     cancels.lock().unwrap().insert(id, stop.clone());
     let testing = app.testing;
@@ -54,16 +54,16 @@ pub fn cancel_download(cancels: State<Cancels>, id: u32) { if let Some(c) = canc
 
 enum Step { Total(u64), Data(Vec<u8>), End }
 
-/// La lettura sta in un altro thread: se la connessione si pianta, qui ce ne accorgiamo e si può annullare comunque.
+/// Reading happens in another thread: if the connection hangs, we notice here and it can still be cancelled.
 pub fn fetch(testing: bool, url: &str, dest: &Path, sha: Option<&str>, stop: &AtomicBool, stall: Duration, progress: impl Fn(u64, u64)) -> Result<(), String> {
     let (tx, rx) = mpsc::sync_channel::<Result<Step, String>>(16);
     let from = url.to_string();
     std::thread::spawn(move || {
         let run = || -> Result<(), String> {
             let r = agent(testing).get(&from).header("accept-encoding", "identity").call().map_err(text)?;
-            if !r.status().is_success() { return Err(format!("il server ha risposto {}", r.status().as_u16())); }
+            if !r.status().is_success() { return Err(format!("the server answered {}", r.status().as_u16())); }
             let total = r.headers().get("content-length").and_then(|v| v.to_str().ok()?.parse().ok()).unwrap_or(0);
-            let gone = |_| "annullato".to_string();
+            let gone = |_| "cancelled".to_string();
             tx.send(Ok(Step::Total(total))).map_err(gone)?;
             let mut body = r.into_body().into_reader();
             let mut buf = vec![0; 64 * 1024];
@@ -72,7 +72,7 @@ pub fn fetch(testing: bool, url: &str, dest: &Path, sha: Option<&str>, stop: &At
                     Ok(0) => return tx.send(Ok(Step::End)).map_err(gone),
                     Ok(n) => tx.send(Ok(Step::Data(buf[..n].to_vec()))).map_err(gone)?,
                     Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
-                    Err(_) => return Err("download incompleto".into()),
+                    Err(_) => return Err("incomplete download".into()),
                 }
             }
         };
@@ -82,7 +82,7 @@ pub fn fetch(testing: bool, url: &str, dest: &Path, sha: Option<&str>, stop: &At
     let (mut hash, mut done, mut total) = (Sha256::new(), 0u64, 0u64);
     let (mut alive, mut shown) = (Instant::now(), None::<Instant>);
     loop {
-        if stop.load(Ordering::Relaxed) { return Err("annullato".into()); }
+        if stop.load(Ordering::Relaxed) { return Err("cancelled".into()); }
         match rx.recv_timeout(Duration::from_millis(100)) {
             Ok(Err(e)) => return Err(e),
             Ok(Ok(Step::Total(n))) => { total = n; alive = Instant::now(); }
@@ -94,16 +94,16 @@ pub fn fetch(testing: bool, url: &str, dest: &Path, sha: Option<&str>, stop: &At
                 if shown.is_none_or(|t| t.elapsed() > Duration::from_millis(100)) { progress(done, total); shown = Some(Instant::now()); }
             }
             Ok(Ok(Step::End)) => break,
-            Err(mpsc::RecvTimeoutError::Timeout) if alive.elapsed() > stall => return Err("la connessione si è fermata".into()),
+            Err(mpsc::RecvTimeoutError::Timeout) if alive.elapsed() > stall => return Err("the connection stalled".into()),
             Err(mpsc::RecvTimeoutError::Timeout) => {}
-            Err(mpsc::RecvTimeoutError::Disconnected) => return Err("download incompleto".into()),
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Err("incomplete download".into()),
         }
     }
     progress(done, total);
     file.flush().map_err(text)?;
-    if total > 0 && done != total { return Err("download incompleto".into()); }
+    if total > 0 && done != total { return Err("incomplete download".into()); }
     let got: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
-    if sha.is_some_and(|s| !s.eq_ignore_ascii_case(&got)) { return Err("il file scaricato non corrisponde alla firma SHA-256 pubblicata: scartato".into()); }
+    if sha.is_some_and(|s| !s.eq_ignore_ascii_case(&got)) { return Err("the downloaded file does not match the published SHA-256: discarded".into()); }
     Ok(())
 }
 
@@ -112,7 +112,7 @@ mod tests {
     use super::*;
     use std::net::TcpListener;
 
-    /// Risponde una volta con questi byte, poi tiene aperta la connessione per `hang`.
+    /// Answers once with these bytes, then keeps the connection open for `hang`.
     fn server(reply: Vec<u8>, hang: Duration) -> String {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/f", l.local_addr().unwrap());
@@ -126,29 +126,29 @@ mod tests {
         Ok(std::fs::read(f).unwrap())
     }
     #[test]
-    fn solo_i_siti_del_catalogo_e_solo_https() {
+    fn only_catalogue_sites_and_only_https() {
         for u in ["https://github.com/a/b", "https://api.github.com/repos/x", "https://storage.lczero.org/files/x", "https://tablebase.lichess.ovh/tables/standard/3-4-5-wdl/KRvK.rtbw"] { assert!(allowed(u, false), "{u}"); assert!(!allowed(u, true), "{u}"); }
-        for u in ["http://github.com/a", "https://github.com.cattivo.it/a", "https://github.com@cattivo.it/", "https://cattivo.it/github.com/", "https://tablebase.lichess.ovh.cattivo.it/x", "http://127.0.0.1:80/", "file:///etc/passwd"] { assert!(!allowed(u, false), "{u}"); }
-        assert!(allowed("http://127.0.0.1:4000/x", true)); assert!(!allowed("http://127.0.0.1.cattivo.it/", true));
+        for u in ["http://github.com/a", "https://github.com.evil.example/a", "https://github.com@evil.example/", "https://evil.example/github.com/", "https://tablebase.lichess.ovh.evil.example/x", "http://127.0.0.1:80/", "file:///etc/passwd"] { assert!(!allowed(u, false), "{u}"); }
+        assert!(allowed("http://127.0.0.1:4000/x", true)); assert!(!allowed("http://127.0.0.1.evil.example/", true));
     }
     #[test]
-    fn firma_giusta_sbagliata_e_risposte_storte() {
-        let ok = "HTTP/1.1 200 OK\r\ncontent-length: 4\r\nconnection: close\r\n\r\nciao";
-        assert_eq!(get(ok, 0, Some("B133A0C0E9BEE3BE20163D2AD31D6248DB292AA6DCB1EE087A2AA50E0FC75AE2"), false).unwrap(), b"ciao");
+    fn right_and_wrong_checksum_and_odd_answers() {
+        let ok = "HTTP/1.1 200 OK\r\ncontent-length: 5\r\nconnection: close\r\n\r\nhello";
+        assert_eq!(get(ok, 0, Some("2CF24DBA5FB0A30E26E83B2AC5B9E29E1B161E5C1FA7425E73043362938B9824"), false).unwrap(), b"hello");
         assert!(get(ok, 0, Some(&"0".repeat(64)), false).unwrap_err().contains("SHA-256"));
-        assert_eq!(get("HTTP/1.1 404 No\r\ncontent-length: 0\r\n\r\n", 0, None, false).unwrap_err(), "il server ha risposto 404");
-        assert_eq!(get("HTTP/1.1 200 OK\r\ncontent-length: 99\r\n\r\nciao", 0, None, false).unwrap_err(), "download incompleto");
+        assert_eq!(get("HTTP/1.1 404 No\r\ncontent-length: 0\r\n\r\n", 0, None, false).unwrap_err(), "the server answered 404");
+        assert_eq!(get("HTTP/1.1 200 OK\r\ncontent-length: 99\r\n\r\nhello", 0, None, false).unwrap_err(), "incomplete download");
     }
     #[test]
-    fn connessione_piantata_e_annullamento() {
-        let half = "HTTP/1.1 200 OK\r\ncontent-length: 99\r\n\r\nciao";
-        assert_eq!(get(half, 3000, None, false).unwrap_err(), "la connessione si è fermata");
-        assert_eq!(get(half, 3000, None, true).unwrap_err(), "annullato");
+    fn stalled_connection_and_cancelling() {
+        let half = "HTTP/1.1 200 OK\r\ncontent-length: 99\r\n\r\nhello";
+        assert_eq!(get(half, 3000, None, false).unwrap_err(), "the connection stalled");
+        assert_eq!(get(half, 3000, None, true).unwrap_err(), "cancelled");
     }
-    /// L'unica prova che esce in rete: HTTPS vero e rinvio di GitHub. A mano: scripts/costruisci.sh cargo test -- --ignored
+    /// The only test that goes online: real HTTPS and GitHub's redirect. By hand: scripts/build.sh cargo test -- --ignored
     #[test]
     #[ignore]
-    fn rete_vera() {
+    fn real_network() {
         let t = tempfile::tempdir().unwrap();
         let f = t.path().join("maia");
         let url = "https://github.com/CSSLab/maia-chess/releases/download/v1.0/maia-1500.pb.gz";

@@ -9,11 +9,11 @@ function setup(flags: string[] = [], options: Record<string, string> = {}, path 
   const log = join(tmp(), 'log'), status: [number, EngineStatus, string?][] = [], snaps: [number, Snapshot][] = [];
   const en = new AnalysisEngine(path, [FAKE, '--log', log, ...flags], options, { status: (j, s, d) => status.push(d ? [j, s, d] : [j, s]), snap: (j, s) => snaps.push([j, s]) });
   const job = (id: number, over: Partial<Job> = {}): Job => ({ id, fen: START, moves: [], black: false, multipv: 2, movetime: 100, threads: 2, hash: 32, ...over });
-  const done = (id: number) => until(() => status.some(([j, s]) => j === id && s === 'done'), `fine del job ${id}`);
+  const done = (id: number) => until(() => status.some(([j, s]) => j === id && s === 'done'), `end of job ${id}`);
   return { en, log, status, snaps, job, done };
 }
 
-test('ciclo normale: avvio, ricerca, fine, con l\'ultima fotografia completa', async () => {
+test('normal cycle: start, search, end, with the last snapshot complete', async () => {
   const t = setup();
   t.en.analyse(t.job(1)); await t.done(1);
   assert.deepEqual(t.status, [[1, 'starting'], [1, 'searching'], [1, 'done']]);
@@ -23,7 +23,7 @@ test('ciclo normale: avvio, ricerca, fine, con l\'ultima fotografia completa', a
   assert.deepEqual(t.en.caps, { multipv: true, wdl: true });
   t.en.dispose();
 });
-test('le opzioni arrivano prima della ricerca e non si ripetono se non cambiano', async () => {
+test('options arrive before the search and are not repeated unless they change', async () => {
   const t = setup([], { UCI_Elo: '1500' });
   t.en.analyse(t.job(1)); await t.done(1);
   t.en.analyse(t.job(2)); await t.done(2);
@@ -33,10 +33,10 @@ test('le opzioni arrivano prima della ricerca e non si ripetono se non cambiano'
   assert.equal(count('setoption name UCI_Elo value 1500'), 1);
   assert.equal(count('setoption name MultiPV value 2'), 1);
   assert.equal(count('setoption name MultiPV value 4'), 1);
-  assert.equal(count('uci'), 1, 'un solo processo per tutte le ricerche');
+  assert.equal(count('uci'), 1, 'a single process for every search');
   t.en.dispose();
 });
-test('tempo, infinito e nodi fissi diventano il comando go giusto', async () => {
+test('time, infinite and fixed nodes become the right go command', async () => {
   const t = setup();
   t.en.analyse(t.job(1, { nodes: 1 })); await t.done(1);
   t.en.analyse(t.job(2, { movetime: 120 })); await t.done(2);
@@ -44,47 +44,47 @@ test('tempo, infinito e nodi fissi diventano il comando go giusto', async () => 
   assert.deepEqual(logOf(t.log).filter(l => l.startsWith('go')), ['go nodes 1', 'go movetime 120', 'go infinite']);
   t.en.dispose();
 });
-test('una posizione nuova interrompe quella vecchia e non si mescolano', async () => {
+test('a new position interrupts the old one and they do not mix', async () => {
   const t = setup();
-  t.en.analyse(t.job(1, { movetime: null })); await until(() => t.snaps.length, 'prima fotografia');
+  t.en.analyse(t.job(1, { movetime: null })); await until(() => t.snaps.length, 'first snapshot');
   t.en.analyse(t.job(2, { moves: ['e2e4'], black: true })); await t.done(2);
   const from = t.snaps.findIndex(([j]) => j === 2);
   assert.ok(t.snaps.slice(from).every(([j]) => j === 2));
-  assert.ok(t.snaps.slice(from).every(([, s]) => /[78]/.test(s.lines[0].pv[0][1])), 'solo mosse del nero');
+  assert.ok(t.snaps.slice(from).every(([, s]) => /[78]/.test(s.lines[0].pv[0][1])), 'only black moves');
   t.en.dispose();
 });
-test('si insiste con chi ignora i primi stop', async () => {
+test('it insists with those that ignore the first stops', async () => {
   const t = setup(['--deaf', '3']);
   t.en.analyse(t.job(1, { movetime: null })); await until(() => t.snaps.length, 'ricerca avviata');
   t.en.stop(); await t.done(1);
   assert.ok(logOf(t.log).filter(l => l === 'stop').length >= 4);
   t.en.dispose();
 });
-test('fermato mentre si avvia: non parte nessuna ricerca', async () => {
+test('stopped while starting: no search starts', async () => {
   const t = setup(['--slow', '150']);
   t.en.analyse(t.job(1)); await sleep(30); t.en.stop(); await sleep(350);
   assert.ok(!logOf(t.log).some(l => l.startsWith('go')));
   t.en.dispose();
 });
-test('dopo un crash lo dice, e alla posizione seguente riparte da solo', async () => {
+test('after a crash it says so, and restarts by itself at the next position', async () => {
   const t = setup(['--crash-on', '4P3']);
   t.en.analyse(t.job(1, { moves: ['e2e4'], black: true }));
   await until(() => t.status.some(([, s]) => s === 'crashed'), 'crash segnalato');
-  assert.deepEqual(t.status.at(-1), [1, 'crashed', 'uscito con codice 3']);
+  assert.deepEqual(t.status.at(-1), [1, 'crashed', 'exited with code 3']);
   t.en.analyse(t.job(2)); await t.done(2);
-  assert.ok(logOf(t.log).filter(l => l === 'setoption name MultiPV value 2').length === 2, 'le opzioni si rimandano al processo nuovo');
+  assert.ok(logOf(t.log).filter(l => l === 'setoption name MultiPV value 2').length === 2, 'the options are sent again to the new process');
   t.en.dispose();
 });
-test('chiuso in qualunque momento: nessun errore, nessun processo orfano', async () => {
+test('closed at any moment: no error, no orphan process', async () => {
   for (const ms of [0, 40, 90, 150, 300]) {
     const t = setup(['--slow', '60']);
     t.en.analyse(t.job(1, { movetime: null })); await sleep(ms); t.en.dispose();
     await until(() => logOf(t.log).some(l => l.startsWith('pid')), 'processo nato');
-    await until(() => !alive(t.log).length, `processo chiuso (dopo ${ms} ms)`);
-    assert.ok(!t.status.some(([, s]) => s === 'crashed'), `dopo ${ms} ms`);
+    await until(() => !alive(t.log).length, `process closed (after ${ms} ms)`);
+    assert.ok(!t.status.some(([, s]) => s === 'crashed'), `after ${ms} ms`);
   }
 });
-test('Maia: tornare su una posizione già vista dà la stessa mossa di prima', async () => {
+test('Maia: going back to a position already seen gives the same move as before', async () => {
   const t = setup(['--maia']), best = (id: number) => t.snaps.filter(([j]) => j === id).at(-1)![1].bestmove;
   t.en.analyse(t.job(1, { nodes: 1 })); await t.done(1);
   t.en.analyse(t.job(2, { nodes: 1, moves: ['e2e4'], black: true })); await t.done(2);

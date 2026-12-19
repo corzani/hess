@@ -1,16 +1,17 @@
 import type { Position } from 'chessops/chess';
 import { legalUci } from '../shared/games/chess.ts';
 import { AuxEngine } from './aux.ts';
+import { t } from '../shared/i18n.ts';
 
-/** "info string e1h1  (177 ) N: 0 (+ 0) (P: 34.39%) …": c'è solo con VerboseMoveStats. */
+/** "info string e1h1  (177 ) N: 0 (+ 0) (P: 34.39%) …": only present with VerboseMoveStats. */
 const STAT = /^info string ([a-h][1-8][a-h][1-8][qrbn]?)\s.*\(P:\s*([\d.]+)%\)/;
 
 /**
- * Quanto è probabile ogni mossa per una persona di un certo livello, secondo le reti Maia.
- * Un solo lc0 per tutti i livelli. Misurato su lc0 0.32.1:
- *  - senza "ucinewgame" riusa le risposte della rete precedente, e cinque livelli danno numeri identici;
- *  - la temperatura predefinita (1,359) appiattisce le probabilità: Maia è addestrata con 1;
- *  - servono le mosse dalla posizione iniziale, non solo la FEN: la rete guarda anche le posizioni precedenti.
+ * How likely each move is for a person of a given level, according to the Maia nets.
+ * One lc0 for every level. Measured on lc0 0.32.1:
+ *  - without "ucinewgame" it reuses the previous net's answers, and five levels give identical numbers;
+ *  - the default temperature (1.359) flattens the probabilities: Maia is trained with 1;
+ *  - the moves from the starting position are needed, not just the FEN: the net also looks at earlier positions.
  */
 export class Humans {
   private aux: AuxEngine;
@@ -29,7 +30,7 @@ export class Humans {
         const m = STAT.exec(l), uci = m && legalUci(pos, m[1]);
         if (uci) out[uci] = Number(m[2]);
       }
-      if (!Object.keys(out).length) throw new Error('questa versione di Leela non fornisce le probabilità delle mosse');
+      if (!Object.keys(out).length) throw new Error(t('THIS_VERSION_OF_LEELA_DOES'));
       return out;
     });
   }

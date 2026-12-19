@@ -9,34 +9,35 @@ import { entryOptions, type Manager } from './manager.ts';
 import { EngineOpponent, pickHuman, strengthOf } from './opponent.ts';
 import type { Entry, Registry } from './registry.ts';
 import { tbMen } from './tablebase.ts';
+import { t } from '../shared/i18n.ts';
 
 const gameOf = (e: Entry): GameId => e.game ?? 'chess';
 export interface Session { receive(m: ClientMsg): void; close(): void }
 
-/** Una finestra (o scheda) con i suoi motori. Non sa se i messaggi viaggiano su WebSocket o IPC. */
+/** A window (or tab) with its engines. It does not know whether messages travel over WebSocket or IPC. */
 export function openSession(reg: Registry, mgr: Manager, emit: (m: ServerMsg) => void): Session {
   let closed = false;
   const send = (m: ServerMsg) => { if (!closed) emit(m); };
   const engines = new Map<string, { rev: string; en: AnalysisEngine }>();
   let aux: AuxEngine | null = null, auxRev = '';
   let managing = false;
-  // Le impostazioni dell'utente (es. forza limitata) non toccano le domande brevi: conta solo il programma.
+  // The user's settings (e.g. limited strength) do not affect quick queries: only the program counts.
   const auxRevOf = (e: Entry) => JSON.stringify([e.path, e.args, e.dialect]);
   const revOf = (e: Entry) => JSON.stringify([e.path, e.args, entryOptions(reg, e), e.dialect]);
   let reviewJob = -1;
 
-  // Per gli scacchi le domande brevi usano "eval", che ha solo Stockfish; per gli altri giochi il primo motore installato.
+  // For chess quick queries use "eval", which only Stockfish has; for the other games the first installed engine.
   const auxConf = (game: GameId = 'chess') => game === 'chess'
     ? reg.data.engines.find(e => e.stockfish && gameOf(e) === 'chess' && reg.available(e))
     : reg.data.engines.find(e => gameOf(e) === game && !e.nodes && reg.available(e));
   const getAux = (game: GameId) => {
     const e = auxConf(game);
-    if (!e) throw new Error(game === 'chess' ? 'per questa funzione serve Stockfish: installalo da "Gestisci motori".' : 'per questa funzione serve un motore di questo gioco: installalo da "Gestisci motori".');
+    if (!e) throw new Error(t(game === 'chess' ? 'THIS_FEATURE_NEEDS_STOCKFISH_INSTALL' : 'THIS_FEATURE_NEEDS_ENGINE_FOR'));
     if (aux && auxRev !== auxRevOf(e)) { aux.dispose(); aux = null; }
     auxRev = auxRevOf(e);
     return (aux ??= new AuxEngine(reg.abs(e.path), e.args ?? [], Math.max(1, Math.floor(reg.data.threads / 3)), e.dialect));
   };
-  /** Se Stockfish viene sostituito mentre risponde, si rifà la domanda a quello nuovo. */
+  /** If Stockfish is replaced while answering, the question is asked again to the new one. */
   const retry = async <T>(f: () => Promise<T>): Promise<T> => {
     try { return await f(); }
     catch (e) { if (e instanceof Cancelled && !closed) return f(); throw e; }
@@ -66,7 +67,7 @@ export function openSession(reg: Registry, mgr: Manager, emit: (m: ServerMsg) =>
     return en;
   };
 
-  /** L'avversario nella partita contro il computer: uno solo per volta. */
+  /** The opponent in the game against the computer: one at a time. */
   let opponent: { rev: string; en: EngineOpponent } | null = null;
   const getOpponent = (e: Entry) => {
     const rev = revOf(e);
@@ -81,7 +82,7 @@ export function openSession(reg: Registry, mgr: Manager, emit: (m: ServerMsg) =>
       rev: JSON.stringify([revOf(e), e.threads ?? reg.data.threads, e.hash ?? reg.data.hash]), human: !!e.nodes, game: e.game ?? 'chess', strength: strengthOf(e) })),
   });
   const sendManager = () => { if (managing) send({ t: 'mgr', state: mgr.state() }); };
-  /** Motori aggiunti, aggiornati o tolti: chi gira con una versione vecchia va chiuso. */
+  /** Engines added, updated or removed: those running an old version must be closed. */
   const onChange = () => {
     for (const [id, { rev, en }] of engines) {
       const e = reg.data.engines.find(x => x.id === id);
@@ -99,7 +100,7 @@ export function openSession(reg: Registry, mgr: Manager, emit: (m: ServerMsg) =>
     switch (m.t) {
       case 'analyse': {
         const game = m.game ?? 'chess', { start, end, black } = replay(await rulesReady(game), m.fen, m.moves);
-        // Un motore riceve solo posizioni del suo gioco.
+        // An engine receives only positions of its own game.
         const active = reg.data.engines.filter(e => m.engines.includes(e.id) && reg.available(e) && gameOf(e) === game);
         for (const [id, { en }] of engines) if (!active.some(e => e.id === id)) { en.dispose(); engines.delete(id); }
         if (end) { for (const { en } of engines.values()) en.stop(); return; }
@@ -118,36 +119,36 @@ export function openSession(reg: Registry, mgr: Manager, emit: (m: ServerMsg) =>
         const r = await ask(game, a => a.threat(rules, start));
         return send(typeof r === 'string' ? { t: 'threat', job: m.job, threat: null, reason: r } : { t: 'threat', job: m.job, threat: r });
       }
-      case 'xray': { // solo scacchi
+      case 'xray': { // chess only
         const { start } = replay(await rulesReady('chess'), m.fen, []);
         const r = await ask('chess', a => a.xray(start, !auxConf()?.noEval));
         return send(typeof r === 'string' ? { t: 'xray', job: m.job, values: null, reason: r } : { t: 'xray', job: m.job, ...r });
       }
       case 'verify': {
-        // Si gioca la mossa e si cerca dalla posizione dopo: l'errore di orizzonte sparisce.
+        // The move is played and the search starts from the position after: the horizon error disappears.
         const game = m.game ?? 'chess', { start, end, black } = replay(await rulesReady(game), m.fen, [m.move]);
         if (end) return send({ t: 'verify', job: m.job, move: m.move, score: end.winner ? { mate: end.winner === 'white' ? 1 : -1 } : { cp: 0 }, reply: [] });
         const r = await ask(game, a => a.search(start, [m.move], black, 300_000));
         if (r.lines[0]) send({ t: 'verify', job: m.job, move: m.move, score: r.lines[0].score, reply: r.lines[0].pv });
         return;
       }
-      case 'human': { // Maia: solo scacchi
+      case 'human': { // Maia: chess only
         humanJob = m.job;
         const { start, last: fen, end } = replay(await rulesReady('chess'), m.fen, m.moves), last = posOf(fen);
         if (end) return;
         const levels: { elo: number; moves: Record<string, number> }[] = [];
         try {
           for (const { elo } of maia()) {
-            if (humanJob !== m.job) return; // si è già passati a un'altra posizione
-            // La rete si cerca a ogni tentativo: se lc0 viene aggiornato mentre risponde, si riprova con quello nuovo.
+            if (humanJob !== m.job) return; // already moved on to another position
+            // The net is looked up at every attempt: if lc0 is updated while answering, it retries with the new one.
             const moves = await retry(() => {
               const e = maia().find(l => l.elo === elo)?.e;
-              if (!e) throw new Error(`la rete Maia ${elo} è stata tolta`);
+              if (!e) throw new Error(t('MAIA_ELO_NET_HAS_BEEN', { elo }));
               return getHumans(e).ask(reg.abs(e.options!.WeightsFile), start, m.moves, last);
             });
             levels.push({ elo, moves });
           }
-        } catch (e) { if (e instanceof Cancelled) throw e; return send({ t: 'human', job: m.job, levels: [], reason: `Maia non risponde: ${(e as Error).message}` }); }
+        } catch (e) { if (e instanceof Cancelled) throw e; return send({ t: 'human', job: m.job, levels: [], reason: t('MAIA_DOES_NOT_ANSWER_ERROR', { error: (e as Error).message }) }); }
         return send({ t: 'human', job: m.job, levels });
       }
       case 'review': {
@@ -175,22 +176,22 @@ export function openSession(reg: Registry, mgr: Manager, emit: (m: ServerMsg) =>
         if (end) return;
         const o = m.opponent;
         try {
-          // Il motore si cerca a ogni tentativo: se viene aggiornato mentre pensa, si riprova con quello nuovo.
+          // The engine is looked up at every attempt: if it is updated while thinking, it retries with the new one.
           const move = o.kind === 'maia'
             ? pickHuman(await retry(() => {
               const l = maia().find(x => x.elo === o.elo);
-              if (!l) throw new Error(`la rete Maia ${o.elo} non è installata`);
+              if (!l) throw new Error(t('MAIA_ELO_NET_IS_NOT', { elo: o.elo }));
               return getHumans(l.e).ask(reg.abs(l.e.options!.WeightsFile), start, m.moves, posOf(last));
             }))
             : await retry(() => {
               const e = reg.data.engines.find(x => x.id === o.id);
-              if (!e || !reg.available(e) || gameOf(e) !== game) throw new Error('questo motore non è più installato');
+              if (!e || !reg.available(e) || gameOf(e) !== game) throw new Error(t('THIS_ENGINE_IS_NO_LONGER'));
               return getOpponent(e).move(start, m.moves, u => rules.play(last, u)?.uci ?? null, { elo: o.elo, limit: strengthOf(e) });
             });
           send({ t: 'played', job: m.job, move });
         } catch (e) {
           if (e instanceof Cancelled) throw e;
-          send({ t: 'played', job: m.job, move: null, reason: `Il computer non risponde: ${(e as Error).message}` });
+          send({ t: 'played', job: m.job, move: null, reason: t('COMPUTER_DOES_NOT_ANSWER_ERROR', { error: (e as Error).message }) });
         }
         return;
       }

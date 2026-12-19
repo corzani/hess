@@ -6,23 +6,24 @@ import type { Position } from 'chessops/chess';
 import { SquareSet } from 'chessops/squareSet';
 import type { Color, Role } from 'chessops/types';
 import { makeSquare, opposite, parseSquare, squareFile, squareRank } from 'chessops/util';
+import { num, t, type Key } from '../../shared/i18n.ts';
 
-const NAME: Record<Role, [one: string, the: string]> = {
-  pawn: ['un pedone', 'pedone'], knight: ['un cavallo', 'cavallo'], bishop: ['un alfiere', 'alfiere'],
-  rook: ['una torre', 'torre'], queen: ['una donna', 'donna'], king: ['un re', 're'],
+const NAME: Record<Role, [start: Key, name: Key]> = {
+  pawn: ['PAWN_AT_START_OF_GAME', 'PAWN'], knight: ['KNIGHT_AT_START_OF_GAME', 'KNIGHT'], bishop: ['BISHOP_AT_START_OF_GAME', 'BISHOP'],
+  rook: ['ROOK_AT_START_OF_GAME', 'ROOK'], queen: ['QUEEN_AT_START_OF_GAME', 'QUEEN'], king: ['KING_AT_START_OF_GAME', 'KING'],
 };
 const FIG: Record<Role, string> = { pawn: '', knight: '♘', bishop: '♗', rook: '♖', queen: '♕', king: '♔' };
 
 export interface Worth {
   sq: string; v: number; role: Role; color: Color;
-  /** le altre case, dalla migliore */
+  /** the other squares, best first */
   others: [string, number][];
-  /** quanto vale qui lo stesso pezzo su una casa media; manca se le case possibili sono troppo poche */
+  /** what the same piece is worth here on an average square; missing if there are too few possible squares */
   typical?: number;
   tone: 'up' | 'mid' | 'down';
 }
 
-/** ▲▼ confrontano il pezzo con sé stesso su una casa media. Non col valore da manuale: la rete ha una scala sua, e la donna risulterebbe scarsa sempre. */
+/** ▲▼ compare the piece with itself on an average square. Not with the textbook value: the net has its own scale, and the queen would always look poor. */
 export function worths(pos: Position, x: Xray): Worth[] {
   return Object.entries(x.values).flatMap(([sq, v]): Worth[] => {
     const p = pos.board.get(parseSquare(sq)!);
@@ -34,44 +35,44 @@ export function worths(pos: Position, x: Xray): Worth[] {
   });
 }
 
-export interface Reason { title: string; verdict: string; /** la prima è il punto di partenza, le altre si sommano fino a total */ parts: { label: string; v: number }[]; total: number; facts: string[] }
+export interface Reason { title: string; verdict: string; /** the first is the starting point, the others add up to total */ parts: { label: string; v: number }[]; total: number; facts: string[] }
 
 export const round = (n: number) => Math.round(n * 10) / 10 || 0;
-const list = (a: string[]) => a.length > 1 ? `${a.slice(0, -1).join(', ')} e ${a.at(-1)}` : a[0];
+const list = (a: string[]) => a.length > 1 ? t('LIST_AND_LAST', { list: a.slice(0, -1).join(', '), last: a.at(-1)! }) : a[0];
 
-/** Perché un pezzo vale quel numero: ogni voce è la differenza fra due valori misurati, quindi la somma torna per costruzione. */
+/** Why a piece is worth that number: each item is the difference between two measured values, so the sum adds up by construction. */
 export function explain(pos: Position, w: Worth, x: Pick<Xray, 'opening' | 'best' | 'without' | 'compared'>): Reason {
   const opening = x.opening[w.role] as number | undefined;
-  const { typical, others } = w, [one, name] = NAME[w.role], n = others.length;
+  const { typical, others } = w, [start, name] = NAME[w.role], n = others.length;
   const steps: [string, number][] = [];
-  if (opening !== undefined) steps.push([`${one[0].toUpperCase()}${one.slice(1)} a inizio partita`, opening]);
-  if (typical !== undefined) steps.push([opening === undefined ? 'Qui, su una casa media' : 'Cambia la posizione', typical], [`Sta in ${w.sq} e non su una casa media`, w.v]);
-  else steps.push([opening === undefined ? 'Qui' : 'Cambia la posizione', w.v]);
-  // Si arrotondano i livelli, non le differenze: così le voci scritte sommano davvero al totale scritto.
+  if (opening !== undefined) steps.push([t(start), opening]);
+  if (typical !== undefined) steps.push([t(opening === undefined ? 'HERE_ON_AVERAGE_SQUARE' : 'POSITION_CHANGES'), typical], [t('IT_IS_ON_SQ_AND', { sq: w.sq }), w.v]);
+  else steps.push([t(opening === undefined ? 'HERE' : 'POSITION_CHANGES'), w.v]);
+  // Levels are rounded, not differences: so the written items really add up to the written total.
   const parts = steps.map(([label, v], i) => ({ label, v: round(round(v) - (i ? round(steps[i - 1][1]) : 0)) })).filter((p, i) => i === 0 || p.v !== 0);
-  const verdict = w.v < -.3 ? `Dà fastidio: senza, ${w.color === 'white' ? 'il Bianco' : 'il Nero'} starebbe meglio.`
-    : !x.compared ? 'Quanto conta la casa non si può dire con questa versione di Stockfish.'
-    : typical === undefined ? 'Troppo poche case libere per dire se sta bene qui.'
-    : w.tone === 'up' ? 'Sta meglio qui che su una casa media.' : w.tone === 'down' ? 'Sta peggio qui che su una casa media.' : 'Qui rende come su una casa media.';
+  const verdict = w.v < -.3 ? t('IT_IS_IN_WAY_WITHOUT', { side: t(w.color === 'white' ? 'WHITE' : 'BLACK') })
+    : t(!x.compared ? 'HOW_MUCH_SQUARE_MATTERS_CANNOT'
+    : typical === undefined ? 'TOO_FEW_FREE_SQUARES_TO'
+    : w.tone === 'up' ? 'IT_STANDS_BETTER_HERE_THAN' : w.tone === 'down' ? 'IT_STANDS_WORSE_HERE_THAN' : 'HERE_IT_WORKS_AS_WELL');
   const facts = boardFacts(pos, w), gone = x.without[w.sq];
-  // Il motivo più concreto: cosa succederebbe se sparisse. Solo prese e scacchi: una mossa tranquilla diversa non spiega niente.
+  // The most concrete reason: what would happen if it vanished. Only captures and checks: a different quiet move explains nothing.
   if (gone) {
-    const san = nameOf(chess, gone.fen, gone.move), who = pos.turn === 'white' ? 'Bianco' : 'Nero';
-    if (!/[x+#]/.test(san)) { /* niente di concreto da mostrare */ }
-    else if (gone.move !== x.best) facts.unshift(`Se non ci fosse, il ${who} giocherebbe ${san}`);
-    else if (w.color !== pos.turn && opening !== undefined && w.v > opening + 1.5) facts.unshift(`Se non ci fosse, ${san} del ${who} sarebbe molto più forte`);
+    const san = nameOf(chess, gone.fen, gone.move), who = t(pos.turn === 'white' ? 'WHITE' : 'BLACK');
+    if (!/[x+#]/.test(san)) { /* nothing concrete to show */ }
+    else if (gone.move !== x.best) facts.unshift(t('WITHOUT_IT_SIDE_WOULD_PLAY', { side: who, move: san }));
+    else if (w.color !== pos.turn && opening !== undefined && w.v > opening + 1.5) facts.unshift(t('WITHOUT_IT_SIDE_S_MOVE', { side: who, move: san }));
   }
   if (typical !== undefined && w.role !== 'pawn') {
     const better = others.filter(([, v]) => v > w.v + .05).length, best = others.slice(0, 3).filter(([, v]) => v >= w.v + .3);
-    facts.push(better === 0 ? `Per la rete ${w.sq} è la sua casa migliore` : `Per la rete ${w.sq} è la ${better + 1}ª casa su ${n + 1}` + (best.length ? `; meglio ${list(best.map(([q, v]) => `${q} (${v.toFixed(1)})`))}` : ''));
+    facts.push(better === 0 ? t('FOR_NET_SQ_IS_ITS', { sq: w.sq }) : t('FOR_NET_SQ_IS_SQUARE', { sq: w.sq, k: better + 1, n: n + 1 }) + (best.length ? `; ${t('BETTER')} ${list(best.map(([q, v]) => `${q} (${num(v, 1)})`))}` : ''));
   }
-  return { title: `${name[0].toUpperCase()}${name.slice(1)} ${w.sq}`, verdict, parts, total: round(w.v), facts };
+  return { title: `${t(name)} ${w.sq}`, verdict, parts, total: round(w.v), facts };
 }
 
-/** I pezzi senza i quali c'è matto: non hanno un valore in pedoni. */
+/** The pieces without which there is mate: they have no value in pawns. */
 export const vital = (x: Xray) => Object.entries(x.without).flatMap(([sq, w]) => w.mate === undefined ? [] : [{ sq, mate: w.mate }]);
 
-/** Cose che si vedono sulla scacchiera: vere, ma senza un peso in pedoni, perché la rete non dice quanto contano una per una. */
+/** Things seen on the board: true, but with no weight in pawns, because the net does not say how much each one counts. */
 function boardFacts(pos: Position, w: Worth): string[] {
   const sq = parseSquare(w.sq)!, { board } = pos, out: string[] = [], file = squareFile(sq), rank = squareRank(sq);
   const own = board[w.color], foe = board[opposite(w.color)], white = w.color === 'white';
@@ -82,29 +83,29 @@ function boardFacts(pos: Position, w: Worth): string[] {
     for (const s of foe.intersect(board.pawn)) guarded = guarded.union(attacks(board.get(s)!, s, board.occupied));
     const reach = attacks({ role: w.role, color: w.color }, sq, board.occupied).diff(own), safe = reach.diff(guarded).size();
     const open = attacks({ role: w.role, color: w.color }, sq, SquareSet.empty()).size();
-    out.push(`Raggiunge ${reach.size()} ${reach.size() === 1 ? 'casa' : 'case'} su ${open} a scacchiera vuota` + (safe < reach.size() ? `, ${safe} non difese da pedoni` : ''));
+    out.push(t(reach.size() === 1 ? 'REACHES_N_SQUARE_OF_OPEN' : 'REACHES_N_SQUARES_OF_OPEN', { n: reach.size(), open }) + (safe < reach.size() ? t('N_NOT_GUARDED_BY_PAWNS', { n: safe }) : ''));
   }
   const att = hitting(foe), def = hitting(own);
-  if (att.length) out.push(`Attaccato da ${list(att)}` + (def.length ? `, difeso da ${list(def)}` : ', non difeso'));
+  if (att.length) out.push(t('ATTACKED_BY_LIST', { list: list(att) }) + (def.length ? t('DEFENDED_BY_LIST', { list: list(def) }) : t('UNDEFENDED')));
   const pawnsOn = (side: SquareSet, f: number) => [...side.intersect(board.pawn)].filter(s => squareFile(s) === f);
   if (w.role === 'rook') {
     const mine = pawnsOn(own, file).length, theirs = pawnsOn(foe, file).length;
-    out.push(!mine && !theirs ? 'Colonna aperta' : !mine ? 'Colonna semiaperta' : 'Colonna chiusa da un proprio pedone');
+    out.push(t(!mine && !theirs ? 'OPEN_FILE' : !mine ? 'HALF_OPEN_FILE' : 'FILE_CLOSED_BY_ITS_OWN'));
   }
   if (w.role === 'bishop') {
     const same = [...own.intersect(board.pawn)].filter(s => (squareFile(s) + squareRank(s)) % 2 === (file + rank) % 2).length;
-    if (same) out.push(`${same} ${same === 1 ? 'proprio pedone' : 'propri pedoni'} sulle case del suo colore`);
-    if (own.intersect(board.bishop).size() === 2) out.push('Fa parte della coppia degli alfieri');
+    if (same) out.push(t(same === 1 ? 'N_OWN_PAWN_ON_ITS' : 'N_OWN_PAWNS_ON_ITS', { n: same }));
+    if (own.intersect(board.bishop).size() === 2) out.push(t('PART_OF_BISHOP_PAIR'));
   }
   if (w.role === 'pawn') {
     const ahead = (s: number) => white ? squareRank(s) > rank : squareRank(s) < rank;
     const near = [file - 1, file + 1];
     if (![file, ...near].some(f => pawnsOn(foe, f).some(ahead)) && !pawnsOn(own, file).some(ahead)) {
       const left = white ? 7 - rank : rank;
-      out.push(`Passato, ${left === 1 ? 'a una casa' : `a ${left} case`} dalla promozione`);
+      out.push(t(left === 1 ? 'PASSED_ONE_SQUARE_FROM_PROMOTION' : 'PASSED_N_SQUARES_FROM_PROMOTION', { n: left }));
     }
-    if (!near.some(f => pawnsOn(own, f).length)) out.push('Isolato: nessun pedone amico sulle colonne accanto');
-    if (pawnsOn(own, file).length > 1) out.push('Doppiato');
+    if (!near.some(f => pawnsOn(own, f).length)) out.push(t('ISOLATED_NO_FRIENDLY_PAWN_ON'));
+    if (pawnsOn(own, file).length > 1) out.push(t('DOUBLED'));
   }
   return out;
 }

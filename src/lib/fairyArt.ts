@@ -2,15 +2,15 @@ import cburnett from 'chessground/assets/chessground.cburnett.css?raw';
 import { fairyDef, sizeOf, type Art, type FairyId } from '../../shared/games/fairy';
 
 /**
- * Disegni delle varianti di Fairy-Stockfish: scacchiera a scacchi della misura giusta e pezzi degli scacchi
- * (gli stessi di chessground). I pezzi nuovi si compongono: l'arcivescovo è un alfiere con un cavallino accanto,
- * perché muove da tutti e due; i pochi che non somigliano a nessuno sono un gettone con la lettera.
+ * Drawings for the Fairy-Stockfish variants: a checkered board of the right size and chess pieces
+ * (the same as chessground's). New pieces are composed: the archbishop is a bishop with a little knight beside it,
+ * because it moves as both; the few that resemble nothing are a token with the letter.
  */
 const svg = (body: string, view: string) =>
   `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${view}">${body}</svg>`)}")`;
 
 const NAMES: Record<string, string> = { k: 'king', q: 'queen', r: 'rook', b: 'bishop', n: 'knight', p: 'pawn' };
-/** Il disegno di un pezzo degli scacchi, come SVG da annidare (viewBox 0 0 45 45). */
+/** The drawing of a chess piece, as nested SVG (viewBox 0 0 45 45). */
 const base = (() => {
   const out = new Map<string, string>();
   for (const m of cburnett.matchAll(/piece\.(\w+)\.(white|black)\s*\{\s*background-image:\s*url\('data:image\/svg\+xml;base64,([^']+)'\)/g)) {
@@ -31,21 +31,21 @@ export function pieceSvg(art: Art, white: boolean): string {
   }
   const [main, badge] = art.split('+');
   if (!badge) return svg(nested(main, white, 0, 0, 45), '0 0 45 45');
-  // Il pezzo principale un po' più piccolo e spostato a sinistra; il secondo piccolo in basso a destra.
+  // The main piece a bit smaller and moved left; the second one small at the bottom right.
   return svg(nested(main, white, -2, -1, 39) + nested(badge, white, 23, 22, 23), '0 0 45 45');
 }
 
 function boardSvg(files: number, ranks: number, flip: boolean): string {
   const out = [`<rect width="${files}" height="${ranks}" fill="#efe3c5"/>`];
   for (let y = 0; y < ranks; y++) for (let x = 0; x < files; x++) {
-    // a1 è scura; girando la scacchiera si guarda dall'altra parte.
+    // a1 is dark; flipping the board looks from the other side.
     const file = flip ? files - 1 - x : x, rank = flip ? y : ranks - 1 - y;
     if ((file + rank) % 2 === 0) out.push(`<rect x="${x}" y="${y}" width="1" height="1" fill="#b58863"/>`);
   }
   return svg(out.join(''), `0 0 ${files} ${ranks}`);
 }
 
-/** CSS di una variante, valido dentro un contenitore con classe `fy-<id>`. */
+/** CSS for a variant, valid inside a container with class `fy-<id>`. */
 export function fairyCss(id: FairyId): string {
   const def = fairyDef(id), { files, ranks } = sizeOf(def.start), c = `.fy-${id}`;
   const rules = [
@@ -64,7 +64,7 @@ export function fairyCss(id: FairyId): string {
     `${c} .cg-wrap coords.side coord { align-items: flex-start; padding-top: 2px; }`,
   ];
   if (def.hand) rules.push(
-    // Pezzi in mano: una fila di caselle, il numero in basso a destra; quelli che mancano appena accennati.
+    // Pieces in hand: a row of boxes, the count at the bottom right; missing ones barely sketched.
     `${c} .pocket { display: flex; justify-content: center; width: 100%; height: 100%; }`,
     `${c} .pocket square { position: relative; flex: 0 0 calc(100% / ${Math.max(files, def.hand.length)}); height: 100%; }`,
     `${c} .pocket piece { position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }`,
@@ -79,7 +79,7 @@ export function fairyCss(id: FairyId): string {
 }
 
 const added = new Set<string>();
-/** Aggiunge una volta sola il CSS della variante alla pagina. */
+/** Adds the variant's CSS to the page, once. */
 export function useFairyCss(id: FairyId) {
   if (added.has(id) || typeof document === 'undefined') return;
   added.add(id);

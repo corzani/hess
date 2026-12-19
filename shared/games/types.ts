@@ -1,61 +1,61 @@
-/** Ciò che l'app deve sapere di un gioco (scacchi, xiangqi, shogi…): regole, notazione, formati. */
+/** What the app must know about a game (chess, xiangqi, shogi…): rules, notation, formats. */
 
 export type GameId = 'chess' | 'xiangqi' | 'shogi' | 'draughts'
-  // varianti degli scacchi di Lichess: giochi a sé (regole, motori e partite loro), elencati sotto gli scacchi
+  // Lichess chess variants: games of their own (own rules, engines and games), listed under chess
   | 'crazyhouse' | 'atomic' | 'kingofthehill' | '3check' | 'horde' | 'racingkings' | 'antichess'
-  // le altre varianti di Fairy-Stockfish (vedi fairy.ts)
+  // the other Fairy-Stockfish variants (see fairy.ts)
   | import('./fairy.ts').FairyId;
-/** Chi muove per primo è sempre 'white', anche dove il colore ha un altro nome. */
+/** The side that moves first is always 'white', even where the colour has another name. */
 export type Side = 'white' | 'black';
 
-/** Fine della partita: chi ha vinto (null = patta) e perché, in una frase breve. */
+/** End of the game: who won (null = draw) and why, in a short sentence. */
 export interface Ending { winner: Side | null; why: string }
-/** Una mossa giocata: la scrittura standard per i motori, quella per le persone e la posizione dopo. */
+/** A move played: the standard form for engines, the one for people and the position after. */
 export interface Step { uci: string; san: string; fen: string }
 
-/** Una partita letta da un file: le mosse sono nella notazione del gioco, con le varianti. */
+/** A game read from a file: moves are in the game's notation, with variations. */
 export interface RecordNode { san: string; children: RecordNode[] }
 export interface GameRecord {
   headers: Map<string, string>;
-  /** posizione di partenza; null se il file ne indica una non valida */
+  /** starting position; null if the file gives an invalid one */
   start: string | null;
   moves: RecordNode[];
 }
 
 export interface Rules {
   readonly id: GameId;
-  /** posizione iniziale */
+  /** starting position */
   readonly start: string;
-  /** Il testo sembra una posizione (FEN o simile) di questo gioco? */
+  /** Does the text look like a position (FEN or similar) of this game? */
   isFen(text: string): boolean;
-  /** La posizione scritta in forma standard; eccezione se non è valida. */
+  /** The position in standard form; throws if it is not valid. */
   fen(text: string): string;
   turn(fen: string): Side;
-  /** semimosse giocate dall'inizio, secondo i contatori della posizione */
+  /** plies played from the start, according to the position's counters */
   ply(fen: string): number;
-  /** null se la mossa non è legale; accetta anche le scritture alternative (es. arrocco "re prende torre"). */
+  /** null if the move is not legal; also accepts alternative forms (e.g. castling "king takes rook"). */
   play(fen: string, uci: string): Step | null;
-  /** case di partenza → case di arrivo, per la scacchiera */
+  /** from squares → to squares, for the board */
   dests(fen: string): Map<string, string[]>;
-  /** Pezzi fra cui scegliere arrivando su `to` (promozione); vuoto se non c'è scelta. */
+  /** Pieces to choose from when arriving on `to` (promotion); empty if there is no choice. */
   promotions(fen: string, from: string, to: string): string[];
-  /** caselle di partenza e arrivo di una mossa, per evidenziarle */
+  /** from and to squares of a move, to highlight them */
   squares(uci: string): [string, string] | null;
   isCheck(fen: string): boolean;
-  /** Fine decisa dalla sola posizione (matto, stallo…). */
+  /** End decided by the position alone (mate, stalemate…). */
   ending(fen: string): Ending | null;
-  /** Fine decisa da tutta la partita: anche ripetizioni e regole sul numero di mosse. fens[i + 1] = fens[i] dopo moves[i]. */
+  /** End decided by the whole game: repetitions and move-count rules too. fens[i + 1] = fens[i] after moves[i]. */
   outcome(fens: string[], moves: string[]): Ending | null;
-  /** Stessa posizione con l'altro a muovere: per chiedere al motore cosa minaccia l'avversario. */
+  /** Same position with the other side to move: to ask the engine what the opponent threatens. */
   passTurn(fen: string): string;
-  /** Mossa scritta per le persone, come va mostrata (es. figurine). */
+  /** Move written for people, as it should be shown (e.g. figurines). */
   show(san: string): string;
-  /** Mossa scritta per le persone → scrittura standard; null se non è legale. */
+  /** Move written for people → standard form; null if it is not legal. */
   fromSan(fen: string, san: string): string | null;
   readGames(text: string): GameRecord[];
   writeGame(g: GameRecord): string;
-  /** La posizione come la si copia per gli altri programmi (lo shogi usa lo SFEN); assente = la FEN stessa. */
+  /** The position as copied for other programs (shogi uses SFEN); absent = the FEN itself. */
   shareFen?(fen: string): string;
-  /** La posizione per la scacchiera (chessgroundx), se la FEN del gioco non va bene così com'è (dama). */
+  /** The position for the board (chessgroundx), if the game's FEN does not fit as it is (draughts). */
   boardFen?(fen: string): string;
 }

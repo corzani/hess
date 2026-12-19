@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t, tx } from '../../shared/i18n';
   import type { Opponent } from '../../shared/types';
   import { SF_LEVELS, opponentLabel, type Side } from '../lib/play';
   import { s } from '../lib/session.svelte';
@@ -7,12 +8,12 @@
   let dlg: HTMLDialogElement;
   $effect(() => { if (open && !dlg.open) dlg.showModal(); else if (!open && dlg.open) dlg.close(); });
 
-  const KEY = 'chess-gui-gioca';
+  const KEY = 'chess-gui-play';
   const saved: { who?: string; side?: Side | 'random' } = (() => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { return {}; } })();
 
-  /** Le scelte possibili, come testo per la tendina: "maia:1500", "eng:<id>:<elo o vuoto>". */
+  /** The possible choices, as text for the drop-down: "maia:1500", "eng:<id>:<elo or empty>". */
   const engines = $derived(s.engines.filter(e => e.available && !e.human));
-  /** i livelli di un motore che sa giocare più debole: quelli dentro i suoi limiti, più la piena forza */
+  /** the levels of an engine that can play weaker: those within its limits, plus full strength */
   const levels = (e: (typeof engines)[number]) => SF_LEVELS.filter(l => l === null || (l >= e.strength!.min && l <= e.strength!.max));
   const choices = $derived([
     ...(s.def.maia ? s.levels.map(elo => `maia:${elo}`) : []),
@@ -27,56 +28,56 @@
   const who = $derived(choices.includes(picked) ? picked : fallback);
   let side = $state<Side | 'random'>(saved.side ?? 'white');
   let from = $state<'start' | 'here'>('start');
-  // Nel Fischer Random si può sempre ripartire da quella sulla scacchiera, o da una nuova.
+  // In Fischer Random you can always start from the one on the board, or from a new one.
   const elsewhere = $derived(s.node.fen !== s.rules.start);
 
   function start() {
     if (!who) return;
     const opponent = parse(who);
-    try { localStorage.setItem(KEY, JSON.stringify({ who, side })); } catch { /* pazienza */ }
+    try { localStorage.setItem(KEY, JSON.stringify({ who, side })); } catch { /* never mind */ }
     s.startMatch({ opponent, label: opponentLabel(opponent, s.engines), side, fen: from === 'here' ? s.node.fen : undefined });
     open = false;
   }
-  const SIDES = $derived<[Side | 'random', string][]>([['white', s.def.sides.white], ['black', s.def.sides.black], ['random', 'A caso']]);
+  const SIDES = $derived<[Side | 'random', string][]>([['white', tx(s.def.sides.white)], ['black', tx(s.def.sides.black)], ['random', t('RANDOM')]]);
 </script>
 
 <dialog bind:this={dlg} onclose={() => (open = false)} aria-labelledby="play-title">
-  <h2 id="play-title">Gioca contro il computer</h2>
+  <h2 id="play-title">{t('PLAY_AGAINST_COMPUTER')}</h2>
   {#if !choices.length}
-    <p>Serve almeno un motore. Installane uno da «Gestisci motori».</p>
-    <div class="acts"><button onclick={() => (open = false)}>Chiudi</button><button class="primary" onclick={() => { open = false; s.openManager(); }}>Gestisci motori</button></div>
+    <p>{t('YOU_NEED_AT_LEAST_ONE')}</p>
+    <div class="acts"><button onclick={() => (open = false)}>{t('CLOSE')}</button><button class="primary" onclick={() => { open = false; s.openManager(); }}>{t('MANAGE_ENGINES')}</button></div>
   {:else}
-    <label class="row">Avversario
-      <select aria-label="Avversario" value={who} onchange={e => (picked = e.currentTarget.value)}>
+    <label class="row">{t('OPPONENT')}
+      <select aria-label={t('OPPONENT')} value={who} onchange={e => (picked = e.currentTarget.value)}>
         {#if s.def.maia && s.levels.length}
-          <optgroup label="Come una persona (Maia)">{#each s.levels as elo (elo)}<option value="maia:{elo}">Maia {elo}</option>{/each}</optgroup>
+          <optgroup label={t('LIKE_PERSON_MAIA')}>{#each s.levels as elo (elo)}<option value="maia:{elo}">Maia {elo}</option>{/each}</optgroup>
         {/if}
         {#each engines as e (e.id)}
           {#if e.strength}
-            <optgroup label={e.name}>{#each levels(e) as l (l)}<option value="eng:{e.id}:{l ?? ''}">{l ? `${e.name} · Elo ${l}` : `${e.name} · piena forza`}</option>{/each}</optgroup>
+            <optgroup label={e.name}>{#each levels(e) as l (l)}<option value="eng:{e.id}:{l ?? ''}">{l ? `${e.name} · Elo ${l}` : `${e.name} · ${t('FULL_STRENGTH')}`}</option>{/each}</optgroup>
           {/if}
         {/each}
         {#if engines.some(e => !e.strength)}
-          <optgroup label="Altri motori, a piena forza">{#each engines.filter(e => !e.strength) as e (e.id)}<option value="eng:{e.id}:">{e.name}</option>{/each}</optgroup>
+          <optgroup label={t('OTHER_ENGINES_AT_FULL_STRENGTH')}>{#each engines.filter(e => !e.strength) as e (e.id)}<option value="eng:{e.id}:">{e.name}</option>{/each}</optgroup>
         {/if}
       </select>
     </label>
     <p class="note">
-      {#if who.startsWith('maia:')}Sceglie le mosse come le giocherebbe una persona di quel livello (Elo Lichess): sbaglia come sbagliano le persone.
-      {:else if who.endsWith(':')}A piena forza un motore non perde: serve per mettersi alla prova, non per vincere.
-      {:else}{engines.find(e => who.startsWith(`eng:${e.id}:`))?.name ?? 'Il motore'} con la forza limitata: gioca più debole, ma i suoi errori non somigliano a quelli di una persona.{/if}
-      {#if s.def.maia && !s.levels.length}<br><button class="bare link" onclick={() => { open = false; s.openManager('lc0'); }}>Installa le reti Maia</button> per un avversario che gioca come una persona.{/if}
+      {#if who.startsWith('maia:')}{t('IT_PICKS_MOVES_AS_PERSON')}
+      {:else if who.endsWith(':')}{t('AT_FULL_STRENGTH_ENGINE_DOES')}
+      {:else}{t('NAME_WITH_LIMITED_STRENGTH_IT', { name: engines.find(e => who.startsWith(`eng:${e.id}:`))?.name ?? t('ENGINE') })}{/if}
+      {#if s.def.maia && !s.levels.length}<br><button class="bare link" onclick={() => { open = false; s.openManager('lc0'); }}>{t('INSTALL_MAIA_NETS')}</button> {t('FOR_OPPONENT_THAT_PLAYS_LIKE')}{/if}
     </p>
-    <div class="row">Giochi con il
-      <div class="seg" role="group" aria-label="Colore">{#each SIDES as [v, name] (v)}<button aria-pressed={side === v} onclick={() => (side = v)}>{name}</button>{/each}</div>
+    <div class="row">{t('YOU_PLAY')}
+      <div class="seg" role="group" aria-label={t('COLOUR')}>{#each SIDES as [v, name] (v)}<button aria-pressed={side === v} onclick={() => (side = v)}>{name}</button>{/each}</div>
     </div>
     {#if elsewhere}
-      <div class="row">Si parte da
-        <div class="seg" role="group" aria-label="Partenza"><button aria-pressed={from === 'start'} onclick={() => (from = 'start')}>{s.vdef?.start ? 'Una nuova a caso' : 'Posizione iniziale'}</button><button aria-pressed={from === 'here'} onclick={() => (from = 'here')}>Questa posizione</button></div>
+      <div class="row">{t('START_FROM')}
+        <div class="seg" role="group" aria-label={t('GO_TO_START')}><button aria-pressed={from === 'start'} onclick={() => (from = 'start')}>{t(s.vdef?.start ? 'NEW_RANDOM_ONE' : 'STARTING_POSITION')}</button><button aria-pressed={from === 'here'} onclick={() => (from = 'here')}>{t('THIS_POSITION')}</button></div>
       </div>
     {/if}
-    <p class="note">Durante la partita analisi, frecce e suggerimenti sono spenti. Alla fine puoi farla analizzare.</p>
-    <div class="acts"><button onclick={() => (open = false)}>Annulla</button><button class="primary" onclick={start}>Inizia</button></div>
+    <p class="note">{t('DURING_GAME_ANALYSIS_ARROWS_AND')}</p>
+    <div class="acts"><button onclick={() => (open = false)}>{t('CANCEL')}</button><button class="primary" onclick={start}>{t('BEGIN')}</button></div>
   {/if}
 </dialog>
 

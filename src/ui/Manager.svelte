@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { num, t, tx, type Key } from '../../shared/i18n';
   import WinButtons from './WinButtons.svelte';
   import { dragBar } from '../lib/winbar';
   import type { ManagerState } from '../../shared/types';
@@ -16,9 +17,9 @@
   $effect(() => { if (s.managing && s.managerAt) { sel = s.managerAt; s.managerAt = ''; } });
 
   const m = $derived(s.manager);
-  const task = (id: string) => m?.tasks.find(t => t.id === id);
+  const task = (id: string) => m?.tasks.find(x => x.id === id);
 
-  // Elenco a sinistra: catalogo del gioco in uso (con le reti sotto Leela), motori dal disco, impostazioni comuni.
+  // List on the left: catalogue of the current game (with the nets under Leela), engines from disk, common settings.
   const game = $derived(s.tree.game);
   const items = $derived(!m ? [] : [
     ...m.engines.filter(e => e.game === game).flatMap(e => [
@@ -27,8 +28,8 @@
     ]),
     ...m.entries.filter(x => x.custom && x.game === game).map(x => ({ id: x.id, name: x.name, sub: false, state: x.ok ? 'ok' : 'bad' })),
   ]);
-  const STATE: Record<string, string> = { ok: 'Installato', update: 'Aggiornabile', bad: 'File mancante', busy: 'In corso…' };
-  // Le tablebase servono solo agli scacchi.
+  const STATE: Record<string, Key> = { ok: 'INSTALLED', update: 'UPDATE_AVAILABLE', bad: 'FILE_MISSING', busy: 'IN_PROGRESS' };
+  // Tablebases are only for chess.
   const tbHere = $derived(game === 'chess' && !!m);
   const cur = $derived(sel === 'general' || (sel === 'tablebase' && tbHere) || items.some(i => i.id === sel) ? sel : items[0]?.id ?? '');
   const eng = $derived(m?.engines.find(e => e.id === cur));
@@ -38,16 +39,16 @@
 
   $effect(() => { if (s.managing && entry?.ok && !entry.options) s.mgr({ t: 'mgr-options', id: entry.id }); });
 
-  const size = (mb?: number) => mb === undefined ? '' : mb >= 1000 ? `${(mb / 1000).toFixed(mb < 10_000 ? 1 : 0).replace('.', ',')} GB` : mb < 10 ? `${mb.toFixed(1).replace('.', ',')} MB` : `${Math.round(mb)} MB`;
+  const size = (mb?: number) => mb === undefined ? '' : mb >= 1000 ? `${num(mb / 1000, mb < 10_000 ? 1 : 0)} GB` : mb < 10 ? `${num(mb, 1)} MB` : `${Math.round(mb)} MB`;
   const HASH = [64, 128, 256, 512, 1024, 2048, 4096, 8192];
   const hashes = (v: number | null) => [...new Set([...HASH, ...(v ? [v] : [])])].sort((a, b) => a - b);
 
-  const KNOWN: Record<string, [string, string?]> = {
-    UCI_LimitStrength: ['Limita la forza', 'Lo fa giocare al livello Elo scelto qui sotto'],
-    UCI_Elo: ['Livello Elo', 'Conta solo se la forza è limitata'],
-    'Skill Level': ['Abilità', 'Più bassa, più errori'],
-    SyzygyPath: ['Cartella tablebase Syzygy', 'Finali giocati alla perfezione, se hai i file'],
-    Contempt: ['Disprezzo per la patta'],
+  const KNOWN: Record<string, [Key, Key?]> = {
+    UCI_LimitStrength: ['LIMIT_STRENGTH', 'MAKES_IT_PLAY_AT_ELO'],
+    UCI_Elo: ['ELO_LEVEL', 'COUNTS_ONLY_IF_STRENGTH_IS'],
+    'Skill Level': ['SKILL', 'LOWER_MORE_MISTAKES'],
+    SyzygyPath: ['SYZYGY_TABLEBASE_FOLDER', 'ENDGAMES_PLAYED_PERFECTLY_IF_YOU'],
+    Contempt: ['CONTEMPT_FOR_DRAW'],
   };
   const groups = $derived.by(() => {
     const o = entry?.options ?? [];
@@ -69,55 +70,55 @@
 </script>
 
 {#snippet progress(id: string)}
-  {@const t = task(id)}
-  {#if t?.error}
-    <p class="err" role="alert">Non riuscito: {t.error} <button class="bare" onclick={() => s.mgr({ t: 'mgr-cancel', id })}>Chiudi</button></p>
-  {:else if t}
+  {@const job = task(id)}
+  {#if job?.error}
+    <p class="err" role="alert">{t('FAILED')} {job.error} <button class="bare" onclick={() => s.mgr({ t: 'mgr-cancel', id })}>{t('CLOSE')}</button></p>
+  {:else if job}
     <div class="prog">
-      <progress value={t.phase.startsWith('Scarico') && t.total ? t.done / t.total : undefined}></progress>
-      <span class="num">{t.phase}{t.phase.startsWith('Scarico') && t.total ? ` ${size(t.done / 1e6)} di ${size(t.total / 1e6)}` : '…'}</span>
-      <button onclick={() => s.mgr({ t: 'mgr-cancel', id })}>Annulla</button>
+      <progress value={job.phase.startsWith('DOWNLOADING') && job.total ? job.done / job.total : undefined}></progress>
+      <span class="num">{tx(job.phase)}{job.phase.startsWith('DOWNLOADING') && job.total ? ` ${t('DONE_OF_TOTAL', { done: size(job.done / 1e6), total: size(job.total / 1e6) })}` : '…'}</span>
+      <button onclick={() => s.mgr({ t: 'mgr-cancel', id })}>{t('CANCEL')}</button>
     </div>
   {/if}
 {/snippet}
 
 {#snippet del(id: string, what: string)}
-  <button class:danger={sure === id} onclick={() => remove(id)} onblur={() => (sure = '')}>{sure === id ? what : 'Rimuovi'}</button>
+  <button class:danger={sure === id} onclick={() => remove(id)} onblur={() => (sure = '')}>{sure === id ? what : t('REMOVE')}</button>
 {/snippet}
 
 {#snippet option(e: Entry, o: Opt)}
   {@const [label, hint] = KNOWN[o.name] ?? [o.name]}
   <div class="row">
-    <label for="o-{o.name}">{label}{#if hint}<small>{hint}</small>{/if}</label>
+    <label for="o-{o.name}">{tx(label)}{#if hint}<small>{t(hint)}</small>{/if}</label>
     {#if o.type === 'check'}<input id="o-{o.name}" type="checkbox" checked={o.value === 'true'} onchange={ev => setOpt(e.id, o.name, ev.currentTarget)}>
-    {:else if o.type === 'spin'}<input id="o-{o.name}" type="number" min={o.min} max={o.max} value={o.value} title={o.min !== undefined ? `Da ${o.min} a ${o.max}` : ''} onchange={ev => setOpt(e.id, o.name, ev.currentTarget)}>
+    {:else if o.type === 'spin'}<input id="o-{o.name}" type="number" min={o.min} max={o.max} value={o.value} title={o.min !== undefined ? t('FROM_MIN_TO_MAX', { min: o.min, max: o.max ?? '' }) : ''} onchange={ev => setOpt(e.id, o.name, ev.currentTarget)}>
     {:else if o.type === 'combo'}<select id="o-{o.name}" value={o.value} onchange={ev => setOpt(e.id, o.name, ev.currentTarget)}>{#each o.vars ?? [] as v (v)}<option value={v}>{v}</option>{/each}</select>
-    {:else}<input id="o-{o.name}" type="text" class="wide" value={o.value} placeholder="Non impostata" onchange={ev => setOpt(e.id, o.name, ev.currentTarget)}>{/if}
+    {:else}<input id="o-{o.name}" type="text" class="wide" value={o.value} placeholder={t('NOT_SET')} onchange={ev => setOpt(e.id, o.name, ev.currentTarget)}>{/if}
   </div>
 {/snippet}
 
 {#snippet settings(e: Entry)}
   <section>
-    <div class="head"><h3>Impostazioni</h3>{#if changed}<button class="bare link" onclick={() => s.mgr({ t: 'mgr-reset', id: e.id })}>Ripristina predefinite</button>{/if}</div>
+    <div class="head"><h3>{t('SETTINGS')}</h3>{#if changed}<button class="bare link" onclick={() => s.mgr({ t: 'mgr-reset', id: e.id })}>{t('RESTORE_DEFAULTS')}</button>{/if}</div>
     {#if e.fixedNodes}
-      <p class="muted">Gioca d'istinto, senza calcolare: è così che imita una persona. Thread e memoria non contano.</p>
+      <p class="muted">{t('IT_PLAYS_ON_INSTINCT_WITHOUT')}</p>
     {:else}
-      <div class="row"><label for="thr">Thread<small>Automatico: divide quelli comuni fra i motori accesi</small></label>
+      <div class="row"><label for="thr">{t('THREADS')}<small>{t('AUTOMATIC_SHARES_COMMON_ONES_AMONG')}</small></label>
         <select id="thr" value={String(e.threads ?? '')} onchange={ev => s.mgr({ t: 'mgr-config', id: e.id, threads: ev.currentTarget.value ? Number(ev.currentTarget.value) : null })}>
-          <option value="">Automatico</option>{#each { length: m!.cores } as _, i (i)}<option value={String(i + 1)}>{i + 1}</option>{/each}</select></div>
+          <option value="">{t('AUTOMATIC')}</option>{#each { length: m!.cores } as _, i (i)}<option value={String(i + 1)}>{i + 1}</option>{/each}</select></div>
       {#if !e.parent}
-        <div class="row"><label for="hsh">Memoria</label>
+        <div class="row"><label for="hsh">{t('HASH')}</label>
           <select id="hsh" value={String(e.hash ?? '')} onchange={ev => s.mgr({ t: 'mgr-config', id: e.id, hash: ev.currentTarget.value ? Number(ev.currentTarget.value) : null })}>
-            <option value="">Comune ({m!.hash} MB)</option>{#each hashes(e.hash) as h (h)}<option value={String(h)}>{h} MB</option>{/each}</select></div>
+            <option value="">{t('COMMON_N_MB', { n: m!.hash })}</option>{#each hashes(e.hash) as h (h)}<option value={String(h)}>{h} MB</option>{/each}</select></div>
       {/if}
     {/if}
-    {#if e.optionsError}<p class="err">Non riesco a leggere le opzioni: {e.optionsError}</p>
-    {:else if !e.options}{#if e.ok}<p class="muted">Leggo le opzioni del motore…</p>{/if}
+    {#if e.optionsError}<p class="err">{t('CANNOT_READ_OPTIONS_ERROR', { error: e.optionsError })}</p>
+    {:else if !e.options}{#if e.ok}<p class="muted">{t('READING_ENGINE_OPTIONS')}</p>{/if}
     {:else}
       {#each groups.main as o (o.name)}{@render option(e, o)}{/each}
       {#if groups.rest.length}
-        <details><summary>Opzioni avanzate ({groups.rest.length})</summary>
-          <p class="small muted">Con i nomi originali del motore.</p>
+        <details><summary>{t('ADVANCED_OPTIONS_N', { n: groups.rest.length })}</summary>
+          <p class="small muted">{t('WITH_ENGINES_OWN_NAMES')}</p>
           {#each groups.rest as o (o.name)}{@render option(e, o)}{/each}</details>
       {/if}
     {/if}
@@ -126,67 +127,67 @@
 
 <dialog bind:this={dlg} class:titled={titleBar} onclose={() => s.closeManager()} aria-labelledby="mgr-title">
   <header>
-    <h1 id="mgr-title">Motori</h1>
-    {#if m?.checking}<span class="muted">Cerco le ultime versioni…</span>{/if}
-    <button class="close" onclick={() => dlg.close()}>Chiudi</button>
+    <h1 id="mgr-title">{t('ENGINES')}</h1>
+    {#if m?.checking}<span class="muted">{t('LOOKING_FOR_LATEST_VERSIONS')}</span>{/if}
+    <button class="close" onclick={() => dlg.close()}>{t('CLOSE')}</button>
   </header>
   {#if m}
-    {#if m.offline}<p class="small muted bar">Non so se ci sono versioni più nuove: {m.offline} Installare funziona comunque.</p>{/if}
+    {#if m.offline}<p class="small muted bar">{t('I_DO_NOT_KNOW_WHETHER', { why: m.offline })}</p>{/if}
     <div class="cols">
-      <nav aria-label="Motori">
+      <nav aria-label={t('ENGINES')}>
         {#each items as i (i.id)}
           <button class="item" class:sub={i.sub} aria-current={cur === i.id} onclick={() => pick(i.id)}>
-            <span>{i.name}</span>{#if i.state && !i.sub}<small class={i.state}>{STATE[i.state]}</small>{/if}</button>
+            <span>{i.name}</span>{#if i.state && !i.sub}<small class={i.state}>{t(STATE[i.state])}</small>{/if}</button>
         {/each}
         <div class="foot">
-          {#if m.canPick}<button class="item" disabled={!!task('custom') && !task('custom')?.error} onclick={() => s.pickEngine()}>Aggiungi da file…</button>{/if}
+          {#if m.canPick}<button class="item" disabled={!!task('custom') && !task('custom')?.error} onclick={() => s.pickEngine()}>{t('ADD_FROM_FILE')}</button>{/if}
           {@render progress('custom')}
           {#if tbHere}<button class="item" aria-current={cur === 'tablebase'} onclick={() => pick('tablebase')}>
-            <span>Tablebase</span>{#if task('tablebase') && !task('tablebase')?.error}<small class="busy">{STATE.busy}</small>{:else if m.tablebase.men}<small class="ok">Fino a {m.tablebase.men} pezzi</small>{/if}</button>{/if}
-          <button class="item" aria-current={cur === 'general'} onclick={() => pick('general')}>Impostazioni comuni</button>
+            <span>Tablebase</span>{#if task('tablebase') && !task('tablebase')?.error}<small class="busy">{t(STATE.busy)}</small>{:else if m.tablebase.men}<small class="ok">{t('UP_TO_N_PIECES', { n: m.tablebase.men })}</small>{/if}</button>{/if}
+          <button class="item" aria-current={cur === 'general'} onclick={() => pick('general')}>{t('COMMON_SETTINGS')}</button>
         </div>
       </nav>
 
       <div class="detail">
         {#key cur}
         {#if cur === 'general'}
-          <h2>Impostazioni comuni</h2>
-          <p class="muted">Valgono per tutti i motori che non hanno un valore proprio.</p>
+          <h2>{t('COMMON_SETTINGS')}</h2>
+          <p class="muted">{t('THEY_APPLY_TO_EVERY_ENGINE')}</p>
           <section>
-            <div class="row"><label for="g-thr">Thread in totale<small>Divisi fra i motori accesi. Il computer ne ha {m.cores}.</small></label>
+            <div class="row"><label for="g-thr">{t('THREADS_IN_TOTAL')}<small>{t('SHARED_AMONG_RUNNING_ENGINES_THIS', { n: m.cores })}</small></label>
               <input id="g-thr" type="number" min="1" max={m.cores} value={m.threads} onchange={e => s.mgr({ t: 'mgr-settings', threads: Number(e.currentTarget.value), hash: m.hash })}></div>
-            <div class="row"><label for="g-hsh">Memoria per motore</label>
+            <div class="row"><label for="g-hsh">{t('HASH_PER_ENGINE')}</label>
               <select id="g-hsh" value={String(m.hash)} onchange={e => s.mgr({ t: 'mgr-settings', threads: m.threads, hash: Number(e.currentTarget.value) })}>
                 {#each hashes(m.hash) as h (h)}<option value={String(h)}>{h} MB</option>{/each}</select></div>
           </section>
-          <p class="small muted path">I file scaricati stanno in {m.dir}</p>
+          <p class="small muted path">{t('DOWNLOADED_FILES_ARE_IN_DIR', { dir: m.dir })}</p>
         {:else if cur === 'tablebase'}
           {@const busy = !!task('tablebase') && !task('tablebase')?.error}
           <h2>Tablebase</h2>
-          <p>I finali con pochi pezzi, risolti per intero. Con queste i motori di scacchi li giocano alla perfezione, e l'analisi dice se la posizione è vinta o patta. I motori le usano da soli (Maia no: deve sbagliare come una persona).</p>
-          <p class="small muted">Tablebase Syzygy di Ronald de Man, libere · scaricate da Lichess, ogni file controllato con il suo SHA-256 · <a href="https://tablebase.lichess.ovh/tables/standard/" target="_blank" rel="noreferrer">Sito</a></p>
+          <p>{t('ENDGAMES_WITH_FEW_PIECES_FULLY')}</p>
+          <p class="small muted">{t('SYZYGY_TABLEBASES_BY_RONALD_DE')} · <a href="https://tablebase.lichess.ovh/tables/standard/" target="_blank" rel="noreferrer">{t('WEBSITE')}</a></p>
           {@render progress('tablebase')}
           {#each m.tablebase.sets as x (x.id)}
             {@const need = m.tablebase.sets.find(y => y.men < x.men && !y.installed)}
-            <div class="row net"><div><strong>{x.name}</strong><small>{x.about} · {x.files} file, {size(x.bytes / 1e6)}</small>
-              {#if x.installed}<small class="ok">Installate</small>{:else if x.partial}<small>Interrotte: {x.partial} file su {x.files}. Si riprende da lì.</small>{/if}</div>
+            <div class="row net"><div><strong>{x.name}</strong><small>{x.about} · {t('N_FILES', { n: x.files })}, {size(x.bytes / 1e6)}</small>
+              {#if x.installed}<small class="ok">{t('INSTALLED')}</small>{:else if x.partial}<small>{t('INTERRUPTED_K_FILES_OF_N', { k: x.partial, n: x.files })}</small>{/if}</div>
               {#if !busy}
-                {#if !x.installed}<button class:primary={!m.tablebase.men && !need} onclick={() => s.mgr({ t: 'mgr-tb', id: x.id })}>{x.partial ? 'Riprendi' : 'Installa'}{need ? ` (con ${need.name.toLowerCase()})` : ''}</button>{/if}
-                {#if x.installed || x.partial}{@render del(`tb-${x.id}`, x.men === Math.min(...m.tablebase.sets.map(y => y.men)) ? 'Rimuovere tutte le tablebase?' : 'Confermi la rimozione?')}{/if}
+                {#if !x.installed}<button class:primary={!m.tablebase.men && !need} onclick={() => s.mgr({ t: 'mgr-tb', id: x.id })}>{t(x.partial ? 'RESUME' : 'INSTALL')}{need ? ` ${t('WITH_NAME', { name: need.name.toLowerCase() })}` : ''}</button>{/if}
+                {#if x.installed || x.partial}{@render del(`tb-${x.id}`, x.men === Math.min(...m.tablebase.sets.map(y => y.men)) ? t('REMOVE_ALL_TABLEBASES') : t('CONFIRM_REMOVE'))}{/if}
               {/if}</div>
           {/each}
-          <p class="small muted path">Stanno in {m.tablebase.dir}</p>
+          <p class="small muted path">{t('THEY_ARE_IN_DIR', { dir: m.tablebase.dir })}</p>
         {:else if eng}
           <h2>{eng.name}</h2>
           <p>{eng.about}</p>
-          <p class="small muted">{eng.installed?.version ? `Versione ${eng.installed.version} · ` : ''}{eng.license} · <a href={eng.home} target="_blank" rel="noreferrer">Pagina del progetto</a></p>
+          <p class="small muted">{eng.installed?.version ? `${t('VERSION_V', { v: eng.installed.version })} · ` : ''}{eng.license} · <a href={eng.home} target="_blank" rel="noreferrer">{t('PROJECT_PAGE')}</a></p>
           {#if eng.blocked && !eng.installed}<p class="note">{eng.blocked}</p>{/if}
-          {#if eng.installed && !eng.installed.ok}<p class="err">Il file del motore non c'è più: scaricalo di nuovo o rimuovilo.</p>{/if}
+          {#if eng.installed && !eng.installed.ok}<p class="err">{t('ENGINE_FILE_IS_GONE_DOWNLOAD')}</p>{/if}
 
-          {#if eng.installed?.vs === 'newer'}<p class="note">Stai usando la {eng.installed.version}, non ancora provata con quest'app: quella provata è la {build?.version}.</p>{/if}
-          {#if eng.installed?.noEval}<p class="note">Con questa versione "Valore pezzi" non confronta più le case (niente ▲▼), perché Stockfish ha cambiato il modo di fornire quei dati. Tutto il resto funziona.</p>{/if}
+          {#if eng.installed?.vs === 'newer'}<p class="note">{t('YOU_ARE_USING_V_NOT', { v: eng.installed.version ?? '', tested: build?.version ?? '' })}</p>{/if}
+          {#if eng.installed?.noEval}<p class="note">{t('WITH_THIS_VERSION_PIECE_VALUES')}</p>{/if}
           {#if eng.builds.length > 1}
-            <div class="row"><label for="bld">Versione per</label>
+            <div class="row"><label for="bld">{t('VERSION_FOR')}</label>
               <select id="bld" value={build?.id} disabled={!!task(eng.id) && !task(eng.id)?.error} onchange={ev => (chosen = { ...chosen, [eng.id]: ev.currentTarget.value })}>
                 {#each eng.builds as x (x.id)}<option value={x.id}>{x.label}</option>{/each}</select></div>
           {/if}
@@ -195,51 +196,51 @@
             <div class="act">
               {#if needsInstall && build}
                 <button class:primary={!eng.installed?.ok || eng.installed.vs === 'older'} disabled={!build.version} onclick={() => s.mgr({ t: 'mgr-install', id: eng.id, build: build.id })}>
-                  {!eng.installed?.ok ? `Installa la ${build.version}` : !eng.installed.managed ? `Scarica la ${build.version} nell'app` : eng.installed.vs === 'newer' ? `Torna alla ${build.version}` : eng.installed.vs === 'older' ? `Aggiorna alla ${build.version}` : `Installa la ${build.version}`}{build.mb ? ` (${size(build.mb)})` : ''}</button>
+                  {t(!eng.installed?.ok ? 'INSTALL_V' : !eng.installed.managed ? 'DOWNLOAD_V_INTO_APP' : eng.installed.vs === 'newer' ? 'BACK_TO_V' : eng.installed.vs === 'older' ? 'UPDATE_TO_V' : 'INSTALL_V', { v: build.version ?? '' })}{build.mb ? ` (${size(build.mb)})` : ''}</button>
               {/if}
-              {#if eng.nets && !eng.builds.length && m.canPick}<button class:primary={!eng.installed} onclick={() => s.pickEngine()}>{eng.installed ? 'Cambia file…' : 'Indica il file lc0…'}</button>{/if}
+              {#if eng.nets && !eng.builds.length && m.canPick}<button class:primary={!eng.installed} onclick={() => s.pickEngine()}>{t(eng.installed ? 'CHANGE_FILE' : 'CHOOSE_LC0_FILE')}</button>{/if}
               {#if build?.newer && build.newer !== eng.installed?.version}
-                <button onclick={() => s.mgr({ t: 'mgr-install', id: eng.id, build: build.id, newer: true })} title="Non ancora provata con quest'app. Puoi tornare indietro quando vuoi.">Prova la {build.newer}{build.newerMb ? ` (${size(build.newerMb)})` : ''}</button>
+                <button onclick={() => s.mgr({ t: 'mgr-install', id: eng.id, build: build.id, newer: true })} title={t('NOT_YET_TESTED_WITH_THIS')}>{t('TRY_V', { v: build.newer })}{build.newerMb ? ` (${size(build.newerMb)})` : ''}</button>
               {/if}
-              {#if eng.installed}{@render del(eng.id, eng.nets ? 'Rimuovere Leela e le sue reti?' : 'Confermi la rimozione?')}{/if}
+              {#if eng.installed}{@render del(eng.id, eng.nets ? t('REMOVE_LEELA_AND_ITS_NETS') : t('CONFIRM_REMOVE'))}{/if}
             </div>
           {/if}
 
-          {#if build?.newer && build.newer !== eng.installed?.version}<p class="small muted">È uscita la {build.newer}, non ancora provata con quest'app. Se qualcosa non va, torni alla {build.version} con un clic.</p>{/if}
+          {#if build?.newer && build.newer !== eng.installed?.version}<p class="small muted">{t('V_IS_OUT_NOT_YET', { v: build.newer, tested: build.version ?? '' })}</p>{/if}
 
           {#if eng.nets}
             {@const ready = !!eng.installed?.ok || eng.builds.length > 0}
-            {#each [['forti', 'Reti', 'A Leela serve almeno una rete. Più è grande, più è forte, ma senza scheda video rallenta molto.'], ['umane', 'Reti Maia', 'Giocano come una persona di quel livello, invece di cercare la mossa migliore.']] as [g, title, hint] (g)}
-              <section><h3>{title}</h3><p class="small muted">{hint}</p>
-                {#if g === 'umane'}
+            {#each ([['strong', 'NETS', 'LEELA_NEEDS_AT_LEAST_ONE'], ['human', 'MAIA_NETS', 'THEY_PLAY_LIKE_PERSON_OF']] as const) as [g, title, hint] (g)}
+              <section><h3>{t(title)}</h3><p class="small muted">{t(hint)}</p>
+                {#if g === 'human'}
                   {@const todo = m.nets.filter(n => n.group === g && !n.installed && (!task(n.id) || task(n.id)?.error))}
-                  <p class="small muted">Con una o più di queste, «Chi la trova?» mostra quanto è probabile ogni mossa per livello.</p>
-                  {#if todo.length > 1}<div class="act"><button disabled={!ready} title={ready ? '' : 'Prima serve Leela (lc0)'} onclick={() => { for (const n of todo) s.mgr({ t: 'mgr-net', id: n.id, build: build?.id }); }}>Installale tutte ({size(todo.reduce((a, n) => a + n.mb, 0))})</button></div>{/if}
+                  <p class="small muted">{t('WITH_ONE_OR_MORE_OF')}</p>
+                  {#if todo.length > 1}<div class="act"><button disabled={!ready} title={ready ? '' : t('LEELA_LC0_IS_NEEDED_FIRST')} onclick={() => { for (const n of todo) s.mgr({ t: 'mgr-net', id: n.id, build: build?.id }); }}>{t('INSTALL_THEM_ALL_SIZE', { size: size(todo.reduce((a, n) => a + n.mb, 0)) })}</button></div>{/if}
                 {/if}
                 {#each m.nets.filter(n => n.group === g) as n (n.id)}
-                  <div class="row net"><div><strong>{n.name}</strong>{#if n.recommended}<span class="tag">Consigliata</span>{/if}<small>{n.about} · {size(n.mb)}</small>{@render progress(n.id)}</div>
-                    {#if n.installed}<button onclick={() => pick(`net-${n.id}`)}>Apri</button>
-                    {:else if !task(n.id) || task(n.id)?.error}<button disabled={!ready} title={ready ? '' : 'Prima serve Leela (lc0)'} onclick={() => s.mgr({ t: 'mgr-net', id: n.id, build: build?.id })}>Installa</button>{/if}</div>
+                  <div class="row net"><div><strong>{n.name}</strong>{#if n.recommended}<span class="tag">{t('RECOMMENDED')}</span>{/if}<small>{n.about} · {size(n.mb)}</small>{@render progress(n.id)}</div>
+                    {#if n.installed}<button onclick={() => pick(`net-${n.id}`)}>{t('OPEN')}</button>
+                    {:else if !task(n.id) || task(n.id)?.error}<button disabled={!ready} title={ready ? '' : t('LEELA_LC0_IS_NEEDED_FIRST')} onclick={() => s.mgr({ t: 'mgr-net', id: n.id, build: build?.id })}>{t('INSTALL')}</button>{/if}</div>
                 {/each}</section>
             {/each}
           {:else if entry}{@render settings(entry)}{/if}
         {:else if entry}
           <h2>{entry.name}</h2>
-          {#if entry.parent}<p>{m.nets.find(n => n.id === entry.net)?.about}. Usa il programma di Leela.</p>{:else}<p class="small muted path">{entry.path}</p>{/if}
-          {#if !entry.ok}<p class="err">Il file non c'è più.</p>{/if}
-          <div class="act">{@render del(entry.id, 'Confermi la rimozione?')}</div>
+          {#if entry.parent}<p>{m.nets.find(n => n.id === entry.net)?.about}. {t('IT_USES_LEELA_PROGRAM')}</p>{:else}<p class="small muted path">{entry.path}</p>{/if}
+          {#if !entry.ok}<p class="err">{t('FILE_IS_GONE')}</p>{/if}
+          <div class="act">{@render del(entry.id, t('CONFIRM_REMOVE'))}</div>
           {@render settings(entry)}
         {:else if game === 'draughts'}
           <h2>Scan</h2>
-          <p>Il motore più forte fra quelli liberi per la dama internazionale (di Fabien Letouzey, GPL-3.0). Parla il protocollo Hub: l'app lo traduce da sola.</p>
-          <p class="note">Non esce già compilato, quindi non si installa da qui. Su Linux lo prepara <code>scripts/scan-linux.sh</code> (serve Podman); poi «Aggiungi da file…» e scegli il file <code>scan</code>: accanto devono restare <code>scan.ini</code> e la cartella <code>data</code>.</p>
-          <p class="small muted"><a href="https://github.com/RoepStoep/scan" target="_blank" rel="noreferrer">Sorgenti di Scan</a></p>
+          <p>{t('STRONGEST_FREE_ENGINE_FOR_INTERNATIONAL')}</p>
+          <p class="note">{t('IT_IS_NOT_RELEASED_COMPILED')} <code>scripts/scan-linux.sh</code> {t('BUILDS_IT_PODMAN_NEEDED_THEN')} <code>scan</code>{t('NEXT_TO_IT_MUST_STAY')} <code>scan.ini</code> {t('AND_FOLDER')} <code>data</code>.</p>
+          <p class="small muted"><a href="https://github.com/RoepStoep/scan" target="_blank" rel="noreferrer">{t('SCAN_SOURCES')}</a></p>
         {/if}
         {/key}
       </div>
     </div>
-  {:else}<p class="bar muted">Carico…</p>{/if}
-  <!-- Con il gestore aperto il resto della pagina è bloccato: la finestra si deve poter spostare e chiudere lo stesso. -->
+  {:else}<p class="bar muted">{t('LOADING')}</p>{/if}
+  <!-- With the manager open the rest of the page is blocked: the window must still be movable and closable. -->
   {#if titleBar}<div class="strip" use:dragBar={titleBar}><WinButtons /></div>{/if}
 </dialog>
 

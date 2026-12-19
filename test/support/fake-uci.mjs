@@ -1,23 +1,23 @@
 /**
- * Finto motore UCI per i test: gioca mosse legali, guarda UNA sola mossa avanti ed è deterministico.
- * Guardando solo il materiale subito dopo la mossa, crede buona ogni presa: così la controprova ha qualcosa da smascherare.
+ * Fake UCI engine for tests: plays legal moves, looks only ONE move ahead and is deterministic.
+ * Looking only at material right after the move, it believes every capture is good: so the cross-check has something to unmask.
  *
- *   --name X          nome dichiarato                --log FILE     scrive pid e comandi ricevuti
- *   --prefer e2e4     a parità, questa mossa prima   --crash-on R   esce con codice 3 se cerca in una posizione che contiene R
- *   --eval new|none   "eval" in altro formato/muto   --weights      dichiara WeightsFile, come Leela
- *   --deaf N          ignora i primi N "stop"        --stubborn     ignora "quit"
- *   --last-word      al "quit" risponde comunque, come Stockfish
- *   --maia           come lc0 con una rete Maia: probabilità per mossa, e gli stessi difetti di quello vero
- *                    (senza "ucinewgame" risponde con la memoria della rete precedente)
- *   --slow MS         ritardo prima di "uciok"       --single       niente MultiPV
- *   --variants        dichiara UCI_Variant (chess, xiangqi, shogi), come Fairy-Stockfish
- *   --ranks0          per lo xiangqi conta le traverse da 0 (a0–i9), come Pikafish
- * Fischer Random: come Stockfish vuole UCI_Chess960 acceso (se no esce con codice 5); allora legge e scrive l'arrocco
- * "re prende torre", e un arrocco scritto e1g1 lo fa uscire con codice 6.
- *   --usi             parla USI, come YaneuraOu: "usi"/"usiok", SFEN, mosse "7g7f" e "P*5e", tempo con "byoyomi"
- * Xiangqi (FEN con 10 traverse) e shogi (9) usano le regole di ffish: le stesse dell'app.
- * Le varianti di Lichess (UCI_Variant crazyhouse, atomic…) quelle di chessops; senza la variante giusta
- * una posizione con pezzi in mano o scacchi da dare lo fa uscire con codice 4.
+ *   --name X          declared name                  --log FILE     writes the pid and the commands received
+ *   --prefer e2e4     on a tie, this move first      --crash-on R   exits with code 3 if it searches a position containing R
+ *   --eval new|none   "eval" in another format/mute  --weights      declares WeightsFile, like Leela
+ *   --deaf N          ignores the first N "stop"     --stubborn     ignores "quit"
+ *   --last-word      answers anyway on "quit", like Stockfish
+ *   --maia           like lc0 with a Maia net: probabilities per move, and the same flaws as the real one
+ *                    (without "ucinewgame" it answers with the memory of the previous net)
+ *   --slow MS         delay before "uciok"           --single       no MultiPV
+ *   --variants        declares UCI_Variant (chess, xiangqi, shogi), like Fairy-Stockfish
+ *   --ranks0          for xiangqi counts ranks from 0 (a0–i9), like Pikafish
+ * Fischer Random: like Stockfish it wants UCI_Chess960 on (otherwise it exits with code 5); then it reads and writes castling
+ * as "king takes rook", and castling written e1g1 makes it exit with code 6.
+ *   --usi             talks USI, like YaneuraOu: "usi"/"usiok", SFEN, moves "7g7f" and "P*5e", time with "byoyomi"
+ * Xiangqi (FEN with 10 ranks) and shogi (9) use ffish's rules: the same as the app.
+ * The Lichess variants (UCI_Variant crazyhouse, atomic…) use chessops'; without the right variant
+ * a position with pieces in hand or checks to give makes it exit with code 4.
  */
 import { appendFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
@@ -45,7 +45,7 @@ const material = pos => { let t = 0; for (const [, p] of pos.board) t += p.color
 const opts = { PolicyTemperature: '1.359', VerboseMoveStats: 'false', WeightsFile: '' }, memory = new Map();
 let pos = Chess.default(), multipv = 1, deaf = Number(val('deaf', 0)), timer = null, finish = null;
 
-// Xiangqi e shogi: variante, posizione come FEN + mosse, rigiocata con ffish a ogni domanda.
+// Xiangqi and shogi: variant, position as FEN + moves, replayed with ffish at every request.
 let xq = null, ffish = null;
 const ranks0 = flag('ranks0'), usi = flag('usi');
 const shift = (u, by) => u.replace(/\d+/g, n => String(Number(n) + by));
@@ -54,7 +54,7 @@ const VALUES = {
   shogi: { p: 100, l: 300, n: 300, s: 450, g: 500, b: 700, r: 800, k: 0 },
 };
 const LICHESS = ['crazyhouse', 'atomic', 'kingofthehill', '3check', 'horde', 'racingkings', 'antichess'];
-/** Le altre varianti di Fairy-Stockfish che l'app conosce: si giocano con ffish, come xiangqi e shogi. */
+/** The other Fairy-Stockfish variants the app knows: played with ffish, like xiangqi and shogi. */
 const OTHERS = FAIRY.map(v => v.variant);
 const variantOf = fen => ({ 10: 'xiangqi', 9: 'shogi' })[fen.split(' ')[0].replace(/\[.*$/, '').split('/').length];
 async function loadFfish() {
@@ -158,7 +158,7 @@ createInterface({ input: process.stdin }).on('line', l => {
     const moves = (i < 0 ? [] : w.slice(i + 1)).map(m => (usi ? moveFromUsi(m) : m));
     const variant = OTHERS.includes(opts.UCI_Variant) ? opts.UCI_Variant : variantOf(fen);
     if (variant) {
-      // Un motore di soli scacchi non saprebbe leggerla: qui si fa finta di essere Fairy-Stockfish senza variante scelta.
+      // A chess-only engine could not read it: here we pretend to be Fairy-Stockfish without a chosen variant.
       if (flag('variants') && opts.UCI_Variant !== variant) { say('info string variante sbagliata'); process.exit(4); }
       xq = { variant, fen, moves: ranks0 ? moves.map(u => shift(u, 1)) : moves };
     } else {
@@ -183,5 +183,5 @@ createInterface({ input: process.stdin }).on('line', l => {
     else say(pos.isCheck() ? 'Final evaluation: none (in check)' : `Final evaluation       ${(material(pos) / 100).toFixed(2).replace(/^(?!-)/, '+')} (white side) [with scaled NNUE, ...]`);
   } else if (w[0] === 'quit' && !flag('stubborn')) { if (flag('last-word')) finish?.(); process.exit(0); }
 });
-// Se chi ci ha lanciati sparisce, non restare orfani a cercare per sempre.
+// If whoever launched us disappears, do not stay orphaned searching forever.
 process.stdin.on('end', () => { if (!flag('stubborn')) process.exit(0); });

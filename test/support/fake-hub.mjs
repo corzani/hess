@@ -1,10 +1,10 @@
 /**
- * Finto motore di dama internazionale che parla Hub, come Scan: per le prove, deterministico, guarda una mossa avanti.
- * Come Scan parla Hub solo se avviato con l'argomento "hub"; altrimenti tace (Scan sarebbe in modalità testo).
- * E come Scan, in "go analyze" la mossa finale ("done") non è la migliore ma la prima legale: la migliore è nella linea.
+ * Fake international draughts engine that talks Hub, like Scan: for tests, deterministic, looks one move ahead.
+ * Like Scan it talks Hub only when started with the "hub" argument; otherwise it stays silent (Scan would be in text mode).
+ * And like Scan, in "go analyze" the final move ("done") is not the best but the first legal one: the best is in the line.
  *
  *   --name X     nome dichiarato (id name=X version=3.0)
- *   --log FILE   scrive pid e comandi ricevuti
+ *   --log FILE   writes the pid and the commands received
  */
 import { appendFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
@@ -22,7 +22,7 @@ const hubMode = argv.includes('hub');
 let fen = draughts.start, time = null, timer = null, finish = null, variant = 'normal';
 const params = new Map([['variant', 'normal'], ['book', 'true'], ['threads', '1'], ['tt-size', '24'], ['bb-size', '0']]);
 
-/** Tutte le mosse legali, scritte come nell'app. */
+/** All legal moves, written as in the app. */
 function legal(f) {
   const out = [];
   for (const [from, tos] of draughts.dests(f)) for (const to of tos) {
@@ -31,7 +31,7 @@ function legal(f) {
   }
   return out;
 }
-/** Pedine 1, dame 3, dal lato di chi muove in `f`. */
+/** Men 1, kings 3, from the side of whoever moves in `f`. */
 function material(f) {
   const [turn, w, b] = draughts.fen(f).split(':');
   const count = list => list.slice(1).split(',').filter(Boolean).reduce((t, x) => t + (x.startsWith('K') ? 3 : 1), 0);
@@ -41,7 +41,7 @@ function material(f) {
 function go(analyze) {
   const moves = legal(fen);
   if (!moves.length) { say('done'); return; }
-  // La migliore per materiale subito dopo; a parità, la prima.
+  // The best by material right after; on a tie, the first.
   let best = moves[0], score = -Infinity;
   for (const m of moves) { const s = -material(draughts.play(fen, m).fen); if (s > score) { score = s; best = m; } }
   const after = draughts.play(fen, best).fen, reply = legal(after)[0];
@@ -54,7 +54,7 @@ function go(analyze) {
     say(`done move=${moveToHub(analyze ? moves[0] : best)}${reply && !analyze ? ` ponder=${moveToHub(reply)}` : ''}`);
   };
   say(`info depth=1 mean-depth=1.0 score=${score.toFixed(2)} nodes=${moves.length} time=0.001 nps=1.0 pv="${moveToHub(best)}"`);
-  // Senza limite di tempo cerca finché non arriva "stop".
+  // Without a time limit it searches until "stop" arrives.
   if (time !== null) timer = setTimeout(() => finish?.(), Math.min(time * 1000, 200));
 }
 
@@ -74,7 +74,7 @@ createInterface({ input: process.stdin }).on('line', line => {
   } else if (cmd === 'set-param') { params.set(arg('name'), arg('value')); if (arg('name') === 'variant') variant = arg('value'); }
   else if (cmd === 'init') say('ready');
   else if (cmd === 'ping') say('pong');
-  else if (cmd === 'new-game') { /* niente memoria */ }
+  else if (cmd === 'new-game') { /* no memory */ }
   else if (cmd === 'pos') {
     time = null;
     try {

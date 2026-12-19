@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t, tx } from '../../shared/i18n';
   import { Chessground } from 'chessground';
   import { Chessground as ChessgroundX } from 'chessgroundx';
   import type { Api } from 'chessground/api';
@@ -20,47 +21,47 @@
 
   let { rules, fen, last, orientation, arrows, xray, frozen, locked = false, onmove }: {
     rules: Rules; fen: string; last: string; orientation: 'white' | 'black'; arrows: Arrow[];
-    /** frozen: anteprima, con la cornice; locked: solo niente mosse (in partita, quando non tocca a te) */
+    /** frozen: preview, with the frame; locked: just no moves (in a game, when it is not your turn) */
     xray: Xray | null; frozen: boolean; locked?: boolean;
     onmove: (uci: string) => void;
   } = $props();
 
   let el: HTMLDivElement;
   let api: Api | undefined;
-  // La scacchiera si crea per un gioco e non cambia: cambiando gioco si ricrea tutta la pagina.
+  // The board is created for one game and does not change: switching game rebuilds the whole page.
   const game = untrack(() => rules.id), size = gameDef(game).size;
-  // Scacchi e loro varianti: chessground coi pezzi di sempre; gli altri giochi: chessgroundx.
+  // Chess and its variants: chessground with the usual pieces; the other games: chessgroundx.
   const wide = !chessBoard(game);
-  /** chessgroundx scrive la decima traversa come ":" (a: = a10). */
+  /** chessgroundx writes the tenth rank as ":" (a: = a10). */
   const toKey = (sq: string) => (wide ? sq.replace('10', ':') : sq) as Key;
   const fromKey = (k: string) => (wide ? k.replace(':', '10') : k);
   if (game === 'xiangqi') useXiangqiCss();
   if (game === 'shogi') useShogiCss();
   if (game === 'draughts') useDraughtsCss();
-  /** Le altre varianti di Fairy-Stockfish: pezzi, nomi e misura loro. */
+  /** The other Fairy-Stockfish variants: their own pieces, names and size. */
   const fy = gameDef(game).fairy;
   if (fy) useFairyCss(game as FairyId);
-  /** La posizione come la legge chessgroundx (la dama ha una FEN sua). */
+  /** The position as chessgroundx reads it (draughts has its own FEN). */
   const boardFen = (f: string) => rules.boardFen?.(f) ?? f;
-  /** Shogi: una riga sopra e una sotto la scacchiera per i pezzi in mano. */
+  /** Shogi: a row above and one below the board for the pieces in hand. */
   const hands = !!gameDef(game).hands;
-  /** Crazyhouse: i pezzi in mano in una riga sopra e una sotto, disegnati dalla pagina (chessground non li ha). */
+  /** Crazyhouse: the pieces in hand in a row above and one below, drawn by the page (chessground has none). */
   const pockets = !!gameDef(game).pockets, rows = size.ranks + (hands || pockets ? 2 : 0);
-  const POCKET = [['p', 'pawn', 'Pedone'], ['n', 'knight', 'Cavallo'], ['b', 'bishop', 'Alfiere'], ['r', 'rook', 'Torre'], ['q', 'queen', 'Donna']] as const;
+  const POCKET = [['p', 'pawn', 'PAWN'], ['n', 'knight', 'KNIGHT'], ['b', 'bishop', 'BISHOP'], ['r', 'rook', 'ROOK'], ['q', 'queen', 'QUEEN']] as const;
   const inHand = $derived(pockets ? pocketsOf(fen) : null);
-  /** il pezzo in mano scelto col clic: il prossimo clic su una casa lo mette lì */
+  /** the piece in hand picked with a click: the next click on a square puts it there */
   let drop = $state<string | null>(null);
   $effect(() => { void fen; drop = null; });
   const canDrop = (color: 'white' | 'black') => !frozen && !locked && color === turn;
   function grab(e: PointerEvent, letter: string, role: string, color: 'white' | 'black') {
     if (!canDrop(color) || e.button !== 0) return;
-    // Sempre una scelta, mai un interruttore: un trascinamento finito fuori non deve lasciarlo «acceso» al contrario.
+    // Always a choice, never a toggle: a drag that ends outside must not leave it «on» the wrong way round.
     drop = letter;
-    // Trascinandolo, chessground lo porta sulla scacchiera e chiama afterNewPiece.
+    // When dragged, chessground carries it onto the board and calls afterNewPiece.
     api?.dragNewPiece({ role: role as never, color }, e as never);
   }
   const roleLetter = (role: string) => POCKET.find(p => p[1] === role)?.[0];
-  /** Rimettere un pezzo: se la mossa non è legale (pedone in prima traversa…) la scacchiera torna com'era. */
+  /** Dropping a piece: if the move is not legal (pawn on the first rank…) the board goes back as it was. */
   function dropAt(letter: string, k: Key) { drop = null; onmove(`${letter.toUpperCase()}@${k}`); setTimeout(place, 0); }
   let handTop = $state<HTMLDivElement>(), handBottom = $state<HTMLDivElement>();
   const HAND = (gameDef(game).hands ?? []).map(r => `${r}-piece`);
@@ -74,12 +75,12 @@
 
   function moved(fk: Key, tk: Key) {
     const from = fromKey(fk), to = fromKey(tk), choices = rules.promotions(fen, from, to);
-    // Una sola possibilità (lo shogi quando la promozione è obbligata): niente domanda.
+    // Only one possibility (shogi when promotion is compulsory): no question.
     if (choices.length === 1) onmove(from + to + choices[0]);
     else if (choices.length) promo = { from, to, color: turn, choices };
     else onmove(from + to);
   }
-  /** Paracadutaggio dello shogi: chessgroundx dà il pezzo ({ role: 'b-piece' }); la mossa è "B@" + casa. */
+  /** Shogi drop: chessgroundx gives the piece ({ role: 'b-piece' }); the move is "B@" + square. */
   const dropped = (piece: { role: string }, tk: Key) => onmove(`${piece.role.replace(/-piece$/, '').toUpperCase()}@${fromKey(tk)}`);
   function choose(r: string) { const p = promo!; promo = null; onmove(p.from + p.to + r); }
   function cancel() { promo = null; place(); }
@@ -96,12 +97,12 @@
     const config = {
       animation: { duration: 140 }, premovable: { enabled: false }, highlight: { check: true, lastMove: true },
       drawable: { brushes }, movable: { events: { after: moved, ...(pockets ? { afterNewPiece: (role: string, k: Key) => dropAt(roleLetter(role)!, k) } : {}) } },
-      // Pezzo in mano scelto col clic, poi la casa: si rimette lì.
+      // Piece in hand picked with a click, then the square: it is dropped there.
       events: pockets ? { select: (k: Key) => { if (drop) { const d = drop; drop = null; dropAt(d, k); } } } : {},
     };
-    // Shogi: pezzi in mano e coordinate alla giapponese (numeri in alto, lettere a destra: notazione 1 di chessgroundx).
-    // chessgroundx legge i pezzi in mano dalla posizione: gliene serve una già all'avvio.
-    // Dama: i numeri delle case sono nel disegno della scacchiera, le lettere non servono.
+    // Shogi: pieces in hand and Japanese-style coordinates (numbers on top, letters on the right: chessgroundx notation 1).
+    // chessgroundx reads the pieces in hand from the position: it needs one right from the start.
+    // Draughts: the square numbers are in the board drawing, letters are not needed.
     const extra = game === 'draughts' ? { fen: untrack(() => boardFen(fen)), coordinates: false } : hands ? { pocketRoles: { white: HAND, black: HAND }, ...(game === 'shogi' ? { notation: 1 } : {}), fen: untrack(() => fen), movable: { events: { after: moved, afterNewPiece: dropped } } } : {};
     api = untrack(() => wide
       ? ChessgroundX(el, { ...config, ...extra, dimensions: { width: size.files, height: size.ranks } } as never, handTop, handBottom) as never as Api
@@ -119,7 +120,7 @@
     const file = w.sq.charCodeAt(0) - 97, rank = Number(w.sq[1]) - 1;
     return { ...w, x: orientation === 'white' ? file : 7 - file, y: orientation === 'white' ? 7 - rank : rank };
   };
-  // «Valore pezzi» c'è solo per gli scacchi: la posizione di chessops serve solo lì.
+  // «Piece values» exists only for chess: the chessops position is needed only there.
   const pos = $derived(xray ? posOf(fen) : null);
   const badges = $derived(pos && xray ? worths(pos, xray).map(placed) : []);
   const mates = $derived(xray ? vital(xray).map(placed) : []);
@@ -127,7 +128,7 @@
   let hover = $state('');
   function over(e: PointerEvent) {
     const r = el.getBoundingClientRect(), x = Math.floor((e.clientX - r.left) / r.width * 8), y = Math.floor((e.clientY - r.top) / r.height * 8);
-    // Col tasto premuto si sta trascinando un pezzo: il riquadro darebbe solo fastidio.
+    // With the button pressed a piece is being dragged: the box would only get in the way.
     hover = e.buttons || x < 0 || x > 7 || y < 0 || y > 7 ? '' : orientation === 'white' ? 'abcdefgh'[x] + (8 - y) : 'abcdefgh'[7 - x] + (y + 1);
   }
   const at = $derived(badges.find(b => b.sq === hover));
@@ -138,14 +139,14 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="wrap {fy ? `fy-${game}` : ''}" class:xq={game === 'xiangqi'} class:sh={game === 'shogi'} class:dr={game === 'draughts'} class:fy={!!fy} style:aspect-ratio="{size.files} / {rows}" class:frozen onpointermove={over} onpointerdowncapture={() => (hover = '')} onpointerleave={() => (hover = '')}>
-  <!-- chessgroundx riscrive lo stile dei contenitori dei pezzi in mano: l'altezza la dà il contenitore esterno. -->
+  <!-- chessgroundx rewrites the style of the pieces-in-hand containers: the outer container sets the height. -->
   {#if pockets && inHand}
     {#each [['top', orientation === 'white' ? 'black' : 'white'], ['bottom', orientation]] as [where, color] (where)}
       {@const c = color as 'white' | 'black'}
-      <div class="pocket cg-wrap {where}" style:height="{100 / rows}%" role="group" aria-label="Pezzi in mano al {c === 'white' ? 'Bianco' : 'Nero'}">
+      <div class="pocket cg-wrap {where}" style:height="{100 / rows}%" role="group" aria-label={t('PIECES_IN_HAND_FOR_SIDE', { side: t(c === 'white' ? 'WHITE' : 'BLACK') })}>
         {#each POCKET as [l, role, name] (l)}
           {@const n = inHand[c][l] ?? 0}
-          <button class="pk" class:on={drop === l && c === turn} disabled={!n || !canDrop(c)} aria-label="{name} in mano: {n}" aria-pressed={drop === l && c === turn}
+          <button class="pk" class:on={drop === l && c === turn} disabled={!n || !canDrop(c)} aria-label={t('PIECE_IN_HAND_N', { piece: t(name), n })} aria-pressed={drop === l && c === turn}
             onpointerdown={e => n && grab(e, l, role, c)}>
             <piece class="{role} {c}" class:none={!n}></piece>{#if n > 1}<span class="n">{n}</span>{/if}
           </button>
@@ -155,8 +156,8 @@
   {/if}
   {#if hands}
     {@const sides = gameDef(game).sides}
-    <div class="hand top" style:height="{100 / rows}%" role="group" aria-label="Pezzi in mano al {sides[orientation === 'white' ? 'black' : 'white']}"><div bind:this={handTop}></div></div>
-    <div class="hand bottom" style:height="{100 / rows}%" role="group" aria-label="Pezzi in mano al {sides[orientation]}"><div bind:this={handBottom}></div></div>
+    <div class="hand top" style:height="{100 / rows}%" role="group" aria-label={t('PIECES_IN_HAND_FOR_SIDE', { side: tx(sides[orientation === 'white' ? 'black' : 'white']) })}><div bind:this={handTop}></div></div>
+    <div class="hand bottom" style:height="{100 / rows}%" role="group" aria-label={t('PIECES_IN_HAND_FOR_SIDE', { side: tx(sides[orientation]) })}><div bind:this={handBottom}></div></div>
   {/if}
   <div class="field" style:top="{hands || pockets ? 100 / rows : 0}%" style:bottom="{hands || pockets ? 100 / rows : 0}%">
   <div class="cg" bind:this={el}></div>
@@ -169,7 +170,7 @@
       {plain(b.v)}{b.tone === 'up' ? '▲' : b.tone === 'down' ? '▼' : ''}
     </span>
   {/each}
-  {#each mates as m (m.sq)}<span class="badge mid" style:left="{m.x * 12.5}%" style:top="{m.y * 12.5}%" title="Se non ci fosse: matto in {m.mate}">matto</span>{/each}
+  {#each mates as m (m.sq)}<span class="badge mid" style:left="{m.x * 12.5}%" style:top="{m.y * 12.5}%" title={t('WITHOUT_IT_MATE_IN_N', { n: m.mate })}>{t('MATE')}</span>{/each}
   {#if at && why && !promo}
     <div class="why" role="tooltip" style:left={at.x < 4 ? `${(at.x + 1) * 12.5 + 1}%` : null} style:right={at.x >= 4 ? `${(8 - at.x) * 12.5 + 1}%` : null}
       style:top={at.y < 4 ? `${at.y * 12.5}%` : null} style:bottom={at.y >= 4 ? `${(7 - at.y) * 12.5}%` : null}>
@@ -182,37 +183,37 @@
     </div>
   {/if}
   {#if promo && game === 'draughts'}
-    <!-- Due prese dalla stessa casa alla stessa casa: si sceglie quali pezzi prendere. -->
-    <div class="promo words" role="dialog" aria-label="Quale presa?">
+    <!-- Two captures from the same square to the same square: choose which pieces to take. -->
+    <div class="promo words" role="dialog" aria-label={t('WHICH_CAPTURE')}>
       {#each promo.choices as c (c)}
-        <button onclick={() => choose(c)}>Prende {(c.match(/[a-j](?:10|[1-9])/g) ?? []).map(squareNumber).join(', ')}</button>
+        <button onclick={() => choose(c)}>{t('TAKES_SQUARES', { squares: (c.match(/[a-j](?:10|[1-9])/g) ?? []).map(squareNumber).join(', ') })}</button>
       {/each}
-      <button class="x" onclick={cancel}>Annulla</button>
+      <button class="x" onclick={cancel}>{t('CANCEL')}</button>
     </div>
   {:else if promo && game === 'shogi'}
-    <div class="promo words" role="dialog" aria-label="Promuovere il pezzo?">
-      <button onclick={() => choose('+')}>Promuovi</button>
-      <button onclick={() => choose('')}>Non promuovere</button>
-      <button class="x" onclick={cancel}>Annulla</button>
+    <div class="promo words" role="dialog" aria-label={t('PROMOTE_PIECE')}>
+      <button onclick={() => choose('+')}>{t('PROMOTE')}</button>
+      <button onclick={() => choose('')}>{t('DO_NOT_PROMOTE')}</button>
+      <button class="x" onclick={cancel}>{t('CANCEL')}</button>
     </div>
   {:else if promo && fy}
-    <!-- Promozione o pezzo che entra (Seirawan): i pezzi di questa variante, coi loro nomi; '' = nessuno. -->
-    <div class="promo" role="dialog" aria-label="Scegli il pezzo">
+    <!-- Promotion or piece coming in (Seirawan): this variant's pieces, with their names; '' = none. -->
+    <div class="promo" role="dialog" aria-label={t('CHOOSE_PIECE')}>
       {#each promo.choices as c (c)}
         {#if c}
-          <button class="pick" onclick={() => choose(c)} aria-label={fy.pieces[c]?.[0] ?? c}><piece class="{c}-piece {promo.color}"></piece></button>
+          <button class="pick" onclick={() => choose(c)} aria-label={tx(fy.pieces[c]?.[0] ?? c)}><piece class="{c}-piece {promo.color}"></piece></button>
         {:else}
-          <button class="none" onclick={() => choose('')}>Nessuno</button>
+          <button class="none" onclick={() => choose('')}>{t('NONE')}</button>
         {/if}
       {/each}
-      <button class="x" onclick={cancel}>Annulla</button>
+      <button class="x" onclick={cancel}>{t('CANCEL')}</button>
     </div>
   {:else if promo}
-    <div class="promo" role="dialog" aria-label="Scegli il pezzo">
-      {#each [['q', '♛', 'Donna'], ['n', '♞', 'Cavallo'], ['r', '♜', 'Torre'], ['b', '♝', 'Alfiere']] as [r, g, n] (r)}
-        <button onclick={() => choose(r)} aria-label={n}>{g}</button>
+    <div class="promo" role="dialog" aria-label={t('CHOOSE_PIECE')}>
+      {#each ([['q', '♛', 'QUEEN'], ['n', '♞', 'KNIGHT'], ['r', '♜', 'ROOK'], ['b', '♝', 'BISHOP']] as const) as [r, g, n] (r)}
+        <button onclick={() => choose(r)} aria-label={t(n)}>{g}</button>
       {/each}
-      <button class="x" onclick={cancel}>Annulla</button>
+      <button class="x" onclick={cancel}>{t('CANCEL')}</button>
     </div>
   {/if}
   </div>

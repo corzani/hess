@@ -1,7 +1,7 @@
 /**
- * Disegni della dama internazionale, fatti qui: scacchiera 10×10 con i numeri delle case scure (1–50, come li
- * scrivono le partite), pedine tonde e dame con la corona.
- * I numeri stanno nello sfondo: girando la scacchiera cambia sfondo (chessgroundx mette `orientation-black`).
+ * International draughts drawings, made here: a 10×10 board with the numbers of the dark squares (1–50, as games
+ * write them), round men and kings with a crown.
+ * The numbers are in the background: flipping the board changes the background (chessgroundx sets `orientation-black`).
  */
 const svg = (body: string, view: string) =>
   `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${view}">${body}</svg>`)}")`;
@@ -24,7 +24,7 @@ function pieceSvg(white: boolean, king: boolean): string {
     + `<circle cx="50" cy="49" r="30" fill="none" stroke="${ring}" stroke-width="3"/><circle cx="50" cy="49" r="19" fill="none" stroke="${ring}" stroke-width="2.5"/>${crown}`, '0 0 100 100');
 }
 
-/** CSS della scacchiera della dama, valido dentro un contenitore con classe `dr`. */
+/** CSS for the draughts board, valid inside a container with class `dr`. */
 export function draughtsCss(): string {
   return [
     `.dr cg-board { background: ${boardSvg(false)} center / 100% 100% no-repeat; }`,
@@ -40,7 +40,7 @@ export function draughtsCss(): string {
 }
 
 let added = false;
-/** Aggiunge una volta sola il CSS alla pagina. */
+/** Adds the CSS to the page, once. */
 export function useDraughtsCss() {
   if (added) return;
   added = true;

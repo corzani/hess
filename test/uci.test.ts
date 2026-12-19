@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { Tracker, cleanOption, parseInfo, parseOption } from '../shared/uci.ts';
 import { fmtScore, winPct } from '../shared/score.ts';
 
-/** I fixture sono output grezzi registrati dai motori veri. */
+/** The fixtures are raw output recorded from the real engines. */
 function replay(name: string, black = false) {
   const tr = new Tracker(black);
   let on = false;
@@ -18,37 +18,37 @@ function replay(name: string, black = false) {
   return tr.snapshot();
 }
 
-test('un fail low non cancella la variante principale (Stormphrax)', () => {
+test('a fail low does not erase the main line (Stormphrax)', () => {
   const s = replay('stormphrax.start.mpv1');
   assert.equal(s.lines[0].depth, 25);
   assert.ok(s.lines[0].pv.length > 10);
   assert.deepEqual(s.lines[0].score, { cp: 31 });
 });
-test('una PV esatta ma tronca conserva la coda già nota (Viridithas)', () => {
+test('an exact but truncated PV keeps the tail already known (Viridithas)', () => {
   const s = replay('viridithas.saavedra.mpv1');
   assert.deepEqual(s.lines[0].score, { cp: 1430 });
   assert.ok(s.lines[0].pv.length > 1);
   assert.ok(s.lines[0].pvDepth < s.lines[0].depth);
 });
-test('il bestmove può contraddire la prima linea (PlentyChess)', () => {
+test('the bestmove can contradict the first line (PlentyChess)', () => {
   const s = replay('plentychess.kiwipete.mpv4');
   assert.equal(s.lines[0].pv[0], 'e2a6');
   assert.equal(s.bestmove, 'd5e6');
 });
-test('la raffica di un matto diventa pochi punti (Stockfish)', () => {
+test('the burst of a mate becomes few points (Stockfish)', () => {
   const s = replay('stockfish.mate.mpv1');
   assert.ok(s.history.length <= 3, String(s.history.length));
   assert.deepEqual(s.lines[0].score, { mate: 1 });
 });
-test('le statistiche su righe separate vengono unite (GNU Chess)', () => {
+test('statistics on separate lines are merged (GNU Chess)', () => {
   const s = replay('gnuchess.start.mpv1');
   assert.ok(s.nps > 0 && s.nodes > 1e6);
 });
-test('MultiPV: quattro mosse distinte', () => {
+test('MultiPV: four distinct moves', () => {
   const s = replay('stockfish.kiwipete.mpv4');
   assert.equal(new Set(s.lines.map(l => l.pv[0])).size, 4);
 });
-test('col nero al tratto si ribaltano punteggio, WDL e limiti', () => {
+test('with Black to move score, WDL and bounds are flipped', () => {
   const t = new Tracker(true);
   t.feed(parseInfo('info depth 9 score cp 50 wdl 100 880 20 pv e7e5 g1f3 b8c6')!);
   t.feed(parseInfo('info depth 10 score cp 80 lowerbound wdl 1 2 3 pv c7c5')!);
@@ -57,13 +57,13 @@ test('col nero al tratto si ribaltano punteggio, WDL e limiti', () => {
   assert.deepEqual(l.wdl, [20, 880, 100]);
   assert.deepEqual(l.probe, { move: 'c7c5', bound: 'upper', score: { cp: -80 }, depth: 10 });
 });
-test('formato e percentuali', () => {
+test('format and percentages', () => {
   assert.equal(fmtScore({ cp: 30 }), '+0.30');
   assert.equal(fmtScore({ mate: -3 }), '−#3');
   assert.equal(winPct({ cp: 0 }), 50);
   assert.equal(winPct({ mate: -1 }), 0);
 });
-test('opzioni UCI: nomi con spazi, combo, vuoti, e quelle riservate all\'app', () => {
+test('UCI options: names with spaces, combos, empty ones, and those reserved to the app', () => {
   assert.deepEqual(parseOption('option name Skill Level type spin default 20 min 0 max 20'), { name: 'Skill Level', type: 'spin', def: '20', min: 0, max: 20 });
   assert.deepEqual(parseOption('option name NullMove Pruning type combo default Fail High var Always var Fail High var Never'), { name: 'NullMove Pruning', type: 'combo', def: 'Fail High', vars: ['Always', 'Fail High', 'Never'] });
   assert.equal(parseOption('option name SyzygyPath type string default <empty>')!.def, '');

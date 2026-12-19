@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { AnalysisEngine } from '../core/engine.ts';
 const bin = new URL('../engines/reckless-0.9', import.meta.url).pathname;
-test('cambi di posizione a raffica: conta solo l\'ultima (Reckless)', { skip: !existsSync(bin), timeout: 8000 }, async () => {
+test('a burst of position changes: only the last counts (Reckless)', { skip: !existsSync(bin), timeout: 8000 }, async () => {
   const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
   await new Promise<void>((resolve, reject) => {
     const en = new AnalysisEngine(bin, [], {}, {

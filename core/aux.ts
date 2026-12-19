@@ -9,21 +9,21 @@ import { UciProcess } from '#host/process.ts';
 import type { Dialect } from '../shared/games/dialect.ts';
 import type { Rules } from '../shared/games/types.ts';
 
-/** Il motore è stato chiuso apposta (aggiornato, tolto): non è un errore da mostrare. */
+/** The engine was closed on purpose (updated, removed): not an error to show. */
 export class Cancelled extends Error {}
 
 /**
- * Valutazione statica in pedoni, lato bianco; null sotto scacco. "eval" non fa parte di UCI: è diagnostica
- * di Stockfish e il formato può cambiare, perciò chi non lo rispetta dà errore invece di numeri a caso.
+ * Static evaluation in pawns, from White's side; null in check. "eval" is not part of UCI: it is Stockfish
+ * diagnostics and the format may change, so anything that does not match gives an error instead of random numbers.
  */
 export async function staticEval(p: UciProcess, fen: string): Promise<number | null> {
   const out = await p.request(`position fen ${fen}\neval`, l => /^Final evaluation\b/.test(l), 5000);
   const m = /^Final evaluation:?\s+(?:([+-]?\d+(?:\.\d+)?) \(white side\)|(none \(in check\)))/.exec(out.at(-1)!);
-  if (!m) throw new Error('formato di "eval" sconosciuto');
+  if (!m) throw new Error('unknown "eval" format');
   return m[2] ? null : Number(m[1]);
 }
 
-/** Un secondo Stockfish per le domande brevi, così l'analisi principale non si ferma mai. */
+/** A second Stockfish for quick queries, so the main analysis never stops. Reasons it returns are English keys. */
 export class AuxEngine {
   private proc: UciProcess | null = null;
   private queue: Promise<unknown> = Promise.resolve();
@@ -36,12 +36,12 @@ export class AuxEngine {
   private disposed = false;
   dispose() { this.disposed = true; this.proc?.kill(); this.proc = null; }
 
-  /** Una domanda alla volta, avviando il motore se serve. */
+  /** One question at a time, starting the engine if needed. */
   enqueue<T>(f: (p: UciProcess) => Promise<T>): Promise<T> {
     const r = this.queue.then(async () => {
       if (this.disposed) throw new Cancelled();
       try {
-        // Copia locale: dispose() può arrivare in mezzo a una qualsiasi di queste attese.
+        // Local copy: dispose() may arrive in the middle of any of these waits.
         let p = this.proc;
         if (!p || p.dead) {
           p = this.proc = new UciProcess(this.path, this.args, this.dialect);
@@ -51,7 +51,7 @@ export class AuxEngine {
           await p.ready();
         }
         const r = await f(p);
-        if (this.disposed) throw new Cancelled(); // chiuso a metà: la risposta è di una ricerca tronca
+        if (this.disposed) throw new Cancelled(); // closed halfway: the answer comes from a cut-off search
         return r;
       } catch (e) { throw this.disposed ? new Cancelled() : e; }
     });
@@ -63,26 +63,26 @@ export class AuxEngine {
     return this.enqueue(p => searchOn(p, fen, moves, black, nodes, multipv));
   }
 
-  /** Cosa farebbe l'avversario se toccasse a lui (mossa nulla). */
+  /** What the opponent would do if it were their turn (null move). */
   async threat(r: Rules, fen: string): Promise<{ pv: string[]; before: Score; after: Score } | string> {
-    if (r.isCheck(fen)) return 'Sotto scacco: la minaccia è già sulla scacchiera.';
+    if (r.isCheck(fen)) return 'IN_CHECK_THREAT_IS_ALREADY';
     let flipped: string;
     try { flipped = r.fen(r.passTurn(fen)); if (r.ending(flipped)) throw new Error(); }
-    catch { return 'Nessuna minaccia calcolabile qui.'; }
+    catch { return 'NO_THREAT_CAN_BE_COMPUTED'; }
     const black = r.turn(fen) === 'black';
     const now = await this.search(fen, [], black, 250_000);
     const then = await this.search(flipped, [], !black, 250_000);
-    if (!now.lines[0] || !then.lines[0]) return 'Nessuna minaccia calcolabile qui.';
+    if (!now.lines[0] || !then.lines[0]) return 'NO_THREAT_CAN_BE_COMPUTED';
     return { pv: then.lines[0].pv, before: now.lines[0].score, after: then.lines[0].score };
   }
 
   /**
-   * Quanto vale davvero ogni pezzo: lo si toglie e si cerca di nuovo. Una ricerca breve e non "eval", che dipende troppo
-   * da chi muove (a inizio partita darebbe 4,9 alla donna bianca e 8,8 alla nera) e non vede le tattiche.
+   * What each piece is really worth: it is removed and the search runs again. A short search, not "eval", which depends too
+   * much on the side to move (at the start it would give 4.9 to the white queen and 8.8 to the black one) and misses tactics.
    */
   async xray(fen: string, compare = true): Promise<Xray | string> {
     const pos = Chess.fromSetup(parseFen(fen).unwrap()).unwrap();
-    if (pos.isCheck()) return 'Sotto scacco il valore dei pezzi non si può misurare.';
+    if (pos.isCheck()) return 'IN_CHECK_PIECE_VALUES_CANNOT';
     return this.enqueue(async p => {
       const values = await pieceValues(p, pos.toSetup(), compare);
       if (typeof values === 'string') return values;
@@ -104,7 +104,7 @@ async function searchOn(p: UciProcess, fen: string, moves: string[], black: bool
 }
 
 const VALUE_NODES = 10_000;
-/** null se la posizione è illegale, sotto scacco o finita: ad alcune il motore non saprebbe rispondere. */
+/** null if the position is illegal, in check or over: the engine could not answer some of them. */
 function legal(s: Setup) {
   const c = Chess.fromSetup(s);
   return c.isErr || c.unwrap().isCheck() || c.unwrap().isEnd() ? null : makeFen(s);
@@ -113,9 +113,9 @@ function legal(s: Setup) {
 async function pieceValues(p: UciProcess, base: Setup, compare: boolean): Promise<Omit<Xray, 'opening'> | string> {
   const look = async (fen: string) => (await searchOn(p, fen, [], base.turn === 'black', VALUE_NODES)).lines[0];
   const fen = legal(base), now = fen && await look(fen);
-  if (!fen || !now) return 'Valutazione non disponibile.';
-  if (!('cp' in now.score)) return 'C\'è un matto in vista: il valore dei pezzi non conta più.';
-  // "eval" non è UCI: se questa versione non lo sa usare si rinuncia al confronto fra case, non al resto.
+  if (!fen || !now) return 'EVALUATION_NOT_AVAILABLE';
+  if (!('cp' in now.score)) return 'THERE_IS_MATE_IN_SIGHT';
+  // "eval" is not UCI: if this version cannot use it, the square comparison is dropped, not the rest.
   const still = compare ? await staticEval(p, fen).catch(() => null) : null;
   const out: Omit<Xray, 'opening'> = { compared: still !== null, values: {}, there: {}, best: now.pv[0], without: {} };
   for (const from of base.board.occupied) {
@@ -126,17 +126,17 @@ async function pieceValues(p: UciProcess, base: Setup, compare: boolean): Promis
     lifted.castlingRights = lifted.castlingRights.without(from);
     lifted.epSquare = undefined;
     const bare = legal(lifted), line = bare && await look(bare);
-    if (!bare || !line) continue; // pezzo inchiodato: toglierlo espone il re
+    if (!bare || !line) continue; // pinned piece: removing it exposes the king
     out.without[name] = { fen: bare, move: line.pv[0], mate: 'mate' in line.score ? Math.abs(line.score.mate) : undefined };
-    // Se senza il pezzo c'è matto non esiste un valore in pedoni.
+    // If without the piece there is mate, there is no value in pawns.
     if (!('cp' in line.score)) continue;
     const value = out.values[name] = sign * (now.score.cp - line.score.cp) / 100;
     if (still === null) continue;
-    // Stesso materiale e stesso turno, altra casa: qui "eval" basta, perché conta solo la differenza.
+    // Same material and same turn, another square: here "eval" is enough, because only the difference counts.
     const other: Record<string, number> = out.there[name] = {};
     for (const to of base.board.occupied.complement()) {
       if (piece.role === 'pawn' && (to < 8 || to > 55)) continue;
-      if (piece.role === 'bishop' && SquareSet.lightSquares().has(to) !== SquareSet.lightSquares().has(from)) continue; // non ci arriverebbe mai
+      if (piece.role === 'bishop' && SquareSet.lightSquares().has(to) !== SquareSet.lightSquares().has(from)) continue; // it could never get there
       const s = setupClone(lifted);
       s.board.set(to, piece);
       const moved = legal(s), v = moved && await staticEval(p, moved);
@@ -146,7 +146,7 @@ async function pieceValues(p: UciProcess, base: Setup, compare: boolean): Promis
   return out;
 }
 
-/** Il metro: quanto vale ogni tipo di pezzo a inizio partita, per questa versione della rete. */
+/** The yardstick: what each piece type is worth at the start, for this version of the net. */
 async function openingValues(p: UciProcess): Promise<Xray['opening']> {
   const base = Chess.default().toSetup(), r = await pieceValues(p, base, false), sum: Record<string, number[]> = {};
   if (typeof r === 'string') return {};

@@ -1,11 +1,11 @@
 import type { GameId } from './games/types.ts';
-/** Tutti i punteggi che escono dal server sono dal punto di vista del BIANCO. */
+/** Every score leaving the server is from WHITE's point of view. */
 export type Score = { cp: number } | { mate: number };
 export type Bound = 'lower' | 'upper';
-/** vittoria bianco / patta / vittoria nero, per mille */
+/** white win / draw / black win, per thousand */
 export type Wdl = [number, number, number];
 
-/** Il motore sta rimettendo in discussione una linea (fail high / fail low). */
+/** The engine is reconsidering a line (fail high / fail low). */
 export interface Probe { move: string; bound: Bound; score: Score; depth: number }
 
 export interface Line {
@@ -15,9 +15,9 @@ export interface Line {
   score: Score;
   wdl?: Wdl;
   pv: string[];
-  /** profondità a cui è stata calcolata la PV: può essere più vecchia del punteggio */
+  /** depth at which the PV was computed: it may be older than the score */
   pvDepth: number;
-  /** non è ancora arrivato un punteggio esatto: quello che c'è è solo un limite */
+  /** no exact score has arrived yet: what there is is only a bound */
   provisional?: Bound;
   probe?: Probe;
 }
@@ -32,38 +32,38 @@ export interface Snapshot {
   hashfull: number;
   tbhits: number;
   time: number;
-  /** mossa finale, valorizzata solo a ricerca conclusa */
+  /** final move, set only when the search is over */
   bestmove?: string;
 }
 
 export type EngineStatus = 'off' | 'starting' | 'searching' | 'done' | 'crashed' | 'missing';
 
-export interface EngineInfo { id: string; name: string; available: boolean; slot: number; /** cambia quando cambia il programma o la rete: serve a rilanciare l'analisi */ rev: string; human: boolean;
-  /** il gioco che conosce */
+export interface EngineInfo { id: string; name: string; available: boolean; slot: number; /** changes when the program or net changes: used to restart the analysis */ rev: string; human: boolean;
+  /** the game it knows */
   game: GameId;
-  /** se sa giocare più debole (UCI_Elo), fra quali valori */
+  /** if it can play weaker (UCI_Elo), within which values */
   strength?: { min: number; max: number } }
 
-/** Opzione dichiarata dal motore nell'handshake UCI. */
+/** Option declared by the engine in the UCI handshake. */
 export interface OptionDef { name: string; type: 'check' | 'spin' | 'combo' | 'string'; def: string; min?: number; max?: number; vars?: string[] }
 export interface ManagerTask { id: string; label: string; phase: string; done: number; total: number; error?: string }
 export interface ManagerState {
   engines: {
     id: string; name: string; about: string; license: string; home: string; nets: boolean; game: GameId;
-    /** version = provata con quest'app; newer = più recente, non ancora provata */
+    /** version = tested with this app; newer = more recent, not tested yet */
     builds: { id: string; label: string; version?: string; mb?: number; newer?: string; newerMb?: number }[];
     blocked?: string;
-    /** vs = rispetto a quella provata */
+    /** vs = compared with the tested one */
     installed?: { version?: string; build?: string; managed: boolean; ok: boolean; vs: 'older' | 'tested' | 'newer' | 'unknown'; noEval: boolean };
   }[];
-  nets: { id: string; name: string; group: 'forti' | 'umane'; about: string; mb: number; recommended: boolean; installed: boolean }[];
-  /** motori pronti all'uso, con le loro impostazioni; le reti hanno parent "lc0" */
+  nets: { id: string; name: string; group: 'strong' | 'human'; about: string; mb: number; recommended: boolean; installed: boolean }[];
+  /** engines ready for use, with their settings; nets have parent "lc0" */
   entries: {
     id: string; name: string; path: string; ok: boolean; parent?: string; custom: boolean; net?: string; game: GameId;
     threads: number | null; hash: number | null; fixedNodes: boolean;
     options?: (OptionDef & { value: string })[]; optionsError?: string;
   }[];
-  /** tablebase Syzygy: men = pezzi coperti da quelle installate per intero; partial = file già scaricati di un download interrotto */
+  /** Syzygy tablebases: men = pieces covered by those fully installed; partial = files already downloaded by an interrupted download */
   tablebase: { dir: string; men: number; sets: { id: '345' | '6'; name: string; about: string; men: number; files: number; bytes: number; installed: boolean; partial: number }[] };
   tasks: ManagerTask[];
   threads: number; hash: number; cores: number;
@@ -73,35 +73,35 @@ export interface ManagerState {
 export interface ReviewPoint { ply: number; score: Score; best?: string; pv: string[]; second?: { move: string; score: Score } }
 
 export interface Xray {
-  /** per casa: quanto vale il pezzo che c'è */
+  /** per square: what the piece there is worth */
   values: Record<string, number>;
-  /** false se Stockfish non risponde a "eval" come ci si aspetta: manca solo il confronto fra case */
+  /** false if Stockfish does not answer "eval" as expected: only the square comparison is missing */
   compared: boolean;
-  /** per casa: quanto varrebbe lo stesso pezzo su ognuna delle altre */
+  /** per square: what the same piece would be worth on each of the other squares */
   there: Record<string, Record<string, number>>;
-  /** la mossa migliore nella posizione così com'è */
+  /** the best move in the position as it is */
   best: string;
-  /** per casa: la posizione senza quel pezzo, e cosa si giocherebbe. mate: senza il pezzo c'è matto in tante mosse */
+  /** per square: the position without that piece, and what would be played. mate: without the piece there is mate in that many moves */
   without: Record<string, { fen: string; move: string; mate?: number }>;
-  /** per tipo di pezzo: quanto vale a inizio partita */
+  /** per piece type: what it is worth at the start */
   opening: Record<string, number>;
 }
 
-/** Contro chi si gioca: Maia di un livello (come una persona), oppure un motore, Stockfish anche a forza limitata. */
+/** Who you play against: Maia of a level (like a person), or an engine, Stockfish even at limited strength. */
 export type Opponent = { kind: 'maia'; elo: number } | { kind: 'engine'; id: string; elo?: number };
 
-/** game: il gioco della posizione; assente = scacchi. */
+/** game: the game of the position; absent = chess. */
 export type ClientMsg =
   | { t: 'analyse'; job: number; fen: string; moves: string[]; engines: string[]; multipv: number; movetime: number | null; game?: GameId }
   | { t: 'stop' }
   | { t: 'threat'; job: number; fen: string; game?: GameId }
   | { t: 'xray'; job: number; fen: string }
   | { t: 'verify'; job: number; fen: string; move: string; game?: GameId }
-  /** fen iniziale più mosse: Maia guarda anche le posizioni precedenti */
+  /** starting fen plus moves: Maia also looks at earlier positions */
   | { t: 'human'; job: number; fen: string; moves: string[] }
   | { t: 'review'; job: number; fen: string; moves: string[]; nodes: number; game?: GameId }
   | { t: 'review-stop' }
-  /** la mossa del computer nella partita contro di lui */
+  /** the computer's move in the game against it */
   | { t: 'play'; job: number; fen: string; moves: string[]; opponent: Opponent; game?: GameId }
   | { t: 'mgr-open' } | { t: 'mgr-close' }
   | { t: 'mgr-install'; id: string; build?: string; newer?: boolean }
@@ -110,20 +110,20 @@ export type ClientMsg =
   | { t: 'mgr-remove'; id: string }
   | { t: 'mgr-settings'; threads: number; hash: number }
   | { t: 'mgr-options'; id: string }
-  /** null = torna al valore automatico o predefinito */
+  /** null = back to the automatic or default value */
   | { t: 'mgr-config'; id: string; threads?: number | null; hash?: number | null; option?: { name: string; value: string | null } }
   | { t: 'mgr-reset'; id: string }
   | { t: 'mgr-tb'; id: '345' | '6' } | { t: 'mgr-tb-remove'; id: '345' | '6' };
 
 export type ServerMsg =
-  /** aux: per ogni gioco, il motore delle domande brevi (controprova, minaccia, revisione) */
-  | { t: 'hello'; engines: EngineInfo[]; threads: number; aux: Partial<Record<GameId, string>>; /** livelli Maia pronti */ levels: number[]; /** pezzi coperti dalle tablebase installate (0 = nessuna) */ tb: number }
+  /** aux: for each game, the engine for quick queries (cross-check, threat, review) */
+  | { t: 'hello'; engines: EngineInfo[]; threads: number; aux: Partial<Record<GameId, string>>; /** Maia levels ready */ levels: number[]; /** pieces covered by the installed tablebases (0 = none) */ tb: number }
   | { t: 'snap'; job: number; engine: string; snap: Snapshot }
   | { t: 'status'; job: number; engine: string; status: EngineStatus; caps?: { multipv: boolean; wdl: boolean }; detail?: string }
   | { t: 'threat'; job: number; threat: { pv: string[]; before: Score; after: Score } | null; reason?: string }
   | ({ t: 'xray'; job: number } & (Xray | { values: null; reason: string }))
   | { t: 'verify'; job: number; move: string; score: Score; reply: string[] }
-  /** per livello, probabilità in % di ogni mossa legale */
+  /** per level, probability in % of each legal move */
   | { t: 'human'; job: number; levels: { elo: number; moves: Record<string, number> }[]; reason?: string }
   | { t: 'review'; job: number; point: ReviewPoint; total: number }
   | { t: 'review-end'; job: number; error?: string }

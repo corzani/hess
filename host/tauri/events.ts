@@ -1,4 +1,4 @@
-/** Quanto basta di node:events. */
+/** Just enough of node:events. */
 export class EventEmitter {
   private on_ = new Map<string, Set<() => void>>();
   setMaxListeners() {}

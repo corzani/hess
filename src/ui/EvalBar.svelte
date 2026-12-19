@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../../shared/i18n';
   import type { Score } from '../../shared/types';
   import { fmtScore, winPct } from '../../shared/score';
   let { score, orientation }: { score?: Score; orientation: 'white' | 'black' } = $props();
@@ -7,8 +8,8 @@
 </script>
 
 <div class="bar" class:flip={!whiteLow} role="img"
-  aria-label={score ? `Bianco ${Math.round(w)}%, valutazione ${fmtScore(score)}` : 'Nessuna valutazione'}
-  title="Probabilità di vittoria fra giocatori umani, non fra motori">
+  aria-label={score ? t('WHITE_PCT_EVALUATION_SCORE', { pct: Math.round(w), score: fmtScore(score) }) : t('NO_EVALUATION')}
+  title={t('WINNING_CHANCES_BETWEEN_HUMAN_PLAYERS')}>
   <div class="white" style:height="{w}%"></div>
   {#if score}<span class="num {w >= 50 ? 'onw' : 'onb'}">{Math.round(w >= 50 ? w : 100 - w)}</span>{/if}
 </div>

@@ -22,10 +22,10 @@ function setup(...entries: Omit<Entry, 'slot'>[]) {
 }
 const legalIn = (fen: string, pv: string[]) => { for (const u of pv) { const st = draughts.play(fen, u); if (!st) return false; fen = st.fen; } return true; };
 const uci = (fen: string, ...sans: string[]) => sans.reduce<{ f: string; u: string[] }>((a, s) => { const u = draughts.fromSan(a.f, s)!; return { f: draughts.play(a.f, u)!.fen, u: [...a.u, u] }; }, { f: fen, u: [] });
-// 32-28 19-23 28x19: il Nero deve riprendere (14x23 o 13x24).
+// 32-28 19-23 28x19: Black must recapture (14x23 or 13x24).
 const MID = uci(D, '32-28', '19-23', '28x19');
 
-test('analisi della dama con un motore Hub: posizioni, mosse e punteggi tradotti; la mossa migliore è quella della linea', async () => {
+test('draughts analysis with a Hub engine: positions, moves and scores translated; the best move is the line\'s', async () => {
   const dir = tmp(), lh = join(dir, 'h'), ls = join(dir, 's');
   const t = setup(dfake('scan', '--log', lh), fake('sf', 'Stockfish 19', '--log', ls));
   assert.deepEqual(t.all('hello')[0].aux, { chess: 'sf', draughts: 'scan' });
@@ -35,17 +35,17 @@ test('analisi della dama con un motore Hub: posizioni, mosse e punteggi tradotti
   const snap = t.all('snap').filter(m => m.engine === 'scan' && m.job === 1).at(-1)!;
   assert.ok(snap.snap.lines.length >= 1);
   for (const l of snap.snap.lines) assert.ok(legalIn(MID.f, l.pv), l.pv.join(' '));
-  // Il Nero deve prendere: la linea comincia con una presa, scritta coi pezzi presi in coda.
+  // Black must capture: the line starts with a capture, written with the captured pieces at the end.
   assert.ok(draughts.play(MID.f, snap.snap.lines[0].pv[0])!.san.includes('x'));
   const log = logOf(lh);
   assert.ok(log.includes('hub') && log.includes('init') && log.includes('set-param name=variant value=normal'));
-  assert.ok(log.includes(`pos pos=${toHubPos(MID.f)}`), 'posizione dopo l\'ultima mossa irreversibile, senza mosse');
+  assert.ok(log.includes(`pos pos=${toHubPos(MID.f)}`), 'position after the last irreversible move, without moves');
   assert.ok(log.some(l => /^level move-time=0\.3$/.test(l)) && log.includes('go analyze'));
-  assert.ok(!logOf(ls).some(l => l.startsWith('position')), 'Stockfish non riceve posizioni di dama');
+  assert.ok(!logOf(ls).some(l => l.startsWith('position')), 'Stockfish gets no draughts positions');
   t.s.close();
 });
 
-test('dama: minaccia, controprova e revisione col motore Hub', async () => {
+test('draughts: threat, cross-check and review with the Hub engine', async () => {
   const t = setup(dfake('scan'));
   t.s.receive({ t: 'threat', job: 1, fen: D, game: 'draughts' });
   const th = await t.wait('threat');
@@ -59,7 +59,7 @@ test('dama: minaccia, controprova e revisione col motore Hub', async () => {
   t.s.close();
 });
 
-test('dama contro il computer: il motore Hub risponde con una mossa legale, a piena forza', async () => {
+test('draughts against the computer: the Hub engine answers with a legal move, at full strength', async () => {
   const t = setup(dfake('scan'));
   assert.equal(t.all('hello')[0].engines[0].strength, undefined);
   t.s.receive({ t: 'play', job: 1, fen: D, moves: MID.u, opponent: { kind: 'engine', id: 'scan' }, game: 'draughts' });
@@ -68,26 +68,26 @@ test('dama contro il computer: il motore Hub risponde con una mossa legale, a pi
   t.s.close();
 });
 
-test('motore Hub aggiunto dal disco: riconosciuto dal nome o provando, avviato con "hub", diventa di dama', { skip: !posix }, async () => {
+test('Hub engine added from disk: recognised by name or by trying, started with "hub", becomes a draughts engine', { skip: !posix }, async () => {
   const reg = new Registry(tmp()), m = new Manager(reg), log = join(reg.dir, 'l');
   await m.addCustom(writeExe(join(reg.dir, 'scan'), hubScript('--name', 'Scan', '--log', log)));
   assert.deepEqual(m.state().tasks, []);
   const e = reg.data.engines[0];
   assert.deepEqual([e.name, e.game, e.dialect, e.args], ['Scan 3.0', 'draughts', { hub: true }, ['hub']]);
-  assert.ok(logOf(log).includes('go analyze'), 'collaudato in Hub');
-  assert.ok(!logOf(log).includes('uci'), 'riconosciuto dal nome: niente tentativi UCI');
-  // Con un altro nome lo si trova provando: né UCI né USI rispondono, Hub sì.
-  await m.addCustom(writeExe(join(reg.dir, 'motore'), hubScript('--name', 'Damone')));
+  assert.ok(logOf(log).includes('go analyze'), 'tested in Hub');
+  assert.ok(!logOf(log).includes('uci'), 'recognised by name: no UCI attempts');
+  // Under another name it is found by trying: neither UCI nor USI answers, Hub does.
+  await m.addCustom(writeExe(join(reg.dir, 'engine'), hubScript('--name', 'Draughty')));
   assert.deepEqual(m.state().tasks, []);
-  assert.deepEqual([reg.data.engines[1].name, reg.data.engines[1].game], ['Damone 3.0', 'draughts']);
-  // Un motore UCI resta degli scacchi.
-  await m.addCustom(writeExe(join(reg.dir, 'mio'), script('Mio 1')));
+  assert.deepEqual([reg.data.engines[1].name, reg.data.engines[1].game], ['Draughty 3.0', 'draughts']);
+  // A UCI engine stays a chess engine.
+  await m.addCustom(writeExe(join(reg.dir, 'mine'), script('Mine 1')));
   assert.equal(reg.data.engines[2].game, undefined);
 });
 
-test('un file che si chiama scan ma non risponde in Hub: l\'errore dice cosa non va col protocollo Hub', { skip: !posix }, async () => {
+test('a file named scan that does not answer in Hub: the error says what is wrong with the Hub protocol', { skip: !posix }, async () => {
   const reg = new Registry(tmp()), m = new Manager(reg);
   await m.addCustom(writeExe(join(reg.dir, 'scan'), '#!/bin/sh\nexit 3\n'));
-  assert.match(m.state().tasks[0].error!, /sembra Scan, ma non risponde come motore Hub \(.+\)/);
+  assert.match(m.state().tasks[0].error!, /looks like Scan, but it does not answer as a Hub engine \(.+\)/);
   assert.equal(reg.data.engines.length, 0);
 });

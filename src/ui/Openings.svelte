@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../../shared/i18n';
   import { openingAt, openingOfLine, theory } from '../../shared/openings';
   import { moveNo, nameOf, pathTo } from '../lib/tree';
   import { s } from '../lib/session.svelte';
@@ -14,10 +15,10 @@
   {#if here}<p class="now"><span class="eco">{here.eco}</span> {here.name}</p>
   {:else if line.opening}<p class="now muted"><span class="eco">{line.opening.eco}</span> {line.opening.name}</p>{/if}
   {#if line.left >= 0}
-    <p class="muted">Fuori dal libro da {label(line.left)}.
-      {#if line.at >= 0}<button class="bare link" onclick={() => s.go(path[line.at])}>Torna all'ultima posizione con nome</button>{/if}</p>
+    <p class="muted">{t('OUT_OF_BOOK_SINCE_MOVE', { move: label(line.left) })}
+      {#if line.at >= 0}<button class="bare link" onclick={() => s.go(path[line.at])}>{t('BACK_TO_LAST_NAMED_POSITION')}</button>{/if}</p>
   {:else if moves.length}
-    <p class="cap">Mosse di teoria da qui, prima le principali. Con «→» la mossa porta verso quell'apertura.</p>
+    <p class="cap">{t('THEORY_MOVES_FROM_HERE_MAIN')}</p>
     <ul>
       {#each moves as m (m.uci)}
         <li><button class="bare" onclick={() => s.play(m.uci)}>
@@ -25,7 +26,7 @@
           <span class="muted">{m.named ? '' : '→ '}<span class="eco">{m.opening.eco}</span> {m.opening.name}</span></button></li>
       {/each}
     </ul>
-  {:else}<p class="muted">Fine della teoria per questa linea: da qui non ci sono altre mosse con nome.</p>{/if}
+  {:else}<p class="muted">{t('END_OF_THEORY_FOR_THIS')}</p>{/if}
 </section>
 
 <style>

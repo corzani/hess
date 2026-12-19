@@ -1,14 +1,14 @@
 import { draughts, toHubPos, uciSquares } from './draughts.ts';
 
 /**
- * Protocollo Hub (Scan e gli altri motori di dama internazionale) ↔ UCI, riga per riga.
+ * Hub protocol (Scan and the other international draughts engines) ↔ UCI, line by line.
  * Hub: "hub" → id/param…/wait; "set-param"; "init" → ready; "pos pos=<51 caratteri> moves=\"…\"";
  * "level move-time=<s>"; "go think|analyze"; "info … score=<pedine> pv=\"32-28 …\""; "done move=… ponder=…".
- * Mosse: 32-28, e per le prese partenza x arrivo x pezzi presi (28x19x23). Dentro l'app: case algebriche
- * (vedi draughts.ts), con i pezzi presi in ordine di numero.
+ * Moves: 32-28, and for captures from x to x captured pieces (28x19x23). Inside the app: algebraic squares
+ * (see draughts.ts), with captured pieces in number order.
  *
- * Serve uno stato per processo: il primo "isready" è "init", i successivi "ping"; e in analisi la mossa finale
- * di Scan ("done") non è la migliore ma una mossa rapida, quindi si risponde con la prima della linea principale.
+ * State is kept per process: the first "isready" is "init", later ones "ping"; and in analysis Scan's final move
+ * ("done") is not the best but a quick one, so the answer is the first move of the main line.
  */
 export interface HubState { init?: boolean; best?: string }
 
@@ -31,7 +31,7 @@ function pairs(text: string): Map<string, string> {
 }
 const quote = (v: string) => (/^[^\s="]+$/.test(v) ? v : `"${v}"`);
 
-/** Hash in MB ↔ tt-size di Scan: 2^tt-size voci da 16 byte. */
+/** Hash in MB ↔ Scan's tt-size: 2^tt-size entries of 16 bytes. */
 const ttSize = (mb: number) => Math.min(30, Math.max(16, Math.round(Math.log2((mb * 2 ** 20) / 16))));
 const mbOf = (tt: number) => Math.max(1, Math.round((2 ** tt * 16) / 2 ** 20));
 const NAMES: Record<string, string> = { threads: 'Threads', 'tt-size': 'Hash' };
@@ -41,12 +41,12 @@ function position(words: string[]): string {
   const at = words.indexOf('moves');
   const fen = words[1] === 'startpos' ? draughts.start : words.slice(2, at < 0 ? undefined : at).join(' ');
   const moves = at < 0 ? [] : words.slice(at + 1);
-  // A Hub basta la posizione; le mosse servono solo per le ripetizioni: quelle dall'ultima presa o pedina mossa.
+  // Hub only needs the position; moves matter only for repetitions: those since the last capture or man move.
   let base = draughts.fen(fen), cur = base, tail: string[] = [];
   for (const m of moves) {
     const step = draughts.play(cur, m);
     if (!step) break;
-    const reversible = !step.fen.includes(':H0:'); // dama mossa senza prendere
+    const reversible = !step.fen.includes(':H0:'); // king moved without capturing
     tail = reversible ? [...tail, m] : [];
     cur = step.fen;
     if (!reversible) base = cur;
@@ -63,7 +63,7 @@ export function toHub(line: string, st: HubState): string {
     case 'isready':
       if (st.init) return 'ping';
       st.init = true;
-      // Le regole della dama internazionale, qualunque cosa dica scan.ini.
+      // International draughts rules, whatever scan.ini says.
       return 'set-param name=variant value=normal\ninit';
     case 'setoption': {
       const v = w.indexOf('value'), name = w.slice(2, v < 0 ? undefined : v).join(' '), value = v < 0 ? '' : w.slice(v + 1).join(' ');
@@ -77,10 +77,10 @@ export function toHub(line: string, st: HubState): string {
       st.best = undefined;
       const num = (k: string) => { const i = w.indexOf(k); return i < 0 ? null : Number(w[i + 1]); };
       const ms = num('movetime'), nodes = num('nodes'), depth = num('depth');
-      // Hub non conta i nodi: Scan ne fa qualche milione al secondo, quindi un tempo corrispondente.
+      // Hub does not count nodes: Scan does a few million per second, so a matching time.
       const time = ms !== null ? ms / 1000 : nodes !== null ? Math.min(60, Math.max(0.05, nodes / 2e6)) : null;
       const level = [time !== null && `level move-time=${time}`, depth !== null && `level depth=${depth}`].filter(Boolean);
-      // Sempre "analyze": niente libro delle aperture, e ogni passo della ricerca manda la sua linea.
+      // Always "analyze": no opening book, and every search step sends its line.
       return [...level, 'go analyze'].join('\n');
     }
     case 'stop': return 'stop';
@@ -89,7 +89,7 @@ export function toHub(line: string, st: HubState): string {
   }
 }
 
-/** Riga Hub del motore → riga UCI per l'app. */
+/** Hub line from the engine → UCI line for the app. */
 export function fromHub(line: string, st: HubState): string {
   const sp = line.indexOf(' '), cmd = sp < 0 ? line.trim() : line.slice(0, sp), p = pairs(sp < 0 ? '' : line.slice(sp + 1));
   switch (cmd) {
@@ -111,7 +111,7 @@ export function fromHub(line: string, st: HubState): string {
       if (p.has('depth')) out.push('depth', p.get('depth')!);
       const s = Number(p.get('score'));
       if (p.has('score') && Number.isFinite(s)) {
-        // Punteggio in pedine, dal lato di chi muove. ±99.xx = fine della partita fra (100 − xx) semimosse.
+        // Score in men, from the side to move. ±99.xx = game ends within (100 − xx) plies.
         if (Math.abs(s) >= 99) { const plies = Math.max(1, Math.round(10000 - Math.abs(s) * 100)); out.push('score mate', String(Math.sign(s) * Math.ceil(plies / 2))); }
         else out.push('score cp', String(Math.round(s * 100)));
       }
@@ -127,10 +127,10 @@ export function fromHub(line: string, st: HubState): string {
       const ponder = p.get('ponder');
       st.best = undefined;
       if (!best) return 'bestmove (none)';
-      // La risposta attesa vale solo se la mossa è proprio quella di "done".
+      // The expected reply counts only if the move is exactly the one of "done".
       return `bestmove ${best}${best === done && ponder && HUB_MOVE.test(ponder) ? ` ponder ${moveFromHub(ponder)}` : ''}`;
     }
-    case 'error': return `info string errore del motore: ${p.get('message') ?? ''}`;
+    case 'error': return `info string engine error: ${p.get('message') ?? ''}`;
     default: return `info string ${line}`;
   }
 }

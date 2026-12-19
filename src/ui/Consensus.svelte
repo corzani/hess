@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t, tx } from '../../shared/i18n';
   import type { EngineInfo } from '../../shared/types';
   import { shortName, showScore } from '../../shared/score';
   import { nameOf } from '../lib/tree';
@@ -17,14 +18,14 @@
 </script>
 
 <section class="compare">
-  <p class="cap" title="I punteggi di motori diversi non sono sulla stessa scala. Per Maia è quanto si aspetta per il Bianco.">A che posto la mette ogni motore. Conta il posto, più del punteggio.</p>
+  <p class="cap" title={t('SCORES_FROM_DIFFERENT_ENGINES_ARE', { white: tx(s.def.sides.white) })}>{t('WHERE_EACH_ENGINE_RANKS_IT')}</p>
   <div class="scroll"><table>
-    <thead><tr><th>Mossa</th>{#each engines as e (e.id)}<th><i class="key" style:background="var(--e{e.slot})"></i>{shortName(e, engines)}</th>{/each}</tr></thead>
+    <thead><tr><th>{t('MOVE')}</th>{#each engines as e (e.id)}<th><i class="key" style:background="var(--e{e.slot})"></i>{shortName(e, engines)}</th>{/each}</tr></thead>
     <tbody>
       {#each rows as r (r.uci)}
         <tr><th><button class="bare" onclick={() => s.play(r.uci)}>{nameOf(s.rules, s.node.fen, r.uci)}</button></th>
           {#each engines as e (e.id)}{@const c = r.cells[e.id]}
-            <td class="num" class:top={c?.rank === 1}>{#if c}<b>{c.rank}°</b> {c.text}{:else}<span class="muted">–</span>{/if}</td>{/each}
+            <td class="num" class:top={c?.rank === 1}>{#if c}<b>{t('RANK_N', { n: c.rank })}</b> {c.text}{:else}<span class="muted">–</span>{/if}</td>{/each}
         </tr>
       {/each}
     </tbody>
