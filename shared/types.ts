@@ -63,6 +63,8 @@ export interface ManagerState {
     threads: number | null; hash: number | null; fixedNodes: boolean;
     options?: (OptionDef & { value: string })[]; optionsError?: string;
   }[];
+  /** tablebase Syzygy: men = pezzi coperti da quelle installate per intero; partial = file già scaricati di un download interrotto */
+  tablebase: { dir: string; men: number; sets: { id: '345' | '6'; name: string; about: string; men: number; files: number; bytes: number; installed: boolean; partial: number }[] };
   tasks: ManagerTask[];
   threads: number; hash: number; cores: number;
   checking: boolean; offline: string; canPick: boolean; dir: string;
@@ -110,11 +112,12 @@ export type ClientMsg =
   | { t: 'mgr-options'; id: string }
   /** null = torna al valore automatico o predefinito */
   | { t: 'mgr-config'; id: string; threads?: number | null; hash?: number | null; option?: { name: string; value: string | null } }
-  | { t: 'mgr-reset'; id: string };
+  | { t: 'mgr-reset'; id: string }
+  | { t: 'mgr-tb'; id: '345' | '6' } | { t: 'mgr-tb-remove'; id: '345' | '6' };
 
 export type ServerMsg =
   /** aux: per ogni gioco, il motore delle domande brevi (controprova, minaccia, revisione) */
-  | { t: 'hello'; engines: EngineInfo[]; threads: number; aux: Partial<Record<GameId, string>>; /** livelli Maia pronti */ levels: number[] }
+  | { t: 'hello'; engines: EngineInfo[]; threads: number; aux: Partial<Record<GameId, string>>; /** livelli Maia pronti */ levels: number[]; /** pezzi coperti dalle tablebase installate (0 = nessuna) */ tb: number }
   | { t: 'snap'; job: number; engine: string; snap: Snapshot }
   | { t: 'status'; job: number; engine: string; status: EngineStatus; caps?: { multipv: boolean; wdl: boolean }; detail?: string }
   | { t: 'threat'; job: number; threat: { pv: string[]; before: Score; after: Score } | null; reason?: string }

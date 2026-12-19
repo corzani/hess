@@ -9,6 +9,8 @@ use std::time::Duration;
 use tauri::{Manager, State};
 
 pub fn text<E: std::fmt::Display>(e: E) -> String { e.to_string() }
+/// Dove finiscono i file scaricati: motori, reti di Leela, tablebase.
+const TOP: [&str; 3] = ["engines", "nets", "tablebase"];
 
 /// Il percorso sta in una delle sottocartelle indicate, senza ".." e senza essere la sottocartella stessa.
 pub fn inside(dir: &Path, path: &Path, subs: &[&str]) -> bool {
@@ -68,19 +70,22 @@ pub fn set_aside(app: State<App>) -> Result<(), String> {
 pub fn exists(paths: Vec<PathBuf>) -> Vec<bool> { paths.iter().map(|p| p.is_file()).collect() }
 #[tauri::command(async)]
 pub fn make_dir(app: State<App>, path: String) -> Result<(), String> {
-    // "engines" e "nets" stesse si possono creare: qui basta non uscire dalla cartella dati.
+    // "engines", "nets" e "tablebase" stesse si possono creare: qui basta non uscire dalla cartella dati.
     let p = PathBuf::from(&path);
-    if !["engines", "nets"].iter().any(|s| p == app.dir.join(s)) { check(&app, &path, &["tmp"])?; }
+    if !TOP.iter().any(|s| p == app.dir.join(s)) { check(&app, &path, &["tmp"])?; }
     fs::create_dir_all(p).map_err(text)
 }
 #[tauri::command(async)]
 pub fn move_file(app: State<App>, from: String, to: String) -> Result<(), String> {
-    fs::rename(check(&app, &from, &["tmp"])?, check(&app, &to, &["engines", "nets"])?).map_err(text)
+    fs::rename(check(&app, &from, &["tmp"])?, check(&app, &to, &TOP)?).map_err(text)
 }
+/// Si cancella dentro le cartelle dei file scaricati; le tablebase anche tutte insieme, cartella compresa.
+pub fn removable(dir: &Path, p: &Path) -> bool { p == dir.join("tablebase") || inside(dir, p, &["tmp", "engines", "nets", "tablebase"]) }
 /// Windows tiene bloccato un eseguibile per un attimo dopo che si è chiuso: si riprova.
 #[tauri::command]
 pub async fn remove(app: State<'_, App>, path: String) -> Result<(), String> {
-    let p = check(&app, &path, &["tmp", "engines", "nets"])?;
+    let p = PathBuf::from(&path);
+    if !removable(&app.dir, &p) { return Err(format!("percorso non permesso: {path}")); }
     tauri::async_runtime::spawn_blocking(move || {
         for i in 0.. {
             let r = match fs::symlink_metadata(&p) {
@@ -190,6 +195,8 @@ pub fn boot(handle: tauri::AppHandle, app: State<App>) -> Value {
         "arch": match std::env::consts::ARCH { "x86_64" => "x64", "aarch64" => "arm64", a => a },
         "flags": if cfg!(target_arch = "x86_64") { flags } else { None },
         "files": { "motori.json": read("motori.json"), "versioni.json": read("versioni.json") },
+        // Solo nelle prove: le tablebase finte da scaricare dal server locale.
+        "tablebase": if app.testing { read("tablebase-prova.json") } else { None },
     })
 }
 
@@ -206,6 +213,14 @@ mod tests {
         for p in ["/dati/tmp/a", "/dati/engines/x/y"] { assert!(inside(d, Path::new(p), &["tmp", "engines"]), "{p}"); }
         for p in ["/dati", "/dati/tmp", "/dati/motori.json", "/dati/tmp/../../etc/passwd", "/dati/engines/../motori.json", "/etc/passwd", "tmp/a", "/datix/tmp/a", "/dati/nets/a"] {
             assert!(!inside(d, Path::new(p), &["tmp", "engines"]), "{p}");
+        }
+    }
+    #[test]
+    fn si_cancellano_solo_i_file_scaricati_e_la_cartella_delle_tablebase() {
+        let d = Path::new("/dati");
+        for p in ["/dati/tmp/a", "/dati/engines/x", "/dati/nets/n.pb.gz", "/dati/tablebase/KRvK.rtbw", "/dati/tablebase"] { assert!(removable(d, Path::new(p)), "{p}"); }
+        for p in ["/dati", "/dati/motori.json", "/dati/engines", "/dati/tablebase/../motori.json", "/dati/tablebase/..", "/etc/passwd", "/datix/tablebase", "/dati/webview/x"] {
+            assert!(!removable(d, Path::new(p)), "{p}");
         }
     }
     #[test]

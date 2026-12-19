@@ -42,6 +42,8 @@ class Session {
   /** per ogni gioco, il motore delle domande brevi */
   auxes = $state.raw<Partial<Record<GameId, string>>>({});
   levels = $state.raw<number[]>([]);
+  /** pezzi coperti dalle tablebase installate (0 = nessuna) */
+  tb = $state(0);
   /** scheda da mostrare aprendo il gestore */
   managerAt = $state('');
   error = $state('');
@@ -137,7 +139,7 @@ class Session {
   private receive(m: ServerMsg) {
     switch (m.t) {
       case 'hello':
-        this.allEngines = m.engines; this.threads = m.threads; this.auxes = m.aux; this.levels = m.levels;
+        this.allEngines = m.engines; this.threads = m.threads; this.auxes = m.aux; this.levels = m.levels; this.tb = m.tb;
         // Prima della scelta del gioco non si sa quali motori servono: ci pensa choose().
         if (this.game && !this.fixActive() && !this.connected && !this.installedAny) this.openManager();
         this.connected = true;

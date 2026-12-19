@@ -15,13 +15,14 @@ const bin = process.env.CHESS_APP ?? fileURLToPath(new URL('../../pronto/chess-g
 
 /** Profilo usa e getta, finestra invisibile, nessun accesso alla rete esterna. */
 /** `game: false` lascia aperta la finestra di scelta del gioco; altrimenti si sceglie quel gioco (di solito gli scacchi). */
-export async function launch(t: TestContext, o: { engines?: Omit<Entry, 'slot'>[]; dir?: string; releases?: Record<string, Release[]>; game?: string | false; variant?: string } = {}): Promise<App> {
+export async function launch(t: TestContext, o: { engines?: Omit<Entry, 'slot'>[]; dir?: string; releases?: Record<string, Release[]>; game?: string | false; variant?: string; /** altri file nella cartella dati */ files?: Record<string, string> } = {}): Promise<App> {
   const dir = o.dir ?? tmp(), log = join(dir, 'motore.log');
   if (!o.dir) {
     writeFileSync(join(dir, 'motori.json'), JSON.stringify({ threads: 2, hash: 64, engines: (o.engines ?? []).map((e, i) => ({ ...e, args: e.args && [...e.args, '--log', log], slot: i + 1 })) }));
     // Elenco versioni già "fresco": l'app non ha motivo di chiamare GitHub.
     writeFileSync(join(dir, 'versioni.json'), JSON.stringify(ENGINES.map(c => [c.repo, { at: Date.now(), list: o.releases?.[c.id] ?? [] }])));
   }
+  for (const [name, text] of Object.entries(o.files ?? {})) writeFileSync(join(dir, name), text);
   if (!existsSync(bin)) throw new Error(`manca ${bin}: prima npm run dist`);
   const app = await launchTauri(t, bin, dir, log);
   if (o.game !== false) await pickGame(app.p, o.game ?? 'chess', o.variant);

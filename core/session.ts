@@ -8,6 +8,7 @@ import { Humans } from './human.ts';
 import { entryOptions, type Manager } from './manager.ts';
 import { EngineOpponent, pickHuman, strengthOf } from './opponent.ts';
 import type { Entry, Registry } from './registry.ts';
+import { tbMen } from './tablebase.ts';
 
 const gameOf = (e: Entry): GameId => e.game ?? 'chess';
 export interface Session { receive(m: ClientMsg): void; close(): void }
@@ -21,7 +22,7 @@ export function openSession(reg: Registry, mgr: Manager, emit: (m: ServerMsg) =>
   let managing = false;
   // Le impostazioni dell'utente (es. forza limitata) non toccano le domande brevi: conta solo il programma.
   const auxRevOf = (e: Entry) => JSON.stringify([e.path, e.args, e.dialect]);
-  const revOf = (e: Entry) => JSON.stringify([e.path, e.args, e.options, e.dialect]);
+  const revOf = (e: Entry) => JSON.stringify([e.path, e.args, entryOptions(reg, e), e.dialect]);
   let reviewJob = -1;
 
   // Per gli scacchi le domande brevi usano "eval", che ha solo Stockfish; per gli altri giochi il primo motore installato.
@@ -74,7 +75,7 @@ export function openSession(reg: Registry, mgr: Manager, emit: (m: ServerMsg) =>
   };
 
   const hello = () => send({
-    t: 'hello', threads: reg.data.threads, levels: maia().map(l => l.elo),
+    t: 'hello', threads: reg.data.threads, levels: maia().map(l => l.elo), tb: tbMen(reg),
     aux: Object.fromEntries(GAMES.flatMap(g => { const a = auxConf(g.id); return a ? [[g.id, a.id]] : []; })),
     engines: reg.data.engines.map(e => ({ id: e.id, name: e.name, available: reg.available(e), slot: e.slot,
       rev: JSON.stringify([revOf(e), e.threads ?? reg.data.threads, e.hash ?? reg.data.hash]), human: !!e.nodes, game: e.game ?? 'chess', strength: strengthOf(e) })),
@@ -203,6 +204,8 @@ export function openSession(reg: Registry, mgr: Manager, emit: (m: ServerMsg) =>
       case 'mgr-config': mgr.configure(m); return;
       case 'mgr-reset': mgr.resetConfig(m.id); return;
       case 'mgr-settings': mgr.settings(m.threads, m.hash); return;
+      case 'mgr-tb': return mgr.installTb(m.id);
+      case 'mgr-tb-remove': return mgr.removeTb(m.id);
     }
   }
 

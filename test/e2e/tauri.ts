@@ -174,7 +174,7 @@ export interface App {
   pick(file: string): Promise<void>;
   /** chiude come il pulsante della finestra, e aspetta che il processo finisca */
   quit(): Promise<void>;
-  data(): { engines: Entry[]; threads: number; hash: number };
+  data(): { engines: Entry[]; threads: number; hash: number; tablebase?: { sets: string[] } };
 }
 
 export async function launchTauri(t: TestContext, bin: string, dir: string, log: string): Promise<App> {

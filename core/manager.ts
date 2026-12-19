@@ -11,6 +11,7 @@ import { ENGINES, NETS, siblings, cleanVersion, compareVersions, exeOf, pickAsse
 import { checkNet, download, unpack } from '#host/download.ts';
 import { UciProcess } from '#host/process.ts';
 import type { Entry, Registry } from './registry.ts';
+import { TABLES, TB_BASE, TB_SETS, tbDir, tbMen, tbOptions, tbUrl, type TbSet, type TbTables } from './tablebase.ts';
 import { cores, exists, getJson, mkdir, randomId, readText, remove, rename, thisMachine, writeText } from '#host/sys.ts';
 
 /** Collaudo: il motore deve presentarsi e cercare davvero, nel suo gioco. Con la CPU sbagliata muore qui, non in mano all'utente. */
@@ -56,11 +57,12 @@ export class Manager extends EventEmitter {
   private timer: NodeJS.Timeout | null = null;
 
   private tested: Record<string, Release[]>;
+  private tb: { tables: TbTables; base: string };
 
-  constructor(reg: Registry, target = thisMachine(), tested: Record<string, Release[]> = TESTED) {
+  constructor(reg: Registry, target = thisMachine(), tested: Record<string, Release[]> = TESTED, tb = { tables: TABLES, base: TB_BASE }) {
     super();
     this.setMaxListeners(0);
-    this.reg = reg; this.target = target; this.tested = tested;
+    this.reg = reg; this.target = target; this.tested = tested; this.tb = tb;
     this.cacheFile = join(reg.dir, 'versioni.json');
     try { this.releases = new Map(JSON.parse(readText(this.cacheFile) ?? '[]')); } catch { /* prima volta */ }
     reg.on('change', () => this.changed());
@@ -100,6 +102,14 @@ export class Manager extends EventEmitter {
           options: d?.list.map(o => ({ ...o, value: e.options?.[o.name] ?? o.def })), optionsError: d?.error,
         };
       }),
+      tablebase: {
+        dir: tbDir(this.reg), men: tbMen(this.reg),
+        sets: TB_SETS.map(x => {
+          const files = this.tb.tables[x.id], tb = this.reg.data.tablebase;
+          return { id: x.id, name: x.name, about: x.about, men: x.men, files: files.length, bytes: files.reduce((a, f) => a + f[1], 0),
+            installed: !!tb?.sets.includes(x.id), partial: tb?.next?.set === x.id ? tb.next.i : 0 };
+        }),
+      },
       tasks: [...this.tasks.values()].map(({ abort: _a, ...t }) => t),
       threads, hash, cores: cores(), checking: this.checking, offline: this.offline, canPick: this.canPick, dir: this.reg.dir,
     };
@@ -313,6 +323,53 @@ export class Manager extends EventEmitter {
     } finally { await remove(tmp).catch(() => {}); }
   }
 
+  /** Scarica le tablebase (le 6 pezzi vogliono prima quelle fino a 5). Ogni file è controllato col suo SHA-256 e messo
+   *  al suo posto appena arrivato: se il download si interrompe, si riprende dal file dopo. */
+  installTb(id: TbSet) {
+    const set = TB_SETS.find(x => x.id === id);
+    if (!set) return Promise.resolve();
+    return this.task('tablebase', set.name, async (t, signal) => {
+      for (const s of TB_SETS.filter(x => x.men <= set.men)) if (!this.reg.data.tablebase?.sets.includes(s.id)) await this.doTb(s.id, t, signal);
+    });
+  }
+  private async doTb(set: TbSet, t: ManagerTask, signal: AbortSignal) {
+    const files = this.tb.tables[set], dir = tbDir(this.reg);
+    const tb = (this.reg.data.tablebase ??= { sets: [] });
+    const from = tb.next?.set === set ? tb.next.i : 0;
+    t.label = TB_SETS.find(x => x.id === set)!.name; t.phase = 'Scarico';
+    t.total = files.reduce((a, f) => a + f[1], 0); t.done = files.slice(0, from).reduce((a, f) => a + f[1], 0);
+    this.changed();
+    const tmp = join(this.reg.dir, 'tmp', randomId(6));
+    await mkdir(dir); await mkdir(tmp);
+    try {
+      for (let i = from; i < files.length; i++) {
+        const [name, size, sha256] = files[i], part = join(tmp, name), before = t.done;
+        await download(tbUrl(this.tb.base, set, name), part, { sha256, signal, progress: d => { t.done = before + d; this.soon(); } });
+        await rename(part, join(dir, name));
+        t.done = before + size;
+        tb.next = { set, i: i + 1 };
+        this.reg.save();
+      }
+    } finally { await remove(tmp).catch(() => {}); }
+    tb.sets = TB_SETS.map(x => x.id).filter(x => x === set || tb.sets.includes(x));
+    delete tb.next;
+    this.reg.commit();
+  }
+  /** Toglie un gruppo di tablebase (quelle fino a 5 pezzi portano via anche le 6), dopo che i motori le hanno lasciate. */
+  async removeTb(id: TbSet) {
+    const tb = this.reg.data.tablebase, task = this.tasks.get('tablebase');
+    if (!tb || (task && !task.error)) return;
+    const men = TB_SETS.find(x => x.id === id)?.men ?? 99, gone = TB_SETS.filter(x => x.men >= men).map(x => x.id);
+    tb.sets = tb.sets.filter(s => !gone.includes(s));
+    if (tb.next && gone.includes(tb.next.set)) delete tb.next;
+    if (!tb.sets.length && !tb.next) delete this.reg.data.tablebase;
+    this.reg.commit();
+    await new Promise(r => setTimeout(r, 1200));
+    const dir = tbDir(this.reg);
+    if (!this.reg.data.tablebase) await remove(dir).catch(() => {});
+    else for (const s of gone) for (const [name] of this.tb.tables[s]) await remove(join(dir, name)).catch(() => {});
+  }
+
   /** Motore scelto dall'utente sul disco. Se accetta reti Leela, diventa il nostro lc0. */
   addCustom(path: string) {
     return this.task('custom', basename(path), async t => {
@@ -414,4 +471,4 @@ export class Manager extends EventEmitter {
 }
 
 export const entryOptions = (reg: Registry, e: Entry): Record<string, string> =>
-  Object.fromEntries(Object.entries(e.options ?? {}).map(([k, v]) => [k, k === 'WeightsFile' ? reg.abs(v) : v]));
+  ({ ...tbOptions(reg, e), ...Object.fromEntries(Object.entries(e.options ?? {}).map(([k, v]) => [k, k === 'WeightsFile' ? reg.abs(v) : v])) });

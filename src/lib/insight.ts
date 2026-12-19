@@ -2,7 +2,7 @@ import type { ReviewPoint, Score, Snapshot } from '../../shared/types.ts';
 import { winPctFor } from '../../shared/score.ts';
 import type { Rules } from '../../shared/games/index.ts';
 import { nameOf, walkPv } from './tree.ts';
-import { fmtScore } from '../../shared/score.ts';
+import { TB_CP, fmtScore } from '../../shared/score.ts';
 
 export type Tone = 'plain' | 'good' | 'warn' | 'bad';
 export interface Insight { tone: Tone; text: string }
@@ -66,6 +66,18 @@ export function insights(r: Rules, fen: string, snap: Snapshot | undefined, ever
   if (dissent.length) out.push({ tone: 'plain', text: dissent.map(o => `${o.name} preferisce ${san(o.snap.lines[0].pv[0])}`).join('; ') + '.' });
   else if (others.filter(o => o.snap.lines[0]).length) out.push({ tone: 'good', text: `Tutti i motori concordano su ${best}.` });
   return out;
+}
+
+/** Il risultato esatto negli scacchi, quando la posizione sta nelle tablebase installate (men pezzi) e il motore le ha usate. */
+export function tbVerdict(fen: string, snap: Snapshot | undefined, men: number, sides: { white: string; black: string }): Insight | null {
+  const top = snap?.lines[0];
+  if (!men || !top || !snap.tbhits) return null;
+  const [board, , castling] = fen.split(' ');
+  if (castling !== '-' || (board.match(/[a-z]/gi)?.length ?? 0) > men) return null;
+  const s = top.score;
+  const w = 'mate' in s ? Math.sign(s.mate) : Math.abs(s.cp) >= TB_CP ? Math.sign(s.cp) : s.cp === 0 ? 0 : null;
+  if (w === null) return null; // vittoria che la regola delle 50 mosse rende incerta: il motore dà un numero piccolo
+  return w === 0 ? { tone: 'plain', text: 'Tablebase: è patta.' } : { tone: 'good', text: `Tablebase: vince il ${w > 0 ? sides.white : sides.black}.` };
 }
 
 /** La mossa regge molto meno di quanto il motore dichiara? */
