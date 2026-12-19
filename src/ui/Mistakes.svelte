@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../../shared/i18n';
   import { mainline, moveNo, nameOf } from '../lib/tree';
   import { GLYPH_NAME, type Judged } from '../lib/insight';
   import { s } from '../lib/session.svelte';
@@ -9,11 +10,11 @@
 
 {#if bad.length}
   <section>
-    <h2 title="Premi un errore per tornare a prima della mossa">Errori, dal più grave</h2>
+    <h2 title={t('CLICK_MISTAKE_TO_GO_BACK')}>{t('MISTAKES_WORST_FIRST')}</h2>
     <ul>
       {#each bad as j (j.ply)}
         <li><button class="bare" onclick={() => s.go(line[j.ply - 1])}>
-          <b>{moveNo(line[j.ply].ply, true)} {s.rules.show(line[j.ply].san)}{j.glyph}</b> <span class="muted num">{GLYPH_NAME[j.glyph!]}, −{j.loss.toFixed(0)}{#if j.best}; meglio {nameOf(s.rules, line[j.ply - 1].fen, j.best)}{/if}</span></button></li>
+          <b>{moveNo(line[j.ply].ply, true)} {s.rules.show(line[j.ply].san)}{j.glyph}</b> <span class="muted num">{t(GLYPH_NAME[j.glyph!])}, −{j.loss.toFixed(0)}{#if j.best}; {t('BETTER')} {nameOf(s.rules, line[j.ply - 1].fen, j.best)}{/if}</span></button></li>
       {/each}
     </ul>
   </section>

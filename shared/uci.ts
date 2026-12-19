@@ -7,10 +7,10 @@ export interface Info {
 }
 
 const INTS = new Set(['depth', 'seldepth', 'multipv', 'nodes', 'nps', 'hashfull', 'tbhits', 'time']);
-/** Mossa: scacchi (e2e4, e7e8q), scacchiere più grandi fino a 16×16 (h10e10; a0a1 di Pikafish prima della traduzione), paracadutaggi dello shogi (P@e5), promozioni (b2h8+) e prese della dama coi pezzi presi in coda (c3e5d4). */
+/** Move: chess (e2e4, e7e8q), bigger boards up to 16×16 (h10e10; Pikafish's a0a1 before translation), shogi drops (P@e5), promotions (b2h8+) and draughts captures with the captured pieces appended (c3e5d4). */
 const MOVE = /^(?:[a-p]\d{1,2}|[A-Z]@)[a-p]\d{1,2}(?:[a-p]\d{1,2})*[a-z+]?$/;
 
-/** Parser di una riga "info". L'ordine dei campi cambia da motore a motore: non lo si assume. */
+/** Parser for an "info" line. The order of fields changes from engine to engine: it is not assumed. */
 export function parseInfo(line: string): Info | null {
   const w = line.trim().split(/\s+/);
   if (w[0] !== 'info') return null;
@@ -45,11 +45,11 @@ const startsWith = (long: string[], short: string[]) =>
   long.length > short.length && short.every((m, i) => long[i] === m);
 
 /**
- * Trasforma il flusso grezzo in uno stato leggibile. Le regole vengono dai log reali:
- *  - una riga lower/upperbound ha spesso una PV di 1-2 mosse: non deve cancellare quella buona;
- *  - anche punteggi esatti possono arrivare con la PV tronca;
- *  - con un matto trovato arrivano centinaia di righe identiche in pochi millisecondi;
- *  - il bestmove finale può non coincidere con l'ultima PV riportata.
+ * Turns the raw stream into a readable state. The rules come from real logs:
+ *  - a lower/upperbound line often has a PV of 1-2 moves: it must not wipe out the good one;
+ *  - exact scores too can arrive with a truncated PV;
+ *  - once a mate is found hundreds of identical lines arrive within a few milliseconds;
+ *  - the final bestmove may differ from the last PV reported.
  */
 export class Tracker {
   private black: boolean;
@@ -90,7 +90,7 @@ export class Tracker {
 
   private record(p: HistoryPoint) {
     const h = this.history, last = h.at(-1), prev = h.at(-2);
-    // Comprime le raffiche: stessa mossa a pochi ms di distanza = un punto solo.
+    // Squashes bursts: same move a few ms apart = a single point.
     if (last && prev && last.move === p.move && prev.move === p.move && p.t - prev.t < 25) h[h.length - 1] = p;
     else h.push(p);
   }
@@ -102,7 +102,7 @@ export class Tracker {
 
   snapshot(): Snapshot {
     const seen = new Map<string, Line>();
-    // Durante un riordino MultiPV la stessa mossa può comparire due volte: vince la più profonda.
+    // During a MultiPV reordering the same move may appear twice: the deepest wins.
     for (const l of [...this.lines.values()].sort((a, b) => a.mp - b.mp)) {
       const dup = seen.get(l.pv[0]);
       if (!dup || l.depth > dup.depth) seen.set(l.pv[0], l);
@@ -111,10 +111,10 @@ export class Tracker {
   }
 }
 
-/** Opzioni che decide l'app, o che renderebbero illeggibile l'output. */
+/** Options the app decides, or that would make the output unreadable. */
 const RESERVED = /^(Threads|Hash|MultiPV|UCI_ShowWDL|UCI_Chess960|UCI_AnalyseMode|Ponder|WeightsFile|EvalFile.*|Minimal|PrettyPrint|Datagen|ShowCurrMove|VerboseMoveStats|LogLiveStats|LogFile|Debug Log File|ConfigFile|SmartPruningFactor)$/i;
 
-/** "option name X type spin default 1 min 1 max 9": il nome può contenere spazi. */
+/** "option name X type spin default 1 min 1 max 9": the name may contain spaces. */
 export function parseOption(line: string): OptionDef | null {
   const m = /^option name (.+?) type (check|spin|combo|string)\b(.*)$/.exec(line.trim());
   if (!m || RESERVED.test(m[1])) return null;
@@ -128,7 +128,7 @@ export function parseOption(line: string): OptionDef | null {
   };
 }
 
-/** Valore pronto da mandare al motore, o null se non è ammesso. Mai a capo: sarebbe un altro comando. */
+/** Value ready to send to the engine, or null if not allowed. Never a newline: that would be another command. */
 export function cleanOption(d: OptionDef, value: string): string | null {
   if (d.type === 'check') return value === 'true' || value === 'false' ? value : null;
   if (d.type === 'combo') return d.vars!.includes(value) ? value : null;

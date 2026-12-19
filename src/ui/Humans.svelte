@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t, tx } from '../../shared/i18n';
   import type { Score, Snapshot } from '../../shared/types';
   import { winPctFor } from '../../shared/score';
   import { nameOf } from '../lib/tree';
@@ -10,7 +11,7 @@
   const levels = $derived(s.human?.levels ?? []);
   const best = $derived(lead?.lines[0]?.pv[0]);
   const rows = $derived(humanRows(levels, best));
-  /** punti persi rispetto alla migliore: dalle linee del motore guida, o da una ricerca breve di Stockfish per le altre mosse */
+  /** points lost against the best: from the lead engine's lines, or from a short Stockfish search for the other moves */
   const cost = $derived.by(() => {
     const m = new Map<string, number>(), first = lead?.lines[0];
     if (!first) return m;
@@ -19,13 +20,13 @@
     for (const l of lead!.lines) m.set(l.pv[0], loss(l.score));
     return m;
   });
-  // Una alla volta: ogni risposta fa partire la richiesta seguente.
+  // One at a time: each answer starts the next request.
   const missing = $derived(s.hasAux && s.running && lead ? rows.find(u => !cost.has(u)) : undefined);
   $effect(() => {
     const u = missing;
     if (!u) return;
-    const t = setTimeout(() => s.verify(u), 250);
-    return () => clearTimeout(t);
+    const id = setTimeout(() => s.verify(u), 250);
+    return () => clearTimeout(id);
   });
   const san = (u: string) => nameOf(s.rules, s.node.fen, u);
   const note = $derived(humanNote(levels, best, cost, san));
@@ -33,16 +34,16 @@
 </script>
 
 <section class="humans">
-  {#if s.human?.reason}<p class="muted">{s.human.reason}</p>
-  {:else if !levels.length}<p class="muted">Chiedo a Maia…</p>
+  {#if s.human?.reason}<p class="muted">{tx(s.human.reason)}</p>
+  {:else if !levels.length}<p class="muted">{t('ASKING_MAIA')}</p>
   {:else}
     {#if note}<p>{note}</p>{/if}
-    <p class="cap">Quanto spesso la gioca una persona, per Elo di Lichess, secondo Maia.</p>
+    <p class="cap">{t('HOW_OFTEN_PERSON_PLAYS_IT')}</p>
     <div class="scroll"><table>
-      <thead><tr><th>Mossa</th>{#each levels as l (l.elo)}<th class="num">{l.elo}</th>{/each}<th class="num" title="Punti di probabilità di vittoria persi rispetto alla migliore">Costa</th></tr></thead>
+      <thead><tr><th>{t('MOVE')}</th>{#each levels as l (l.elo)}<th class="num">{l.elo}</th>{/each}<th class="num" title={t('WINNING_CHANCE_POINTS_LOST_AGAINST')}>{t('COST')}</th></tr></thead>
       <tbody>
         {#each rows as u (u)}
-          <tr><th><button class="bare" onclick={() => s.play(u)} title="Gioca questa mossa">{san(u)}</button>{#if u === best}<small title="La migliore secondo il motore principale">migliore</small>{/if}</th>
+          <tr><th><button class="bare" onclick={() => s.play(u)} title={t('PLAY_THIS_MOVE')}>{san(u)}</button>{#if u === best}<small title={t('BEST_ACCORDING_TO_MAIN_ENGINE')}>{t('BEST')}</small>{/if}</th>
             {#each levels as l (l.elo)}{@const p = l.moves[u] ?? 0}<td class="num" style:--p="{Math.min(60, p * .6)}%">{pct(p)}</td>{/each}
             <td class="num cost">{cost.has(u) ? (cost.get(u)! < .5 ? '0' : `−${cost.get(u)!.toFixed(0)}`) : '…'}</td></tr>
         {/each}

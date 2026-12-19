@@ -1,4 +1,4 @@
-//! Avvia i motori e passa righe di testo. Di scacchi qui non si sa nulla.
+//! Starts the engines and passes lines of text. Nothing about chess is known here.
 use crate::{files::{inside, plain, programs, saved}, App};
 use std::collections::HashSet;
 use std::collections::HashMap;
@@ -20,9 +20,9 @@ type Proc = Arc<Mutex<Child>>;
 #[derive(Default)]
 pub struct Engines {
     next: u32,
-    /// A chi si può ancora scrivere.
+    /// Who can still be written to.
     live: HashMap<u32, ChildStdin>,
-    /// Ogni processo, finché non è finito davvero: alla chiusura non ne deve restare nessuno.
+    /// Every process, until it has really finished: none must be left at shutdown.
     procs: HashMap<u32, Proc>,
     closing: bool,
 }
@@ -31,7 +31,7 @@ pub type Shared = Arc<Mutex<Engines>>;
 #[tauri::command(async)]
 pub fn engine_start(app: State<App>, shared: State<Shared>, path: PathBuf, args: Vec<String>, on: Channel<Event>) -> Result<u32, String> {
     if !may_start(&app.dir, &app.picked.lock().unwrap(), &programs(&app.dir, &saved(&app.dir)), &path, &args) {
-        return Err("motore non in elenco".into());
+        return Err("engine not listed".into());
     }
     let mut cmd = Command::new(&path);
     cmd.args(&args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
@@ -39,18 +39,18 @@ pub fn engine_start(app: State<App>, shared: State<Shared>, path: PathBuf, args:
         cmd.current_dir(d);
     }
     #[cfg(windows)]
-    std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000); // niente finestra nera
+    std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000); // no black window
     start(shared.inner(), cmd, move |e| { let _ = on.send(e); })
 }
-/// Solo motori scaricati da noi (anche durante il collaudo) o scelti dall'utente, con gli argomenti dell'app,
-/// oppure già in elenco con quegli argomenti.
+/// Only engines we downloaded (also during the test) or that the user chose, with the app's arguments,
+/// or already listed with those arguments.
 fn may_start(dir: &std::path::Path, picked: &HashSet<PathBuf>, listed: &HashSet<(PathBuf, Vec<String>)>, path: &PathBuf, args: &[String]) -> bool {
     let ours = plain(args) && (inside(dir, path, &["engines", "tmp"]) || picked.contains(path));
     ours || listed.iter().any(|(p, a)| p == path && a == args)
 }
 fn start(shared: &Shared, mut cmd: Command, on: impl Fn(Event) + Send + 'static) -> Result<u32, String> {
-    let mut s = shared.lock().unwrap(); // prima di avviare: così la chiusura o lo vede in elenco o lo impedisce
-    if s.closing { return Err("chiusura in corso".into()); }
+    let mut s = shared.lock().unwrap(); // before starting: so shutdown either sees it listed or prevents it
+    if s.closing { return Err("shutting down".into()); }
     let mut child = cmd.spawn().map_err(|e| e.to_string())?;
     let (stdin, stdout) = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
     s.next += 1;
@@ -62,16 +62,16 @@ fn start(shared: &Shared, mut cmd: Command, on: impl Fn(Event) + Send + 'static)
     std::thread::spawn(move || read_lines(stdout, tx));
     let shared = shared.clone();
     std::thread::spawn(move || {
-        // Quello che si accumula mentre la pagina è occupata parte in un blocco solo.
+        // What piles up while the page is busy goes out in one block.
         while let Ok(first) = rx.recv() {
             let mut lines = vec![first];
             lines.extend(rx.try_iter());
             on(Event::Lines(lines));
         }
-        // Senza più un'uscita non serve a nulla: se non finisce da sé, lo si chiude.
+        // With no output left it is useless: if it does not end by itself, it is closed.
         shared.lock().unwrap().live.remove(&id);
         let why = match end(&child, GRACE) {
-            Ok(s) => match s.code() { Some(c) => format!("uscito con codice {c}"), None => "terminato".into() },
+            Ok(s) => match s.code() { Some(c) => format!("exited with code {c}"), None => "killed".into() },
             Err(e) => e.to_string(),
         };
         shared.lock().unwrap().procs.remove(&id);
@@ -80,7 +80,7 @@ fn start(shared: &Shared, mut cmd: Command, on: impl Fn(Event) + Send + 'static)
     Ok(id)
 }
 
-/// Non tutti i motori scrivono UTF-8 valido: una riga strana non deve chiudere il canale.
+/// Not every engine writes valid UTF-8: an odd line must not close the channel.
 fn read_lines(out: impl Read, tx: mpsc::Sender<String>) {
     let mut r = BufReader::new(out);
     let mut buf = Vec::new();
@@ -94,7 +94,7 @@ fn read_lines(out: impl Read, tx: mpsc::Sender<String>) {
 pub fn engine_write(shared: State<Shared>, id: u32, text: String) -> Result<(), String> {
     match shared.lock().unwrap().live.get_mut(&id) {
         Some(i) => i.write_all(text.as_bytes()).and_then(|_| i.flush()).map_err(|e| e.to_string()),
-        None => Err("motore chiuso".into()),
+        None => Err("engine closed".into()),
     }
 }
 
@@ -108,7 +108,7 @@ fn stop(shared: &Shared, id: u32) {
 
 const GRACE: Duration = Duration::from_millis(500);
 fn quit(mut i: ChildStdin) { let _ = i.write_all(b"quit\n").and_then(|_| i.flush()); }
-/// Aspetta che finisca da sé; scaduto il tempo lo chiude d'autorità, e torna solo quando è finito davvero.
+/// Waits for it to end by itself; after the timeout it is killed, and it returns only when it has really finished.
 fn end(child: &Proc, grace: Duration) -> std::io::Result<ExitStatus> {
     let limit = Instant::now() + grace;
     loop {
@@ -119,7 +119,7 @@ fn end(child: &Proc, grace: Duration) -> std::io::Result<ExitStatus> {
         std::thread::sleep(Duration::from_millis(10));
     }
 }
-/// `closing`: il programma sta uscendo, e da qui in poi non si avvia più nulla.
+/// `closing`: the program is exiting, and from here on nothing starts any more.
 pub fn stop_all(shared: &Shared, closing: bool) {
     let (inputs, procs): (Vec<_>, Vec<_>) = {
         let mut s = shared.lock().unwrap();
@@ -135,7 +135,7 @@ pub fn stop_all(shared: &Shared, closing: bool) {
 mod tests {
     use super::*;
 
-    /// Un "motore" di shell. Restituisce id, pid e gli eventi.
+    /// A shell "engine". Returns id, pid and the events.
     fn sh(shared: &Shared, script: &str) -> (u32, u32, mpsc::Receiver<Event>) {
         let mut cmd = Command::new("sh");
         cmd.args(["-c", script]).stdin(Stdio::piped()).stdout(Stdio::piped());
@@ -145,43 +145,43 @@ mod tests {
         (id, pid, rx)
     }
     #[test]
-    fn si_avviano_solo_i_motori_permessi_e_scan_col_suo_argomento() {
-        let d = std::path::Path::new("/dati");
-        let picked = HashSet::from([PathBuf::from("/scelto/scan")]);
-        let listed = HashSet::from([(PathBuf::from("/mio/motore"), vec!["-x".to_string()])]);
+    fn only_allowed_engines_start_and_scan_with_its_argument() {
+        let d = std::path::Path::new("/data");
+        let picked = HashSet::from([PathBuf::from("/picked/scan")]);
+        let listed = HashSet::from([(PathBuf::from("/my/engine"), vec!["-x".to_string()])]);
         let ok = |p: &str, a: &[&str]| may_start(d, &picked, &listed, &PathBuf::from(p), &a.iter().map(|s| s.to_string()).collect::<Vec<_>>());
-        for (p, a) in [("/scelto/scan", &[][..]), ("/scelto/scan", &["hub"][..]), ("/dati/engines/x/sf", &[][..]), ("/dati/tmp/scan", &["hub"][..]), ("/mio/motore", &["-x"][..])] { assert!(ok(p, a), "{p} {a:?}"); }
-        for (p, a) in [("/bin/sh", &[][..]), ("/bin/sh", &["hub"][..]), ("/scelto/scan", &["-c", "x"][..]), ("/scelto/scan", &["hub", "x"][..]), ("/mio/motore", &[][..]), ("/dati/nets/x", &[][..])] { assert!(!ok(p, a), "{p} {a:?}"); }
+        for (p, a) in [("/picked/scan", &[][..]), ("/picked/scan", &["hub"][..]), ("/data/engines/x/sf", &[][..]), ("/data/tmp/scan", &["hub"][..]), ("/my/engine", &["-x"][..])] { assert!(ok(p, a), "{p} {a:?}"); }
+        for (p, a) in [("/bin/sh", &[][..]), ("/bin/sh", &["hub"][..]), ("/picked/scan", &["-c", "x"][..]), ("/picked/scan", &["hub", "x"][..]), ("/my/engine", &[][..]), ("/data/nets/x", &[][..])] { assert!(!ok(p, a), "{p} {a:?}"); }
     }
     fn running(pid: u32) -> bool { std::path::Path::new(&format!("/proc/{pid}")).exists() }
     fn exit(rx: &mpsc::Receiver<Event>) -> String { loop { if let Event::Exit(w) = rx.recv_timeout(Duration::from_secs(5)).unwrap() { return w; } } }
-    /// Ignora "quit" e la chiusura dell'ingresso.
+    /// Ignores "quit" and the closing of its input.
     const STUBBORN: &str = "echo ok; while :; do sleep 0.05; done";
 
     #[test]
-    fn chiudendo_non_resta_nessuno_nemmeno_chi_si_stava_gia_spegnendo() {
+    fn closing_leaves_nobody_not_even_one_already_shutting_down() {
         let s = Shared::default();
         let (a, pa, _ra) = sh(&s, STUBBORN);
         let (_, pb, _rb) = sh(&s, STUBBORN);
         stop(&s, a);
         stop_all(&s, true);
         assert!(!running(pa) && !running(pb));
-        assert_eq!(start(&s, { let mut c = Command::new("sh"); c.stdin(Stdio::piped()).stdout(Stdio::piped()); c }, |_| {}).unwrap_err(), "chiusura in corso");
+        assert_eq!(start(&s, { let mut c = Command::new("sh"); c.stdin(Stdio::piped()).stdout(Stdio::piped()); c }, |_| {}).unwrap_err(), "shutting down");
     }
     #[test]
-    fn chi_chiude_l_uscita_ma_resta_acceso_viene_chiuso() {
+    fn one_that_closes_its_output_but_keeps_running_is_killed() {
         let s = Shared::default();
         let (_, pid, rx) = sh(&s, "exec >&-; while :; do sleep 0.05; done");
-        assert_eq!(exit(&rx), "terminato");
+        assert_eq!(exit(&rx), "killed");
         assert!(!running(pid) && s.lock().unwrap().procs.is_empty());
     }
     #[test]
-    fn uscita_normale_e_crash() {
+    fn normal_exit_and_crash() {
         let s = Shared::default();
         let (id, _, rx) = sh(&s, "read x; echo \"$x\"; exit 0");
         stop(&s, id);
         assert!(matches!(rx.recv().unwrap(), Event::Lines(l) if l == ["quit"]));
-        assert_eq!(exit(&rx), "uscito con codice 0");
-        assert_eq!(exit(&sh(&s, "exit 3").2), "uscito con codice 3");
+        assert_eq!(exit(&rx), "exited with code 0");
+        assert_eq!(exit(&sh(&s, "exit 3").2), "exited with code 3");
     }
 }

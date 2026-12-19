@@ -16,7 +16,7 @@ const rel = (tag: string, names: string[], prerelease = false): Release =>
 const cpu = (platform: string, arch: string, flags: string[] | null): CpuTarget => ({ platform, arch, flags: flags && new Set(flags) });
 const eng = (id: string) => ENGINES.find(e => e.id === id)!;
 
-test('varianti: solo quelle che la CPU regge, la più veloce prima', () => {
+test('builds: only those the CPU supports, the fastest first', () => {
   const r = [rel('b-v8.0.0', ['avx2', 'avx512', 'avx512vbmi2', 'bmi2', 'generic', 'ssse3'].map(x => `PlentyChess-8.0.0-linux-${x}`))];
   const names = (f: string[]) => pickAssets(eng('plentychess').builds[0], r, cpu('linux', 'x64', f))!.assets.map(a => a.name.split('-').at(-1));
   assert.deepEqual(names(['avx2', 'bmi2', 'ssse3']), ['bmi2', 'avx2', 'ssse3', 'generic']);
@@ -27,13 +27,13 @@ test('varianti: solo quelle che la CPU regge, la più veloce prima', () => {
   assert.equal(cleanVersion('fairy_sf_14_0_1_xq'), '14.0.1');
   assert.equal(cleanVersion('lc0-v0.32.1'), '0.32.1');
 });
-test('lc0: niente prerelease, e si scende alla release che ha il file per quel sistema', () => {
+test('lc0: no prereleases, and it goes down to the release that has the file for that system', () => {
   const r = [rel('v0.33.0-rc0', ['lc0-v0.33.0-rc0-macos_13.2.1'], true), rel('v0.32.1', ['lc0-v0.32.1-windows-cpu-dnnl.zip']), rel('v0.32.0', ['lc0-v0.32.0-macos_12.6.1'])];
   assert.equal(pickAssets(eng('lc0').builds[0], r, cpu('darwin', 'arm64', null))!.tag, 'v0.32.0');
   assert.equal(pickAssets(eng('lc0').builds[0], r, cpu('win32', 'x64', null))!.tag, 'v0.32.1');
   assert.equal(pickAssets(eng('lc0').builds[0], r, cpu('linux', 'x64', null)), null);
 });
-test('un download con la firma sbagliata viene rifiutato', async () => {
+test('a download with the wrong signature is refused', async () => {
   const body = Buffer.from('ciao'), srv = createServer((_q, s) => s.end(body)).listen(0, '127.0.0.1');
   await new Promise(r => srv.once('listening', r));
   const url = `http://127.0.0.1:${(srv.address() as { port: number }).port}/`, o = { signal: new AbortController().signal, progress() {} };
@@ -41,13 +41,13 @@ test('un download con la firma sbagliata viene rifiutato', async () => {
   await assert.rejects(download(url, join(tmp(), 'a'), { ...o, sha256: '0'.repeat(64) }), /SHA-256/);
   srv.close();
 });
-test('reti: si riconoscono, e quelle rotte o false no', async () => {
+test('nets: recognised, and broken or fake ones not', async () => {
   const f = join(tmp(), 'n'), good = gzipSync(Buffer.concat([Buffer.from([0x0d, 0xc0, 1, 0, 0]), Buffer.alloc(5000, 7)]));
   writeFileSync(f, good); await checkNet(f);
-  writeFileSync(f, good.subarray(0, good.length - 12)); await assert.rejects(checkNet(f), /danneggiato/);
-  writeFileSync(f, gzipSync('<html>')); await assert.rejects(checkNet(f), /non è una rete/);
+  writeFileSync(f, good.subarray(0, good.length - 12)); await assert.rejects(checkNet(f), /damaged/);
+  writeFileSync(f, gzipSync('<html>')); await assert.rejects(checkNet(f), /not a Leela net/);
 });
-test('motore dal disco: un lc0 abilita le reti, un programma qualsiasi viene rifiutato', { skip: process.platform === 'win32' }, async () => {
+test('engine from disk: an lc0 enables the nets, any other program is refused', { skip: process.platform === 'win32' }, async () => {
   const dir = tmp(), reg = new Registry(join(dir, 'd')), m = new Manager(reg, cpu('linux', 'x64', null));
   const fake = join(dir, 'lc0');
   writeFileSync(fake, '#!/bin/sh\nwhile read l; do case "$l" in uci) echo "id name Lc0 v0.32.1"; echo "option name WeightsFile type string default x"; echo uciok;; quit) exit;; esac; done\n'); chmodSync(fake, 0o755);
@@ -55,13 +55,13 @@ test('motore dal disco: un lc0 abilita le reti, un programma qualsiasi viene rif
   assert.equal(reg.data.lc0?.path, fake);
   assert.equal(reg.data.lc0?.version, '0.32.1');
   await m.addCustom('/bin/true');
-  assert.match(m.state().tasks[0].error!, /non sembra un motore UCI/);
+  assert.match(m.state().tasks[0].error!, /does not look like a UCI/);
   m.remove('lc0');
   assert.equal(reg.data.lc0, undefined);
-  assert.ok(existsSync(fake), 'i file dell\'utente non si toccano');
+  assert.ok(existsSync(fake), 'the user\'s files are not touched');
   assert.equal(new Registry(join(dir, 'd')).data.engines.length, 0);
 });
-test('versione nuova non provata: si prova, perde solo "Valore pezzi", e si torna indietro con le impostazioni', { skip: process.platform === 'win32', timeout: 30000 }, async () => {
+test('new untested version: it is tried, only «Piece values» is lost, and going back keeps the settings', { skip: process.platform === 'win32', timeout: 30000 }, async () => {
   const { execFileSync } = await import('node:child_process');
   const { readFileSync, mkdirSync } = await import('node:fs');
   const dir = tmp(), name = 'stockfish-linux-x86-64-universal.tar.gz';
@@ -77,7 +77,7 @@ test('versione nuova non provata: si prova, perde solo "Valore pezzi", e si torn
   await new Promise(r => srv.once('listening', r));
   const release = (v: string): Release => ({ tag_name: 'sf_' + v, draft: false, prerelease: false, assets: [{ name, size: files['/' + v].length, digest: 'sha256:' + createHash('sha256').update(files['/' + v]).digest('hex'), browser_download_url: `http://127.0.0.1:${(srv.address() as { port: number }).port}/${v}` }] });
   const data = join(dir, 'd'); mkdirSync(data);
-  writeFileSync(join(data, 'versioni.json'), JSON.stringify([['official-stockfish/Stockfish', { at: Date.now(), list: [release('20'), release('19')] }]]));
+  writeFileSync(join(data, 'releases.json'), JSON.stringify([['official-stockfish/Stockfish', { at: Date.now(), list: [release('20'), release('19')] }]]));
   const reg = new Registry(data), m = new Manager(reg, cpu('linux', 'x64', []), { stockfish: [release('19')] });
   const sf = () => m.state().engines.find(e => e.id === 'stockfish')!;
   assert.deepEqual([sf().builds[0].version, sf().builds[0].newer], ['19', '20']);
@@ -95,7 +95,7 @@ test('versione nuova non provata: si prova, perde solo "Valore pezzi", e si torn
   assert.deepEqual([reg.data.engines[0].threads, reg.data.engines[0].options], [2, { UCI_Elo: '1500' }]);
   srv.close();
 });
-test('ogni motore ha una versione provata, firmata, per tutti i sistemi del catalogo', async () => {
+test('every engine has a tested, signed version for every system in the catalogue', async () => {
   const t = (await import('../core/tested.json', { with: { type: 'json' } })).default as Record<string, Release[]>;
   for (const c of ENGINES) for (const b of c.builds) for (const k of Object.keys(b.assets)) {
     const [platform, arch] = k.split('-'), p = pickAssets(b, t[c.same ?? c.id], cpu(platform, arch, null));

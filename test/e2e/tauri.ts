@@ -8,13 +8,13 @@ import { alive, sleep } from '../support/util.ts';
 import type { Entry } from '../../core/registry.ts';
 
 /**
- * Pilota la finestra vera attraverso WebKitWebDriver, con le stesse funzioni di Playwright, che il WebKit di sistema non lo sa usare. Clic e tasti sono eventi veri. La finestra vive in un compositore invisibile.
+ * Drives the real window through WebKitWebDriver, with the same functions as Playwright, which cannot drive the system WebKit. Clicks and keys are real events. The window lives in an invisible compositor.
  */
 type Text = string | { re: string; flags: string };
 type Step = { css: string } | { text: Text } | { role: string; name?: Text; exact?: boolean } | { label: Text; exact?: boolean } | { hasText: Text } | { has: Step[] } | { and: Step[] } | { or: Step[] } | { nth: number };
 const txt = (t: string | RegExp): Text => (typeof t === 'string' ? t : { re: t.source, flags: t.flags });
 
-/** Gira nella pagina. */
+/** Runs in the page. */
 function find(steps: Step[]): Element[] {
   const norm = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim();
   const ok = (s: string, t: Text, exact?: boolean) => typeof t !== 'string' ? new RegExp(t.re, t.flags).test(s) : exact ? s === norm(t) : s.toLowerCase().includes(norm(t).toLowerCase());
@@ -56,12 +56,12 @@ class Driver {
   }
   async until<T>(what: string, f: () => Promise<T>, ms = this.timeout): Promise<NonNullable<T>> {
     const end = Date.now() + ms;
-    for (;;) { const v = await f(); if (v) return v; if (Date.now() > end) throw new Error(`mai avvenuto: ${what}`); await sleep(30); }
+    for (;;) { const v = await f(); if (v) return v; if (Date.now() > end) throw new Error(`never happened: ${what}`); await sleep(30); }
   }
   keys(...k: string[]) {
     return this.call('POST', '/actions', { actions: [{ type: 'key', id: 'keys', actions: k.flatMap(x => [{ type: 'keyDown', value: KEYS[x] ?? x }, { type: 'keyUp', value: KEYS[x] ?? x }]) }] });
   }
-  /** Preme in un punto, si sposta a passi e rilascia nell'altro: un trascinamento vero. */
+  /** Presses at one point, moves in steps and releases at the other: a real drag. */
   drag(x1: number, y1: number, x2: number, y2: number) {
     const at = (f: number) => ({ type: 'pointerMove', duration: 30, x: Math.round(x1 + (x2 - x1) * f), y: Math.round(y1 + (y2 - y1) * f) });
     return this.call('POST', '/actions', { actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [{ ...at(0), duration: 0 }, { type: 'pointerDown', button: 0 }, at(.25), at(.5), at(.75), at(1), { type: 'pointerUp', button: 0 }] }] });
@@ -84,10 +84,10 @@ class Locator {
   nth(n: number) { return this.with({ nth: n }); }
   first() { return this.nth(0); }
 
-  /** Aspetta che ci sia un solo elemento (visibile) e ci lavora sopra. */
+  /** Waits until there is a single (visible) element and works on it. */
   private one(f: Function, arg?: unknown, visible = true, ms?: number) {
     return this.d.until(JSON.stringify(this.steps), () => this.d.js(`(steps, arg, visible) => {
-      const all = find(steps); if (all.length > 1) throw new Error('più di un elemento: ' + JSON.stringify(steps));
+      const all = find(steps); if (all.length > 1) throw new Error('more than one element: ' + JSON.stringify(steps));
       const e = all[0]; if (!e || visible && !e.checkVisibility()) return null;
       return Promise.resolve((${f})(e, arg)).then(v => ({ v }));
     }`, this.steps, arg, visible), ms).then((r: any) => r.v);
@@ -105,9 +105,9 @@ class Locator {
   boundingBox() { return this.one((e: Element) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; }); }
   blur() { return this.one((e: HTMLElement) => e.blur()); }
 
-  /** Centro dell'elemento, quando è fermo, attivo e non coperto da altro. */
+  /** Centre of the element, once it is still, enabled and not covered by something else. */
   private async spot() {
-    const r = await this.d.until('cliccabile: ' + JSON.stringify(this.steps), () => this.one(async (e: HTMLButtonElement) => {
+    const r = await this.d.until('clickable: ' + JSON.stringify(this.steps), () => this.one(async (e: HTMLButtonElement) => {
       e.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       const a = e.getBoundingClientRect(); await new Promise(f => setTimeout(f, 20)); const b = e.getBoundingClientRect();
       const x = b.x + b.width / 2, y = b.y + b.height / 2, hit = document.elementFromPoint(x, y);
@@ -124,7 +124,7 @@ class Locator {
       e.focus(); if (e.type === 'number') { e.select(); return true; }
       e.value = t; e.dispatchEvent(new Event('input', { bubbles: true })); return false;
     }, text);
-    // Nei numeri conta l'evento "change", che il browser manda solo se si è scritto davvero.
+    // In number fields the "change" event counts, which the browser sends only if something was really typed.
     if (number) await this.d.keys(...text);
   }
   selectOption(v: string) { return this.one((e: HTMLSelectElement, t: string) => { e.value = [...e.options].find(o => o.value === t || o.label === t)!.value; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); }, v); }
@@ -142,17 +142,17 @@ function page(d: Driver) {
     url: () => url,
     mouse: { move: (x: number, y: number) => d.pointer(x, y, false), click: (x: number, y: number) => d.pointer(x, y, true), drag: (x1: number, y1: number, x2: number, y2: number) => d.drag(x1, y1, x2, y2) },
     keyboard: { press: (k: string) => d.keys(k) },
-    /** foto della pagina, in PNG: per guardare com'è venuta */
+    /** picture of the page, as PNG: to look at how it came out */
     screenshot: async (file: string) => writeFileSync(file, Buffer.from(await d.call('GET', '/screenshot') as string, 'base64')),
   };
   return p;
 }
 
 const freePort = () => new Promise<number>(ok => { const s = createServer().listen(0, '127.0.0.1', () => { const { port } = s.address() as { port: number }; s.close(() => ok(port)); }); });
-const stop = (c?: ChildProcess) => { try { if (c?.pid) process.kill(-c.pid); } catch { /* già chiuso */ } };
+const stop = (c?: ChildProcess) => { try { if (c?.pid) process.kill(-c.pid); } catch { /* already closed */ } };
 
 let screen: Promise<string> | undefined, mutter: ChildProcess | undefined;
-/** Un solo schermo invisibile per tutto il file di prove. */
+/** A single invisible screen for the whole test file. */
 const display = () => (screen ??= (async () => {
   const name = `prova-${process.pid}`, socket = join(process.env.XDG_RUNTIME_DIR!, name);
   mutter = spawn('dbus-run-session', ['--', 'mutter', '--headless', '--wayland', '--no-x11', '--wayland-display', name, '--virtual-monitor', '2400x1400'], { stdio: 'ignore', detached: true });
@@ -160,7 +160,7 @@ const display = () => (screen ??= (async () => {
   await sleep(500);
   return name;
 })());
-// Non "after": questo file si carica dentro il primo test, e lo schermo si spegnerebbe con lui.
+// Not "after": this file is loaded inside the first test, and the screen would go off with it.
 process.on('exit', () => stop(mutter));
 for (const s of ['SIGTERM', 'SIGINT'] as const) process.once(s, () => process.exit(1));
 
@@ -168,12 +168,14 @@ const procs = (dir: string) => readdirSync('/proc').filter(p => /^\d+$/.test(p))
 
 export interface App {
   p: Page; dir: string; log: string; close(): Promise<void>;
-  /** dimensione interna della finestra */
+  /** inner size of the window */
   resize(w: number, h: number): Promise<void>;
-  /** cosa risponderà la finestra "scegli un file" */
+  /** what the "choose a file" dialog will answer */
   pick(file: string): Promise<void>;
-  /** chiude come il pulsante della finestra, e aspetta che il processo finisca */
+  /** closes like the window button, and waits for the process to end */
   quit(): Promise<void>;
+  /** after the page reloaded itself: waits for it and watches its errors again */
+  reloaded(): Promise<void>;
   data(): { engines: Entry[]; threads: number; hash: number; tablebase?: { sets: string[] } };
 }
 
@@ -186,31 +188,34 @@ export async function launchTauri(t: TestContext, bin: string, dir: string, log:
   d.base = `http://127.0.0.1:${port}`;
   const s = await d.call('POST', '/session', { capabilities: { alwaysMatch: { 'webkitgtk:browserOptions': { binary: bin, args: [] } } } });
   d.base += '/session/' + s.sessionId;
-  await d.until('pagina pronta', () => d.js(() => !!document.querySelector('main')));
-  await d.js(() => { const w = window as never as { __errori: string[] }; w.__errori = []; addEventListener('error', e => w.__errori.push(e.message)); addEventListener('unhandledrejection', e => w.__errori.push(String(e.reason))); });
+  await d.until('page ready', () => d.js(() => !!document.querySelector('main')));
+  /** Collects the page's errors; after a reload (changing language) it is installed again. */
+  const watch = () => d.js(() => { const w = window as never as { __errors: string[] }; w.__errors = []; addEventListener('error', e => w.__errors.push(e.message)); addEventListener('unhandledrejection', e => w.__errors.push(String(e.reason))); });
+  await watch();
   const p = page(d);
   let open = true;
   const invoke = (cmd: string) => d.js((c: string) => { void (window as never as { __TAURI_INTERNALS__: { invoke(c: string): Promise<void> } }).__TAURI_INTERNALS__.invoke(c); }, cmd);
   const quit = async () => {
-    open = false; await invoke('close').catch(() => {}); // la risposta può non arrivare: la finestra se n'è andata
-    await d.until('processo finito', async () => !procs(dir).length);
+    open = false; await invoke('close').catch(() => {}); // the answer may not arrive: the window is gone
+    await d.until('process ended', async () => !procs(dir).length);
     await d.call('DELETE', '').catch(() => {}); stop(drv);
   };
   const close = async () => {
     if (!open) return;
-    const errors = await d.js(() => (window as never as { __errori: string[] }).__errori);
+    const errors = await d.js(() => (window as never as { __errors: string[] }).__errors);
     await quit();
-    assert.deepEqual(errors, [], 'errori nella pagina'); assert.deepEqual(alive(log), [], 'motori rimasti accesi');
+    assert.deepEqual(errors, [], 'errors in the page'); assert.deepEqual(alive(log), [], 'engines left running');
   };
   t.after(() => close().finally(() => stop(drv)));
   return {
     p, dir, log, close, quit,
+    async reloaded() { await d.until('page ready', () => d.js(() => !!document.querySelector('main'))); await watch(); },
     async resize(w, h) {
       const [iw, ih] = await d.js(() => [innerWidth, innerHeight]), r = await d.call('GET', '/window/rect');
       await d.call('POST', '/window/rect', { width: r.width + w - iw, height: r.height + h - ih });
-      await d.until(`finestra ${w}×${h}`, () => d.js((x: number, y: number) => innerWidth === x && innerHeight === y, w, h));
+      await d.until(`window ${w}×${h}`, () => d.js((x: number, y: number) => innerWidth === x && innerHeight === y, w, h));
     },
-    async pick(file) { writeFileSync(join(dir, 'scelta'), file); },
-    data: () => JSON.parse(readFileSync(join(dir, 'motori.json'), 'utf8')),
+    async pick(file) { writeFileSync(join(dir, 'picked'), file); },
+    data: () => JSON.parse(readFileSync(join(dir, 'engines.json'), 'utf8')),
   };
 }

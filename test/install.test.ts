@@ -19,7 +19,7 @@ const release = (tag: string, base: string, files: Record<string, Buffer>, diges
   ({ tag_name: tag, draft: false, prerelease: false, assets: Object.entries(files).map(([name, b]) => ({ name, size: b.length, digest: digest(b), browser_download_url: `${base}/${name}` })) });
 const files = (o: Record<string, string>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, Buffer.from(v)]));
 const byPath = (f: Record<string, Buffer>) => Object.fromEntries(Object.entries(f).map(([k, v]) => ['/' + k, v]));
-/** Nessun test può uscire in rete: tutto ciò che non è locale passa di qui. */
+/** No test may reach the network: everything that is not local goes through here. */
 const net = (t: { after(f: () => void): void }, reply: (url: string) => Response | Promise<Response>) => {
   const real = globalThis.fetch, calls: string[] = [];
   const m = mock.method(globalThis, 'fetch', (u: string | URL, i?: RequestInit) => String(u).startsWith('http://127.0.0.1') ? real(u, i) : (calls.push(String(u)), Promise.resolve(reply(String(u)))));
@@ -27,7 +27,7 @@ const net = (t: { after(f: () => void): void }, reply: (url: string) => Response
   return calls;
 };
 
-test('variante che questa CPU non regge: muore al collaudo e si passa alla successiva', { skip: !posix }, async () => {
+test('a build this CPU cannot run: it dies in the test and the next one is tried', { skip: !posix }, async () => {
   const f = files({ 'reckless-linux-avx2': '#!/bin/sh\nkill -ILL $$\n', 'reckless-linux-generic': script('Reckless 0.9.0') }), s = await serve(byPath(f));
   const reg = new Registry(tmp()), m = new Manager(reg, linux('avx2'), { reckless: [release('v0.9.0', s.url, f)] });
   await m.install('reckless');
@@ -35,62 +35,62 @@ test('variante che questa CPU non regge: muore al collaudo e si passa alla succe
   assert.deepEqual(s.hits, ['/reckless-linux-avx2', '/reckless-linux-generic']);
   const e = reg.data.engines[0];
   assert.deepEqual([e.name, e.version, e.source], ['Reckless 0.9.0', '0.9.0', 'reckless']); assert.ok(reg.available(e) && reg.owns(e.path));
-  assert.deepEqual(readdirSync(join(reg.dir, 'tmp')), [], 'temporanei puliti');
+  assert.deepEqual(readdirSync(join(reg.dir, 'tmp')), [], 'temporaries cleaned up');
   s.close();
 });
-test('file senza firma o manomesso: non si installa nulla, e si può riprovare', { skip: !posix }, async () => {
+test('unsigned or tampered file: nothing is installed, and it can be retried', { skip: !posix }, async () => {
   const f = files({ 'reckless-linux-generic': script('Reckless 0.9.0') }), s = await serve(byPath(f));
   const tested = { reckless: [release('v0.9.0', s.url, f, () => null)] }, reg = new Registry(tmp()), m = new Manager(reg, linux(), tested);
   await m.install('reckless');
-  assert.match(m.state().tasks[0].error!, /firma SHA-256/); assert.equal(s.hits.length, 0, 'nemmeno scaricato');
+  assert.match(m.state().tasks[0].error!, /SHA-256 of this file/); assert.equal(s.hits.length, 0, 'not even downloaded');
   tested.reckless = [release('v0.9.0', s.url, f, () => 'sha256:' + '0'.repeat(64))];
   await m.install('reckless');
-  assert.match(m.state().tasks[0].error!, /non corrisponde/); assert.equal(reg.data.engines.length, 0);
+  assert.match(m.state().tasks[0].error!, /does not match/); assert.equal(reg.data.engines.length, 0);
   tested.reckless = [release('v0.9.0', s.url, f)];
   await m.install('reckless');
   assert.deepEqual(m.state().tasks, []); assert.equal(reg.data.engines.length, 1);
   s.close();
 });
-test('annullare a metà non lascia tracce; due clic fanno un solo download', { skip: !posix }, async () => {
+test('cancelling halfway leaves no traces; two clicks make a single download', { skip: !posix }, async () => {
   const f = files({ 'reckless-linux-generic': script('Reckless 0.9.0', '--slow', '400') }), s = await serve(byPath(f));
   const reg = new Registry(tmp()), m = new Manager(reg, linux(), { reckless: [release('v0.9.0', s.url, f)] });
   const p = m.install('reckless'); await m.install('reckless');
-  await until(() => m.state().tasks[0]?.phase === 'Collaudo', 'collaudo'); m.cancel('reckless'); await p;
+  await until(() => m.state().tasks[0]?.phase === 'TESTING', 'testing'); m.cancel('reckless'); await p;
   assert.equal(s.hits.length, 1); assert.deepEqual(m.state().tasks, []); assert.equal(reg.data.engines.length, 0);
   assert.deepEqual(readdirSync(join(reg.dir, 'tmp')), []);
   s.close();
 });
-test('rimuovere cancella i file scaricati dall\'app', { skip: !posix }, async () => {
+test('removing deletes the files the app downloaded', { skip: !posix }, async () => {
   const f = files({ 'reckless-linux-generic': script('Reckless 0.9.0') }), s = await serve(byPath(f));
   const reg = new Registry(tmp()), m = new Manager(reg, linux(), { reckless: [release('v0.9.0', s.url, f)] });
   await m.install('reckless'); const path = reg.abs(reg.data.engines[0].path);
   m.remove('reckless'); assert.equal(reg.data.engines.length, 0);
-  await until(() => !existsSync(path), 'file cancellato'); assert.ok(existsSync(join(reg.dir, 'motori.json')));
+  await until(() => !existsSync(path), 'file deleted'); assert.ok(existsSync(join(reg.dir, 'engines.json')));
   s.close();
 });
-test('un motore tuo non viene mai cancellato dal disco, nemmeno se sta nella cartella dati', { skip: !posix }, async () => {
-  const reg = new Registry(tmp()), m = new Manager(reg, linux()); mkdirSync(join(reg.dir, 'mio'));
-  const file = writeExe(join(reg.dir, 'mio', 'motore'), script('Mio 1'));
-  await m.addCustom(file); assert.equal(reg.data.engines[0].name, 'Mio 1');
-  m.remove(reg.data.engines[0].id); await sleep(1500); // la cancellazione vera aspetta 1,2 s
+test('your own engine is never deleted from disk, even if it is inside the data folder', { skip: !posix }, async () => {
+  const reg = new Registry(tmp()), m = new Manager(reg, linux()); mkdirSync(join(reg.dir, 'mine'));
+  const file = writeExe(join(reg.dir, 'mine', 'engine'), script('Mine 1'));
+  await m.addCustom(file); assert.equal(reg.data.engines[0].name, 'Mine 1');
+  m.remove(reg.data.engines[0].id); await sleep(1500); // the real deletion waits 1.2 s
   assert.ok(existsSync(file));
 });
-test('reti: senza lc0 si dice cosa manca; Maia gioca d\'istinto; togliendo Leela spariscono', { skip: !posix }, async t => {
+test('nets: without lc0 it says what is missing; Maia plays on instinct; removing Leela removes them', { skip: !posix }, async t => {
   const good = gzipSync(Buffer.concat([Buffer.from([0x0d, 0xc0, 1, 0, 0]), Buffer.alloc(100)]));
-  const calls = net(t, u => new Response(u.includes('maia') ? good : '<html>errore</html>'));
+  const calls = net(t, u => new Response(u.includes('maia') ? good : '<html>error</html>'));
   const reg = new Registry(tmp()), m = new Manager(reg, linux()), log = join(reg.dir, 'log');
   await m.addNet('maia-1500'); assert.match(m.state().tasks[0].error!, /lc0/); assert.equal(calls.length, 0);
   await m.addCustom(writeExe(join(reg.dir, 'lc0'), script('Lc0 v0.32.1', '--weights', '--log', log)));
   await m.addNet('maia-1500'); await m.addNet('t1-256');
-  assert.match(m.state().tasks.find(x => x.id === 't1-256')!.error!, /rete/);
+  assert.match(m.state().tasks.find(x => x.id === 't1-256')!.error!, /net/);
   const e = reg.data.engines[0];
   assert.deepEqual([reg.data.engines.length, e.name, e.nodes, e.net], [1, 'Maia 1500', 1, 'maia-1500']);
-  assert.ok(logOf(log).some(l => l.startsWith('setoption name WeightsFile value ')), 'collaudata con la sua rete');
+  assert.ok(logOf(log).some(l => l.startsWith('setoption name WeightsFile value ')), 'tested with its net');
   const net1 = reg.abs(e.options!.WeightsFile); assert.ok(existsSync(net1));
   m.remove('lc0'); assert.equal(reg.data.engines.length, 0);
-  await until(() => !existsSync(net1), 'rete cancellata'); assert.ok(existsSync(join(reg.dir, 'lc0')), 'il tuo lc0 resta');
+  await until(() => !existsSync(net1), 'net deleted'); assert.ok(existsSync(join(reg.dir, 'lc0')), 'your lc0 stays');
 });
-test('cinque reti chieste insieme su un sistema senza Leela: Leela si scarica una volta sola', { skip: !posix }, async t => {
+test('five nets asked for together on a system without Leela: Leela is downloaded only once', { skip: !posix }, async t => {
   const exe = Buffer.from(script('Lc0 v0.32.0', '--maia')), f = { 'lc0-v0.32.0-macos_12.6.1': exe }, s = await serve(byPath(f));
   net(t, () => new Response(gzipSync(Buffer.concat([Buffer.from([0x0d, 0xc0, 1, 0, 0]), Buffer.alloc(100)]))));
   const reg = new Registry(tmp()), m = new Manager(reg, { platform: 'darwin', arch: 'arm64', flags: null }, { lc0: [release('v0.32.0', s.url, f)] });
@@ -99,59 +99,59 @@ test('cinque reti chieste insieme su un sistema senza Leela: Leela si scarica un
   assert.ok(reg.data.engines.every(e => reg.available(e)));
   s.close();
 });
-test('GitHub: si chiede una volta, poi vale la cache su disco; le prerelease non contano', async t => {
+test('GitHub: asked once, then the disk cache counts; prereleases do not count', async t => {
   const calls = net(t, u => Response.json([{ ...release('x_99', '', { x: Buffer.from('1') }), prerelease: true }, u.includes('Stockfish') ? release('sf_20', 'http://x', { 'stockfish-linux-x86-64-universal.tar.gz': Buffer.from('1') }) : release('v0', '', {})]));
   const reg = new Registry(tmp()), m = new Manager(reg, linux('avx2', 'bmi2'));
   await m.refresh(); const n = calls.length;
   assert.ok(n > 0 && calls.every(u => u.startsWith('https://api.github.com/repos/')));
   await m.refresh();
   const again = new Manager(reg, linux('avx2', 'bmi2')); await again.refresh();
-  assert.equal(calls.length, n, 'nessuna richiesta in più, nemmeno riaprendo l\'app');
+  assert.equal(calls.length, n, 'no extra request, not even when reopening the app');
   const b = again.state().engines.find(e => e.id === 'stockfish')!.builds[0];
   assert.deepEqual([b.version, b.newer], ['19', '20']);
 });
-test('GitHub irraggiungibile o al limite: lo si dice, e la versione provata resta installabile', async t => {
+test('GitHub unreachable or rate-limited: it is said, and the tested version stays installable', async t => {
   let mode = 0; net(t, () => { if (mode === 0) throw new TypeError('fetch failed'); return new Response('', { status: mode }); });
   const m = new Manager(new Registry(tmp()), linux());
-  for (const [s, re] of [[0, /non è raggiungibile/], [403, /limite temporaneo/], [429, /limite temporaneo/], [500, /ha risposto 500/]] as const) {
+  for (const [s, re] of [[0, /cannot be reached/], [403, /temporarily limited/], [429, /temporarily limited/], [500, /answered 500/]] as const) {
     mode = s; await m.refresh();
     assert.match(m.state().offline, re); assert.equal(m.state().checking, false);
     assert.equal(m.state().engines.find(e => e.id === 'stockfish')!.builds[0].version, '19');
   }
 });
-test('cache delle versioni rovinata: si riparte da zero', () => {
+test('damaged version cache: start from scratch', () => {
   for (const text of ['{', 'null', '{"a":1}', '[1,2]']) {
-    const reg = new Registry(tmp()); writeFileSync(join(reg.dir, 'versioni.json'), text);
+    const reg = new Registry(tmp()); writeFileSync(join(reg.dir, 'releases.json'), text);
     assert.equal(new Manager(reg, linux()).state().engines.length, ENGINES.length, text);
   }
 });
-test('impostazioni: limiti rispettati, predefinite non salvate, sconosciute ignorate, ripristino', async () => {
+test('settings: limits respected, defaults not saved, unknown ones ignored, reset', async () => {
   const reg = new Registry(tmp()), m = new Manager(reg, linux()); reg.put(fake('sf'));
   const set = (name: string, value: string | null) => m.configure({ t: 'mgr-config', id: 'sf', option: { name, value } }), e = () => reg.data.engines[0];
-  set('UCI_Elo', '1500'); assert.equal(e().options, undefined, 'prima di conoscere le opzioni non si tocca nulla');
+  set('UCI_Elo', '1500'); assert.equal(e().options, undefined, 'nothing is touched before the options are known');
   await m.loadOptions('sf');
   assert.deepEqual(m.state().entries[0].options!.map(o => o.name), ['UCI_LimitStrength', 'UCI_Elo', 'Style', 'SyzygyPath']);
-  set('UCI_Elo', '9999'); set('Style', 'Risky'); set('Style2', 'x'); set('SyzygyPath', 'a\nquit'); set('UCI_LimitStrength', 'forse');
+  set('UCI_Elo', '9999'); set('Style', 'Risky'); set('Style2', 'x'); set('SyzygyPath', 'a\nquit'); set('UCI_LimitStrength', 'maybe');
   assert.deepEqual(e().options, { UCI_Elo: '3190', Style: 'Risky' });
   set('UCI_Elo', '1320'); set('Style', null); assert.deepEqual(e().options, {});
   m.configure({ t: 'mgr-config', id: 'sf', threads: 99999, hash: 1 }); assert.deepEqual([e().threads, e().hash], [availableParallelism(), 16]);
   m.configure({ t: 'mgr-config', id: 'sf', threads: null }); assert.equal(e().threads, undefined);
-  m.configure({ t: 'mgr-config', id: 'fantasma', threads: 2 });
+  m.configure({ t: 'mgr-config', id: 'ghost', threads: 2 });
   set('Style', 'Risky'); m.resetConfig('sf'); assert.deepEqual([e().hash, e().options], [undefined, undefined]);
   m.settings(0, 1e9); assert.deepEqual([reg.data.threads, reg.data.hash], [1, 65536]);
   m.settings(NaN, NaN); assert.deepEqual([reg.data.threads, reg.data.hash], [1, 256]);
-  assert.deepEqual(JSON.parse(readFileSync(join(reg.dir, 'motori.json'), 'utf8')).hash, 256);
+  assert.deepEqual(JSON.parse(readFileSync(join(reg.dir, 'engines.json'), 'utf8')).hash, 256);
 });
-test('motore che non risponde quando se ne apre la scheda: errore nella scheda, non un blocco', async () => {
+test('an engine that does not answer when its card is opened: an error in the card, not a hang', async () => {
   const reg = new Registry(tmp()), m = new Manager(reg, linux());
   reg.put({ id: 'x', name: 'X', path: process.execPath, args: ['-e', 'process.exit(1)'] });
   await m.loadOptions('x'); await sleep(0);
-  assert.match(m.state().entries[0].optionsError!, /uscito con codice 1/);
+  assert.match(m.state().entries[0].optionsError!, /exited with code 1/);
 });
-test('Pikafish da un archivio 7z per tutti i sistemi: l\'eseguibile giusto, la rete accanto, e lo xiangqi come gioco', { skip: !posix }, async () => {
+test('Pikafish from a 7z archive for every system: the right executable, the net next to it, and xiangqi as its game', { skip: !posix }, async () => {
   const z = await make7z({
     'Pikafish-Linux-x86-64-universal': script('Pikafish 2026-09-06', '--ranks0'),
-    'Pikafish-MacOS-universal': '#!/bin/sh\nexit 1\n', 'Pikafish-Windows-x86-64-universal.exe': 'x', 'pikafish.nnue': 'rete',
+    'Pikafish-MacOS-universal': '#!/bin/sh\nexit 1\n', 'Pikafish-Windows-x86-64-universal.exe': 'x', 'pikafish.nnue': 'net',
   });
   const f = { 'Pikafish.2026-09-06.7z': z }, s = await serve(byPath(f));
   const reg = new Registry(tmp()), m = new Manager(reg, linux(), { pikafish: [release('Pikafish-2026-09-06', s.url, f)] });
@@ -161,11 +161,11 @@ test('Pikafish da un archivio 7z per tutti i sistemi: l\'eseguibile giusto, la r
   const e = reg.data.engines[0];
   assert.deepEqual([e.name, e.version, e.game, e.dialect], ['Pikafish 2026-09-06', '2026-09-06', 'xiangqi', { ranksFromZero: true }]);
   assert.match(e.path, /Pikafish-Linux-x86-64-universal$/);
-  assert.equal(readFileSync(join(reg.abs(e.path), '..', 'pikafish.nnue'), 'utf8'), 'rete');
+  assert.equal(readFileSync(join(reg.abs(e.path), '..', 'pikafish.nnue'), 'utf8'), 'net');
   assert.equal(m.state().entries[0].game, 'xiangqi');
   s.close();
 });
-test('Fairy-Stockfish: senza UCI_Variant non saprebbe giocare a xiangqi; il collaudo la imposta e controlla la mossa', { skip: !posix }, async () => {
+test('Fairy-Stockfish: without UCI_Variant it could not play xiangqi; the test sets it and checks the move', { skip: !posix }, async () => {
   const f = files({ 'fairy-stockfish-largeboard_x86-64': script('Fairy-Stockfish 14.0.1 XQ', '--variants') }), s = await serve(byPath(f));
   const reg = new Registry(tmp()), m = new Manager(reg, linux(), { fairy: [release('fairy_sf_14_0_1_xq', s.url, f)] });
   await m.install('fairy');
@@ -174,85 +174,85 @@ test('Fairy-Stockfish: senza UCI_Variant non saprebbe giocare a xiangqi; il coll
   assert.deepEqual([e.version, e.game, e.dialect], ['14.0.1', 'xiangqi', { variant: 'xiangqi' }]);
   s.close();
 });
-test('collaudo dello xiangqi: un motore che risponde con traverse sbagliate non viene installato', { skip: !posix }, async () => {
-  // Conta le traverse da 1 mentre l'app, per Pikafish, si aspetta da 0: la mossa arriva spostata e non è legale.
-  const z = await make7z({ 'Pikafish-Linux-x86-64-universal': script('Pikafish finto') });
+test('xiangqi test: an engine answering with wrong ranks is not installed', { skip: !posix }, async () => {
+  // It counts ranks from 1 while the app expects 0 for Pikafish: the move arrives shifted and is not legal.
+  const z = await make7z({ 'Pikafish-Linux-x86-64-universal': script('Fake Pikafish') });
   const f = { 'Pikafish.2026-09-06.7z': z }, s = await serve(byPath(f));
   const reg = new Registry(tmp()), m = new Manager(reg, linux(), { pikafish: [release('Pikafish-2026-09-06', s.url, f)] });
   await m.install('pikafish');
-  assert.match(m.state().tasks[0].error!, /mossa valida/); assert.equal(reg.data.engines.length, 0);
+  assert.match(m.state().tasks[0].error!, /valid move/); assert.equal(reg.data.engines.length, 0);
   s.close();
 });
-test('Pikafish aggiunto dal disco: riconosciuto dal nome, diventa un motore di xiangqi', { skip: !posix }, async () => {
+test('Pikafish added from disk: recognised by name, it becomes a xiangqi engine', { skip: !posix }, async () => {
   const reg = new Registry(tmp()), m = new Manager(reg, linux());
   await m.addCustom(writeExe(join(reg.dir, 'pikafish'), script('Pikafish 2026-09-06', '--ranks0')));
   assert.deepEqual(m.state().tasks, []);
   assert.deepEqual([reg.data.engines[0].game, reg.data.engines[0].dialect], ['xiangqi', { ranksFromZero: true }]);
 });
-test('Fairy-Stockfish per xiangqi, shogi e varianti degli scacchi: un solo file, scaricato una volta, installato per tutti', { skip: !posix }, async () => {
+test('Fairy-Stockfish for xiangqi, shogi and the chess variants: a single file, downloaded once, installed for all', { skip: !posix }, async () => {
   const f = files({ 'fairy-stockfish-largeboard_x86-64': script('Fairy-Stockfish 14.0.1 XQ', '--variants') }), s = await serve(byPath(f));
   const reg = new Registry(tmp()), m = new Manager(reg, linux(), { fairy: [release('fairy_sf_14_0_1_xq', s.url, f)] });
-  // Le versioni provate dello shogi sono quelle della voce dello xiangqi.
+  // The tested shogi versions are those of the xiangqi entry.
   assert.equal(m.state().engines.find(e => e.id === 'fairy-shogi')!.builds[0].version, '14.0.1');
   await m.install('fairy-shogi');
   assert.deepEqual(m.state().tasks, []);
-  assert.equal(s.hits.length, 1, 'scaricato una volta');
+  assert.equal(s.hits.length, 1, 'downloaded once');
   const [x, sh] = ['fairy', 'fairy-shogi'].map(id => reg.data.engines.find(e => e.id === id)!);
   assert.deepEqual([x.game, x.dialect, sh.game, sh.dialect], ['xiangqi', { variant: 'xiangqi' }, 'shogi', { variant: 'shogi' }]);
   assert.equal(x.path, sh.path);
-  assert.deepEqual([strengthOf(x), strengthOf(sh)], [FAIRY_ELO, FAIRY_ELO], 'livelli di forza in tutti e due i giochi');
+  assert.deepEqual([strengthOf(x), strengthOf(sh)], [FAIRY_ELO, FAIRY_ELO], 'strength levels in both games');
   assert.deepEqual(m.state().engines.filter(e => e.id.startsWith('fairy')).map(e => e.installed?.vs), Array(2 + LICHESS.length + FAIRY.length).fill('tested'));
   assert.deepEqual(reg.data.engines.filter(e => e.id.startsWith('fairy-') && e.id !== 'fairy-shogi').map(e => [e.game, e.dialect?.variant, e.path === x.path]), [...LICHESS.map(v => [v, v, true]), ...FAIRY.map(v => [v.id, v.variant, true])]);
-  // Tolto per lo shogi, il file resta per gli altri; tolto da tutti, se ne va.
+  // Removed for shogi, the file stays for the others; removed from all, it goes.
   m.remove('fairy-shogi'); await sleep(1500);
   assert.ok(reg.available(x)); assert.equal(reg.data.engines.length, 1 + LICHESS.length + FAIRY.length);
-  // Reinstallato per lo shogi: niente download, si riusa il file dello xiangqi.
+  // Reinstalled for shogi: no download, the xiangqi file is reused.
   await m.install('fairy-shogi');
   assert.equal(s.hits.length, 1); assert.equal(reg.data.engines.find(e => e.id === 'fairy-shogi')!.path, x.path);
   for (const e of [...reg.data.engines]) m.remove(e.id);
   await sleep(1500);
   assert.ok(!existsSync(reg.abs(x.path)));
 });
-test('Fairy-Stockfish installato due volte (prima della condivisione): all\'avvio resta un file solo', { skip: !posix }, () => {
+test('Fairy-Stockfish installed twice (before sharing): at startup a single file remains', { skip: !posix }, () => {
   const reg = new Registry(tmp()), exe = (d: string) => writeExe(join(mkdirSync(join(reg.dir, 'engines', d), { recursive: true })!, 'fairy-stockfish'), script('Fairy-Stockfish 14.0.1 XQ', '--variants'));
   const a = exe('fairy-14.0.1-aaa'), b = exe('fairy-shogi-14.0.1-bbb');
   reg.put({ id: 'fairy', name: 'F', path: reg.rel(a), source: 'fairy', version: '14.0.1', build: 'auto', game: 'xiangqi', dialect: { variant: 'xiangqi' } });
   reg.put({ id: 'fairy-shogi', name: 'F', path: reg.rel(b), source: 'fairy-shogi', version: '14.0.1', build: 'auto', game: 'shogi', dialect: { variant: 'shogi' }, threads: 3 });
   const m = new Manager(reg, linux(), {});
   const sh = reg.data.engines.find(e => e.id === 'fairy-shogi')!;
-  assert.equal(sh.path, reg.rel(a)); assert.equal(sh.threads, 3, 'le impostazioni restano');
+  assert.equal(sh.path, reg.rel(a)); assert.equal(sh.threads, 3, 'the settings stay');
   return sleep(1500).then(() => { assert.ok(existsSync(a)); assert.ok(!existsSync(b)); m.removeAllListeners(); });
 });
-test('un file usato da più voci non si cancella finché una lo usa: anche aggiornando una sola voce', { skip: !posix }, async () => {
+test('a file used by several entries is not deleted while one uses it: also when updating a single entry', { skip: !posix }, async () => {
   const reg = new Registry(tmp()), a = writeExe(join(mkdirSync(join(reg.dir, 'engines', 'fairy-14.0.0-aaa'), { recursive: true })!, 'fairy-stockfish'), script('Fairy-Stockfish 14.0.0', '--variants'));
   reg.put({ id: 'fairy', name: 'F', path: reg.rel(a), source: 'fairy', version: '14.0.0', build: 'auto', game: 'xiangqi', dialect: { variant: 'xiangqi' } });
   reg.put({ id: 'fairy-shogi', name: 'F', path: reg.rel(a), source: 'fairy-shogi', version: '14.0.0', build: 'auto', game: 'shogi', dialect: { variant: 'shogi' } });
   const f = files({ 'fairy-stockfish-largeboard_x86-64': script('Fairy-Stockfish 14.0.1 XQ', '--variants') }), s = await serve(byPath(f));
   const m = new Manager(reg, linux(), { fairy: [release('fairy_sf_14_0_1_xq', s.url, f)] });
   await m.install('fairy');
-  // L'aggiornamento vale per tutti e due i giochi; solo allora la vecchia cartella se ne va.
-  assert.deepEqual(reg.data.engines.map(e => e.version), Array(2 + LICHESS.length + FAIRY.length).fill('14.0.1'), 'anche le varianti degli scacchi, che usano lo stesso file');
+  // The update applies to both games; only then does the old folder go.
+  assert.deepEqual(reg.data.engines.map(e => e.version), Array(2 + LICHESS.length + FAIRY.length).fill('14.0.1'), 'the chess variants too, which use the same file');
   await sleep(1500);
   assert.ok(!existsSync(a));
   m.remove('fairy-shogi'); await sleep(1500);
   assert.ok(reg.available(reg.data.engines[0]));
 });
-test('Fairy-Stockfish già installato: i giochi nuovi che usano lo stesso file risultano installati all\'avvio, senza scaricare; tolto apposta, non torna', { skip: !posix }, async () => {
+test('Fairy-Stockfish already installed: new games using the same file show as installed at startup, without downloading; removed on purpose, it does not come back', { skip: !posix }, async () => {
   const reg = new Registry(tmp()), a = writeExe(join(mkdirSync(join(reg.dir, 'engines', 'fairy-14.0.1-aaa'), { recursive: true })!, 'fairy-stockfish'), script('Fairy-Stockfish 14.0.1 XQ', '--variants'));
-  // Come chi l'aveva installato per xiangqi e shogi prima che esistessero le varianti degli scacchi.
+  // Like someone who had installed it for xiangqi and shogi before the chess variants existed.
   reg.put({ id: 'fairy', name: 'Fairy-Stockfish 14.0.1 XQ', path: reg.rel(a), source: 'fairy', version: '14.0.1', build: 'auto', game: 'xiangqi', dialect: { variant: 'xiangqi' } });
   reg.put({ id: 'fairy-shogi', name: 'Fairy-Stockfish 14.0.1 XQ', path: reg.rel(a), source: 'fairy-shogi', version: '14.0.1', build: 'auto', game: 'shogi', dialect: { variant: 'shogi' } });
   const m = new Manager(reg, linux(), {});
-  // Tutti i giochi che usano Fairy-Stockfish: varianti di Lichess, scacchi grandi e le altre.
+  // Every game that uses Fairy-Stockfish: Lichess variants, big chess and the others.
   for (const [id, game, variant] of [...LICHESS.map(v => [v, v, v]), ...FAIRY.map(v => [v.id, v.id, v.variant])]) {
     const e = reg.data.engines.find(x => x.id === `fairy-${id}`);
     assert.ok(e, id);
     assert.deepEqual([e.path, e.version, e.game, e.dialect, reg.available(e)], [reg.rel(a), '14.0.1', game, { variant }, true], id);
   }
-  assert.equal(reg.data.engines.length, siblings(ENGINES.find(c => c.id === 'fairy')!).length, 'una voce per ogni gioco, tutte sullo stesso file');
-  for (const e of m.state().engines.filter(x => x.id.startsWith('fairy'))) assert.equal(e.installed?.version, '14.0.1', `${e.id}: risulta installato, niente da scaricare`);
+  assert.equal(reg.data.engines.length, siblings(ENGINES.find(c => c.id === 'fairy')!).length, 'one entry per game, all on the same file');
+  for (const e of m.state().engines.filter(x => x.id.startsWith('fairy'))) assert.equal(e.installed?.version, '14.0.1', `${e.id}: shows as installed, nothing to download`);
   assert.equal(m.state().engines.find(e => e.id === 'fairy-crazyhouse')!.installed?.version, '14.0.1');
-  // Tolto dall'atomica: riaprendo l'app non ricompare, e il file resta per gli altri.
+  // Removed from atomic: on reopening the app it does not reappear, and the file stays for the others.
   m.remove('fairy-atomic'); await sleep(1500);
   assert.ok(existsSync(a));
   const again = new Manager(reg, linux(), {});

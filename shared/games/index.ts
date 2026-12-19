@@ -8,98 +8,99 @@ import type { GameId, Rules, Side } from './types.ts';
 
 export type { Ending, GameId, GameRecord, RecordNode, Rules, Side, Step } from './types.ts';
 
-/** Una variante di un gioco: stesse regole e stessi motori, ma un'altra partenza (o, in futuro, altre regole). */
+/** A variant of a game: same rules and engines but another start, or a game of its own listed under its parent.
+ *  Names and blurbs are in English and translated when shown. */
 export interface VariantDef {
   id: string;
   name: string;
   blurb: string;
-  /** immagine della scheda */
+  /** picture on the card */
   icon: string;
-  /** posizione di una partita nuova; assente = quella del gioco */
+  /** position of a new game; absent = the game's own */
   start?: () => string;
-  /** la variante è un gioco a sé (altre regole): sceglierla apre quel gioco */
+  /** the variant is a game of its own (other rules): choosing it opens that game */
   game?: GameId;
 }
 
 export interface GameDef {
   id: GameId;
   name: string;
-  /** una riga per la finestra di scelta */
+  /** one line for the start page */
   blurb: string;
   rules: Rules;
-  /** nomi dei due colori; 'white' muove per primo */
+  /** names of the two sides; 'white' moves first */
   sides: Record<Side, string>;
-  /** Maia («Chi la trova?» e avversario umano) esiste solo per gli scacchi */
+  /** Maia («Who finds it?» and the human-like opponent) exists only for chess */
   maia: boolean;
-  /** «Valore pezzi» */
+  /** «Piece values» */
   worth: boolean;
-  /** le regole stanno in ffish: va caricato prima di aprire il gioco */
+  /** the rules live in ffish: it must be loaded before opening the game */
   ffish?: true;
-  /** forma della scacchiera: colonne × traverse */
+  /** board shape: files × ranks */
   size: { files: number; ranks: number };
-  /** righe in più sopra e sotto la scacchiera per i pezzi in mano (shogi): i pezzi che ci possono stare, in ordine */
+  /** extra rows above and below the board for pieces in hand (shogi): the pieces that can be there, in order */
   hands?: string[];
-  /** varianti fra cui scegliere dopo il gioco; la prima è quella normale */
+  /** variants to choose from after the game; the first is the normal one */
   variants?: VariantDef[];
-  /** variante di un altro gioco: non ha una scheda sua all'avvio, sta fra le varianti di quello */
+  /** variant of another game: no card of its own at start, it sits among that game's variants */
   parent?: GameId;
-  /** pezzi in mano da rimettere in gioco, sopra e sotto la scacchiera (crazyhouse) */
+  /** pieces in hand to drop back, above and below the board (crazyhouse) */
   pockets?: true;
-  /** la scheda all'avvio, se è diversa dal gioco (Capablanca apre gli «Scacchi grandi») */
+  /** the start-page card, if different from the game (Capablanca opens «Big chess») */
   card?: { name: string; blurb: string; icon: string };
-  /** variante di Fairy-Stockfish: regole di ffish, pezzi e nomi suoi */
+  /** Fairy-Stockfish variant: ffish rules, its own pieces and names */
   fairy?: FairyDef;
 }
 
-/** Le varianti di Lichess, come giochi figli degli scacchi; Fairy-Stockfish le gioca tutte. */
+/** The Lichess variants, as children of chess; Fairy-Stockfish plays them all. */
 const LICHESS_DEFS: { id: LichessId; name: string; blurb: string; icon: string; pockets?: true }[] = [
-  { id: 'crazyhouse', name: 'Crazyhouse', blurb: 'I pezzi presi passano a chi li ha presi, che li può rimettere sulla scacchiera.', icon: '♘', pockets: true },
-  { id: 'atomic', name: 'Atomica', blurb: 'Ogni presa fa esplodere i pezzi intorno (non i pedoni): vince chi fa saltare il re.', icon: '✸' },
-  { id: 'kingofthehill', name: 'Re della collina', blurb: 'Vince anche chi porta il re in una delle quattro case centrali.', icon: '♚' },
-  { id: '3check', name: 'Tre scacchi', blurb: 'Vince anche chi dà scacco tre volte.', icon: '+3' },
-  { id: 'horde', name: 'Orda', blurb: '36 pedoni bianchi contro l’esercito nero: il Nero vince mangiandoli tutti.', icon: '♙' },
-  { id: 'racingkings', name: 'Corsa dei re', blurb: 'Vince chi porta per primo il re in ottava traversa. Vietato dare scacco.', icon: '⚑' },
-  { id: 'antichess', name: 'Antiscacchi', blurb: 'Mangiare è obbligatorio: vince chi perde tutti i pezzi.', icon: '⇅' },
+  { id: 'crazyhouse', name: 'Crazyhouse', blurb: 'CAPTURED_PIECES_GO_TO_WHOEVER', icon: '♘', pockets: true },
+  { id: 'atomic', name: 'ATOMIC', blurb: 'EVERY_CAPTURE_BLOWS_UP_PIECES', icon: '✸' },
+  { id: 'kingofthehill', name: 'KING_OF_HILL', blurb: 'YOU_ALSO_WIN_BY_BRINGING', icon: '♚' },
+  { id: '3check', name: 'THREE_CHECK', blurb: 'YOU_ALSO_WIN_BY_GIVING_CHECK', icon: '+3' },
+  { id: 'horde', name: 'HORDE', blurb: 'N36_WHITE_PAWNS_AGAINST_BLACK', icon: '♙' },
+  { id: 'racingkings', name: 'RACING_KINGS', blurb: 'FIRST_TO_BRING_KING_TO', icon: '⚑' },
+  { id: 'antichess', name: 'ANTICHESS', blurb: 'CAPTURING_IS_COMPULSORY_YOU_WIN_BY_LOSING', icon: '⇅' },
 ];
 
-/** Le varianti di Fairy-Stockfish di una famiglia, come schede fra le varianti del suo gioco. */
+/** The Fairy-Stockfish variants of a family, as cards among the variants of its game. */
 const familyOf = (family: FairyDef['family']): VariantDef[] =>
   FAIRY.filter(v => v.family === family).map(v => ({ id: v.id, name: v.name, blurb: v.blurb, icon: v.icon, game: v.id }));
 function fairyGame(v: FairyDef): GameDef {
   return {
-    id: v.id as GameId, name: v.name, blurb: v.blurb, rules: fairyRules(v), sides: { white: 'Bianco', black: 'Nero' }, maia: false, worth: false, ffish: true,
+    id: v.id as GameId, name: v.name, blurb: v.blurb, rules: fairyRules(v), sides: { white: 'WHITE', black: 'BLACK' }, maia: false, worth: false, ffish: true,
     size: sizeOf(v.start), parent: v.family, fairy: v, ...(v.hand ? { hands: v.hand } : {}),
   };
 }
 
 export const GAMES: GameDef[] = [
-  { id: 'chess', name: 'Scacchi', blurb: 'Analisi con più motori, partite contro il computer o contro Maia.', rules: chess, sides: { white: 'Bianco', black: 'Nero' }, maia: true, worth: true, size: { files: 8, ranks: 8 },
+  { id: 'chess', name: 'CHESS', blurb: 'ANALYSIS_WITH_SEVERAL_ENGINES_GAMES', rules: chess, sides: { white: 'WHITE', black: 'BLACK' }, maia: true, worth: true, size: { files: 8, ranks: 8 },
     variants: [
-      { id: 'standard', name: 'Classici', blurb: 'Le regole di sempre.', icon: '♞' },
-      { id: '960', name: 'Fischer Random', blurb: 'Chess960: i pezzi della prima traversa mescolati, una delle 960 partenze.', icon: '🎲', start: () => chess960Start(random960()) },
+      { id: 'standard', name: 'STANDARD', blurb: 'USUAL_RULES', icon: '♞' },
+      { id: '960', name: 'Fischer Random', blurb: 'CHESS960_PIECES_OF_FIRST_RANK', icon: '🎲', start: () => chess960Start(random960()) },
       ...LICHESS_DEFS.map(v => ({ id: v.id, name: v.name, blurb: v.blurb, icon: v.icon, game: v.id })),
       ...familyOf('chess'),
     ] },
-  { ...fairyGame(FAIRY.find(v => v.id === 'capablanca')!), parent: undefined, card: { name: 'Scacchi grandi', blurb: 'Scacchiere 10×8, 9×9 e 10×10, con pezzi che muovono da due pezzi insieme.', icon: '♜' },
+  { ...fairyGame(FAIRY.find(v => v.id === 'capablanca')!), parent: undefined, card: { name: 'BIG_CHESS', blurb: 'N10_8_9_9_AND', icon: '♜' },
     variants: familyOf('capablanca').map(v => (v.game === 'capablanca' ? { ...v, game: undefined } : v)) },
-  { id: 'xiangqi', name: 'Xiangqi', blurb: 'Gli scacchi cinesi: analisi e partite contro il computer.', rules: xiangqi, sides: { white: 'Rosso', black: 'Nero' }, maia: false, worth: false, ffish: true, size: { files: 9, ranks: 10 } },
-  { id: 'shogi', name: 'Shogi', blurb: 'Gli scacchi giapponesi: analisi e partite contro il computer.', rules: shogi, sides: { white: 'Sente', black: 'Gote' }, maia: false, worth: false, ffish: true, size: { files: 9, ranks: 9 }, hands: ['p', 'l', 'n', 's', 'g', 'b', 'r'] },
+  { id: 'xiangqi', name: 'Xiangqi', blurb: 'CHINESE_CHESS_ANALYSIS_AND_GAMES', rules: xiangqi, sides: { white: 'RED', black: 'BLACK' }, maia: false, worth: false, ffish: true, size: { files: 9, ranks: 10 } },
+  { id: 'shogi', name: 'Shogi', blurb: 'JAPANESE_CHESS_ANALYSIS_AND_GAMES', rules: shogi, sides: { white: 'Sente', black: 'Gote' }, maia: false, worth: false, ffish: true, size: { files: 9, ranks: 9 }, hands: ['p', 'l', 'n', 's', 'g', 'b', 'r'] },
   ...LICHESS_DEFS.map((v): GameDef => ({
-    id: v.id, name: v.name, blurb: v.blurb, rules: lichessRules(v.id), sides: { white: 'Bianco', black: 'Nero' }, maia: false, worth: false,
+    id: v.id, name: v.name, blurb: v.blurb, rules: lichessRules(v.id), sides: { white: 'WHITE', black: 'BLACK' }, maia: false, worth: false,
     size: { files: 8, ranks: 8 }, parent: 'chess', ...(v.pockets ? { pockets: true as const } : {}),
   })),
   ...FAIRY.filter(v => v.id !== 'capablanca').map(fairyGame),
-  { id: 'draughts', name: 'Dama', blurb: 'Dama internazionale, 10×10: analisi e partite contro il computer.', rules: draughts, sides: { white: 'Bianco', black: 'Nero' }, maia: false, worth: false, size: { files: 10, ranks: 10 } },
+  { id: 'draughts', name: 'DRAUGHTS', blurb: 'INTERNATIONAL_DRAUGHTS_10_10_ANALYSIS', rules: draughts, sides: { white: 'WHITE', black: 'BLACK' }, maia: false, worth: false, size: { files: 10, ranks: 10 } },
 ];
 
 export const gameDef = (id: GameId): GameDef => GAMES.find(g => g.id === id)!;
-/** I giochi con una scheda loro all'avvio (le varianti stanno dentro il loro gioco). */
+/** The games with a card of their own at start (variants sit inside their game). */
 export const TOP_GAMES = GAMES.filter(g => !g.parent);
-/** Si gioca su una scacchiera degli scacchi (chessground), con i suoi pezzi: gli scacchi e le loro varianti. */
+/** Played on a chess board (chessground), with its pieces: chess and its variants. */
 export const chessBoard = (id: GameId) => id === 'chess' || (gameDef(id).parent === 'chess' && !gameDef(id).fairy);
 export const isGame = (id: unknown): id is GameId => GAMES.some(g => g.id === id);
 export const rulesFor = (id: GameId): Rules => gameDef(id).rules;
-/** La variante indicata, se il gioco ce l'ha; altrimenti la prima (null se il gioco non ha varianti). */
+/** The given variant, if the game has it; otherwise the first (null if the game has no variants). */
 export const variantOf = (id: GameId, v?: string | null): VariantDef | null => {
   const list = gameDef(id).variants;
   return list ? list.find(x => x.id === v) ?? list[0] : null;

@@ -1,8 +1,8 @@
 /**
- * ffish.js (Emscripten + embind) crea alcune funzioni con `new Function`, cioè `eval`. La pagina dell'app
- * lo vieta (CSP senza 'unsafe-eval'), e va bene così. Queste sostituzioni fanno le stesse cose con delle
- * chiusure, come il codice che Emscripten genera con -sDYNAMIC_EXECUTION=0.
- * Se una sostituzione non trova il suo pezzo (ffish aggiornato), la build si ferma: meglio che un'app rotta.
+ * ffish.js (Emscripten + embind) creates some functions with `new Function`, that is `eval`. The app's page
+ * forbids it (CSP without 'unsafe-eval'), and rightly so. These replacements do the same with closures,
+ * like the code Emscripten generates with -sDYNAMIC_EXECUTION=0.
+ * If a replacement does not find its piece (ffish updated), the build stops: better than a broken app.
  */
 const PATCHES: [RegExp, string][] = [
   [
@@ -34,9 +34,9 @@ if(returns){return argTypes[0].fromWireType(rv)}
 
 export function removeEval(code: string): string {
   for (const [re, fix] of PATCHES) {
-    if (!re.test(code)) throw new Error(`ffish.js: non trovo il pezzo da sostituire (${re.source.slice(0, 40)}…)`);
+    if (!re.test(code)) throw new Error(`ffish.js: cannot find the piece to replace (${re.source.slice(0, 40)}…)`);
     code = code.replace(re, () => fix);
   }
-  if (/new Function|new_\(Function/.test(code)) throw new Error('ffish.js usa ancora eval');
+  if (/new Function|new_\(Function/.test(code)) throw new Error('ffish.js still uses eval');
   return code;
 }

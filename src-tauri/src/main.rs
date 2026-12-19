@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-//! Quello che una pagina non può fare da sola: file, rete, processi, finestra.
-//! Regole, UCI, analisi e gestione dei motori restano in TypeScript (../core, ../src).
+//! What a page cannot do by itself: files, network, processes, window.
+//! Rules, UCI, analysis and engine management stay in TypeScript (../core, ../src).
 mod engines;
 mod files;
 mod net;
@@ -14,21 +14,21 @@ use tauri_plugin_dialog::DialogExt;
 
 pub struct App {
     pub dir: PathBuf,
-    /// Solo nei test (CHESS_DATA): altra cartella, niente rete esterna, niente finestre di sistema.
+    /// Tests only (CHESS_DATA): another folder, no outside network, no system dialogs.
     pub testing: bool,
     pub picked: Mutex<HashSet<PathBuf>>,
     pub writing: Mutex<()>,
     size: Mutex<(f64, f64)>,
 }
 
-/// Il percorso lo sceglie l'utente nella finestra di sistema: la pagina non può indicarne uno.
+/// The user chooses the path in the system dialog: the page cannot name one. Title and filter come translated from the page.
 #[tauri::command]
-async fn pick_engine(handle: tauri::AppHandle, win: WebviewWindow, app: State<'_, App>) -> Result<Option<PathBuf>, String> {
+async fn pick_engine(handle: tauri::AppHandle, win: WebviewWindow, app: State<'_, App>, title: String, programs: String) -> Result<Option<PathBuf>, String> {
     let path = if app.testing {
-        std::fs::read_to_string(app.dir.join("scelta")).ok().map(PathBuf::from)
+        std::fs::read_to_string(app.dir.join("picked")).ok().map(PathBuf::from)
     } else {
-        let mut d = handle.dialog().file().set_parent(&win).set_title("Scegli l'eseguibile di un motore UCI");
-        if cfg!(windows) { d = d.add_filter("Programmi", &["exe"]); }
+        let mut d = handle.dialog().file().set_parent(&win).set_title(title);
+        if cfg!(windows) { d = d.add_filter(programs, &["exe"]); }
         let (tx, rx) = std::sync::mpsc::channel();
         d.pick_file(move |f| { let _ = tx.send(f); });
         tauri::async_runtime::spawn_blocking(move || rx.recv().ok().flatten()).await.map_err(files::text)?.and_then(|f| f.into_path().ok())
@@ -38,14 +38,14 @@ async fn pick_engine(handle: tauri::AppHandle, win: WebviewWindow, app: State<'_
 }
 #[tauri::command(async)]
 fn open_url(app: State<App>, url: String) -> Result<(), String> {
-    if !url.starts_with("https://github.com/") { return Err("indirizzo non permesso".into()); }
-    if app.testing { return std::fs::write(app.dir.join("aperto"), url).map_err(files::text); }
+    if !url.starts_with("https://github.com/") { return Err("address not allowed".into()); }
+    if app.testing { return std::fs::write(app.dir.join("opened"), url).map_err(files::text); }
     open::that_detached(url).map_err(files::text)
 }
 #[tauri::command(async)]
 fn fullscreen(win: WebviewWindow) -> Result<(), String> { win.set_fullscreen(!win.is_fullscreen().map_err(files::text)?).map_err(files::text) }
 
-/// La barra del titolo è nella pagina. Restituisce se la finestra è ingrandita.
+/// The title bar is in the page. Returns whether the window is maximized.
 #[tauri::command(async)]
 fn window_do(win: WebviewWindow, what: String) -> Result<bool, String> {
     let max = win.is_maximized().map_err(files::text)?;
@@ -59,7 +59,7 @@ fn window_do(win: WebviewWindow, what: String) -> Result<bool, String> {
     }.map_err(files::text)?;
     Ok(max)
 }
-/// GTK tiene cornice, ombra e bordi per ridimensionare; al posto del titolo c'è un riquadro che non si vede.
+/// GTK keeps frame, shadow and resize borders; instead of the title there is an invisible box.
 #[cfg(target_os = "linux")]
 fn hide_titlebar(win: &WebviewWindow) -> tauri::Result<()> {
     use gtk::prelude::*;
@@ -70,11 +70,11 @@ fn hide_titlebar(win: &WebviewWindow) -> tauri::Result<()> {
     win.show()
 }
 
-/// Come il pulsante della finestra: salva la dimensione e spegne i motori.
+/// Like the window button: saves the size and stops the engines.
 #[tauri::command(async)]
 fn close(win: WebviewWindow) -> Result<(), String> { win.close().map_err(files::text) }
 
-/// Dimensione del contenuto. Su Linux quella di Tauri comprende barra del titolo e ombre: la finestra crescerebbe a ogni riapertura.
+/// Size of the content. On Linux Tauri's includes title bar and shadows: the window would grow at every reopening.
 fn content_size(w: &WebviewWindow) -> Option<(f64, f64)> {
     #[cfg(target_os = "linux")]
     let s = { use gtk::prelude::GtkWindowExt; let (x, y) = w.gtk_window().ok()?.size(); (x as f64, y as f64) };
@@ -89,10 +89,10 @@ fn window(handle: &tauri::AppHandle) -> tauri::Result<()> {
     let size = (old["width"].as_f64().unwrap_or(1600.).max(700.), old["height"].as_f64().unwrap_or(950.).max(600.));
     *app.size.lock().unwrap() = size;
     let mut b = WebviewWindowBuilder::new(handle, "main", WebviewUrl::default())
-        .title("Scacchiera di analisi").inner_size(size.0, size.1).min_inner_size(700., 600.).maximized(old["maximized"] == json!(true))
+        .title("Analysis Board").inner_size(size.0, size.1).min_inner_size(700., 600.).maximized(old["maximized"] == json!(true))
         .background_color(Color(17, 20, 18, 255))
-        .background_throttling(BackgroundThrottlingPolicy::Disabled) // l'analisi continua anche a finestra nascosta
-        .disable_drag_drop_handler() // i PGN trascinati li legge la pagina
+        .background_throttling(BackgroundThrottlingPolicy::Disabled) // analysis goes on with the window hidden
+        .disable_drag_drop_handler() // dropped PGNs are read by the page
         .on_navigation(|u| u.scheme() == "tauri" || u.host_str() == Some("tauri.localhost"));
     #[cfg(target_os = "linux")] { b = b.visible(false); }
     #[cfg(windows)] { b = b.decorations(false).shadow(true); }
@@ -140,6 +140,6 @@ fn main() {
             net::get_json, net::download, net::cancel_download, engines::engine_start, engines::engine_write, engines::engine_stop, pick_engine, open_url, fullscreen, close, window_do
         ])
         .build(tauri::generate_context!())
-        .expect("avvio non riuscito")
+        .expect("startup failed")
         .run(|h, e| if let RunEvent::Exit = e { engines::stop_all(&h.state::<engines::Shared>(), true); });
 }

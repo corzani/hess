@@ -3,7 +3,7 @@ import { chooseExe } from '../../core/catalog.ts';
 import { join } from './path.ts';
 import { call } from './sys.ts';
 
-/** Come host/node/download.ts, ma scarica, verifica ed estrae Rust. */
+/** Like host/node/download.ts, but Rust downloads, verifies and extracts. */
 let next = 0;
 export async function download(url: string, dest: string, o: { sha256?: string; signal: AbortSignal; progress(done: number, total: number): void }): Promise<void> {
   o.signal.throwIfAborted();

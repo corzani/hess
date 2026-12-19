@@ -23,9 +23,9 @@ function setup(...entries: Omit<Entry, 'slot'>[]) {
 }
 test.before(() => loadFfish());
 const legalIn = (fen: string, pv: string[]) => { for (const u of pv) { const st = shogi.play(fen, u); if (!st) return false; fen = st.fen; } return true; };
-const MID = ['c3c4', 'g7g6', 'b2h8+', 'g9h8']; // ognuno ha un alfiere in mano
+const MID = ['c3c4', 'g7g6', 'b2h8+', 'g9h8']; // each has a bishop in hand
 
-test('analisi di shogi: un motore USI e Fairy-Stockfish insieme, posizioni e mosse tradotte, paracadutaggi compresi', async () => {
+test('shogi analysis: a USI engine and Fairy-Stockfish together, positions and moves translated, drops included', async () => {
   const dir = tmp(), lu = join(dir, 'u'), lf = join(dir, 'f'), ls = join(dir, 's');
   const t = setup(sfake('yane', 'usi', '--log', lu), sfake('fairy', 'fairy', '--log', lf), fake('sf', 'Stockfish 19', '--log', ls));
   assert.deepEqual(t.all('hello')[0].aux, { chess: 'sf', shogi: 'yane' });
@@ -34,17 +34,17 @@ test('analisi di shogi: un motore USI e Fairy-Stockfish insieme, posizioni e mos
   for (const id of ['yane', 'fairy']) {
     const snap = (await t.wait('snap', m => m.engine === id && m.job === 1)).snap;
     assert.ok(snap.lines.length >= 1, id);
-    for (const l of snap.lines) assert.ok(legalIn(after, l.pv), `${id}: ${l.pv.join(' ')} è legale nella scrittura dell'app`);
+    for (const l of snap.lines) assert.ok(legalIn(after, l.pv), `${id}: ${l.pv.join(' ')} is legal in the app\'s notation`);
     assert.ok(snap.lines.some(l => l.pv[0].includes('@')), `${id}: propone un paracadutaggio`);
   }
-  assert.ok(logOf(lu).includes('usi') && logOf(lu).some(l => l === 'position sfen lnsgkgsnl/1r5b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 1 moves 7g7f 3c3d 8h2b+ 3a2b'), 'il motore USI riceve SFEN e mosse USI');
-  assert.ok(logOf(lu).some(l => /^go btime 0 wtime 0 byoyomi \d+/.test(l)), 'e il tempo come byoyomi');
+  assert.ok(logOf(lu).includes('usi') && logOf(lu).some(l => l === 'position sfen lnsgkgsnl/1r5b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 1 moves 7g7f 3c3d 8h2b+ 3a2b'), 'the USI engine gets SFEN and USI moves');
+  assert.ok(logOf(lu).some(l => /^go btime 0 wtime 0 byoyomi \d+/.test(l)), 'and the time as byoyomi');
   assert.ok(logOf(lf).includes('setoption name UCI_Variant value shogi'));
-  assert.ok(!logOf(ls).some(l => l.startsWith('position')), 'Stockfish non riceve posizioni di shogi');
+  assert.ok(!logOf(ls).some(l => l.startsWith('position')), 'Stockfish gets no shogi positions');
   t.s.close();
 });
 
-test('shogi: minaccia, controprova e revisione col motore USI', async () => {
+test('shogi: threat, cross-check and review with the USI engine', async () => {
   const t = setup(sfake('yane', 'usi'));
   t.s.receive({ t: 'threat', job: 1, fen: S, game: 'shogi' });
   const th = await t.wait('threat');
@@ -57,7 +57,7 @@ test('shogi: minaccia, controprova e revisione col motore USI', async () => {
   t.s.close();
 });
 
-test('shogi contro il computer: Fairy-Stockfish a forza ridotta, il motore USI a piena forza', async () => {
+test('shogi against the computer: Fairy-Stockfish at reduced strength, the USI engine at full strength', async () => {
   const log = join(tmp(), 'f'), t = setup(sfake('yane', 'usi'), sfake('fairy', 'fairy', '--log', log));
   assert.deepEqual(t.all('hello')[0].engines.map(e => [e.id, e.strength]), [['yane', undefined], ['fairy', { min: 500, max: 2850 }]]);
   t.s.receive({ t: 'play', job: 1, fen: S, moves: ['c3c4'], opponent: { kind: 'engine', id: 'fairy', elo: 1400 }, game: 'shogi' });
@@ -70,15 +70,15 @@ test('shogi contro il computer: Fairy-Stockfish a forza ridotta, il motore USI a
   t.s.close();
 });
 
-test('motore USI aggiunto dal disco: riconosciuto anche se non risponde a "uci", e diventa di shogi', { skip: !posix }, async () => {
+test('USI engine added from disk: recognised even though it does not answer "uci", and becomes a shogi engine', { skip: !posix }, async () => {
   const reg = new Registry(tmp()), m = new Manager(reg);
   const log = join(reg.dir, 'l');
   await m.addCustom(writeExe(join(reg.dir, 'yane'), script('YaneuraOu 9', '--usi', '--log', log)));
   assert.deepEqual(m.state().tasks, []);
   const e = reg.data.engines[0];
   assert.deepEqual([e.name, e.game, e.dialect], ['YaneuraOu 9', 'shogi', { usi: true }]);
-  assert.ok(logOf(log).includes('usi') && logOf(log).some(l => l.startsWith('position sfen ')), 'collaudato in USI');
-  // Un motore UCI resta degli scacchi.
-  await m.addCustom(writeExe(join(reg.dir, 'mio'), script('Mio 1')));
+  assert.ok(logOf(log).includes('usi') && logOf(log).some(l => l.startsWith('position sfen ')), 'tested in USI');
+  // A UCI engine stays a chess engine.
+  await m.addCustom(writeExe(join(reg.dir, 'mine'), script('Mine 1')));
   assert.equal(reg.data.engines[1].game, undefined);
 });

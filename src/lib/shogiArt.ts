@@ -1,7 +1,7 @@
 /**
- * Disegni dello shogi, fatti qui: scacchiera di legno con le quattro stelle, pezzi a cuneo col kanji,
- * rossi quelli promossi. I pezzi dell'avversario sono girati (lo shogi distingue i lati così, non col colore).
- * Anche i pezzi in mano, sopra e sotto la scacchiera, col numero quando sono più d'uno.
+ * Shogi drawings, made here: a wooden board with the four stars, wedge pieces with the kanji,
+ * promoted ones in red. The opponent's pieces are turned round (shogi tells sides apart this way, not by colour).
+ * Pieces in hand too, above and below the board, with the count when there is more than one.
  */
 const svg = (body: string, view: string) =>
   `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${view}">${body}</svg>`)}")`;
@@ -13,12 +13,12 @@ function boardSvg(): string {
   return svg(`<rect width="9" height="9" fill="#e6c07b"/><rect width="9" height="9" fill="none" stroke="#3b2a14" stroke-width=".06"/><g stroke="#3b2a14" stroke-width=".025">${out.join('')}</g>${stars}`, '0 0 9 9');
 }
 
-/** Ruolo di chessgroundx → kanji. Il re del Sente è 玉, quello del Gote 王 (come nelle partite vere). */
+/** chessgroundx role → kanji. Sente's king is 玉, Gote's 王 (as in real games). */
 const CHARS: Record<string, string> = {
   p: '歩', l: '香', n: '桂', s: '銀', g: '金', b: '角', r: '飛',
   pp: 'と', pl: '杏', pn: '圭', ps: '全', pb: '馬', pr: '龍',
 };
-/** I pezzi più importanti sono un po' più grandi, come nei pezzi di legno. */
+/** The most important pieces are a bit bigger, as with wooden pieces. */
 const SIZE: Record<string, number> = { k: 1, r: .97, b: .97, pr: .97, pb: .97, g: .93, s: .93, ps: .93, n: .9, pn: .9, l: .88, pl: .88, p: .85, pp: .85 };
 
 function pieceSvg(ch: string, red: boolean, flip: boolean, size: number): string {
@@ -30,7 +30,7 @@ function pieceSvg(ch: string, red: boolean, flip: boolean, size: number): string
   return svg(flip ? `<g transform="rotate(180 50 50)">${body}</g>` : body, '0 0 100 100');
 }
 
-/** CSS della scacchiera dello shogi, valido dentro un contenitore con classe `sh`. */
+/** CSS for the shogi board, valid inside a container with class `sh`. */
 export function shogiCss(): string {
   const rules = [
     `.sh cg-board { background: ${boardSvg()} center / 100% 100% no-repeat; }`,
@@ -40,7 +40,7 @@ export function shogiCss(): string {
     '.sh cg-board square.check { background: radial-gradient(circle, #e0393a 0 40%, transparent 65%); }',
     '.sh cg-board square.move-dest { background: radial-gradient(rgb(20 85 30 / .5) 19%, transparent 21%); }',
     '.sh cg-board square.oc.move-dest { background: radial-gradient(transparent 0 70%, rgb(20 85 30 / .35) 72%); }',
-    // Coordinate: numeri da 9 a 1 in alto, lettere da a a i a destra (come le mosse "P-7f").
+    // Coordinates: numbers 9 to 1 on top, letters a to i on the right (as in the moves "P-7f").
     '.sh .cg-wrap coords { position: absolute; display: flex; pointer-events: none; font: 600 9px/1 sans-serif; color: #3b2a14; opacity: .75; z-index: 1; }',
     '.sh .cg-wrap coords coord { flex: 1 1 0; display: flex; }',
     '.sh .cg-wrap coords.top { left: 0; top: 1px; width: 100%; flex-flow: row-reverse; }',
@@ -49,7 +49,7 @@ export function shogiCss(): string {
     '.sh .cg-wrap coords.side { right: 2px; top: 0; height: 100%; flex-flow: column; }',
     '.sh .cg-wrap coords.side.black { flex-flow: column-reverse; }',
     '.sh .cg-wrap coords.side coord { align-items: center; justify-content: flex-end; }',
-    // Pezzi in mano: una fila di sette caselle, il numero in basso a destra; quelli che mancano appena accennati.
+    // Pieces in hand: a row of seven boxes, the count at the bottom right; missing ones barely sketched.
     '.sh .pocket { display: flex; justify-content: center; width: 100%; height: 100%; }',
     '.sh .pocket square { position: relative; flex: 0 0 calc(100% / 9); height: 100%; }',
     '.sh .pocket piece { position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }',
@@ -72,7 +72,7 @@ export function shogiCss(): string {
 }
 
 let added = false;
-/** Aggiunge una volta sola il CSS alla pagina. */
+/** Adds the CSS to the page, once. */
 export function useShogiCss() {
   if (added || typeof document === 'undefined') return;
   added = true;

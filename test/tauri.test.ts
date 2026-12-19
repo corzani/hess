@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { makePath } from '../host/tauri/makePath.ts';
 
-test('i percorsi in Tauri si comportano come in Node, anche su Windows', () => {
+test('paths in Tauri behave as in Node, also on Windows', () => {
   for (const [node, sep] of [[path.posix, '/'], [path.win32, '\\']] as const) {
     const p = makePath(sep), roots = sep === '/' ? ['/home/a/dati'] : ['C:\\Users\\Anna Rossi\\dati', 'C:/dati', '\\\\server\\condivisa\\dati'];
     for (const r of roots) {

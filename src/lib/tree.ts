@@ -1,5 +1,6 @@
 import { openingOfLine } from '../../shared/openings.ts';
 import { rulesFor, type GameId, type GameRecord, type RecordNode, type Rules } from '../../shared/games/index.ts';
+import { t } from '../../shared/i18n.ts';
 
 export interface TreeNode {
   id: number; ply: number; fen: string; san: string; uci: string;
@@ -11,13 +12,13 @@ let nextId = 1;
 
 export const rulesOf = (t: GameTree) => rulesFor(t.game);
 
-/** Eccezione se la posizione non è valida. */
+/** Throws if the position is not valid. */
 export function newTree(r: Rules, fen = r.start, headers = new Map<string, string>()): GameTree {
   const std = r.fen(fen);
   return { game: r.id, headers, root: { id: nextId++, ply: r.ply(std), fen: std, san: '', uci: '', parent: null, children: [] } };
 }
 
-/** Aggiunge (o ritrova) la mossa sotto `parent`. */
+/** Adds (or finds again) the move under `parent`. */
 export function addMove(r: Rules, parent: TreeNode, uci: string): TreeNode | null {
   const step = r.play(parent.fen, uci);
   if (!step) return null;
@@ -39,7 +40,7 @@ export function mainline(root: TreeNode): TreeNode[] {
 }
 
 export interface PvStep { uci: string; san: string; fen: string; ply: number }
-/** Variante del motore in notazione leggibile, con la posizione dopo ogni mossa. */
+/** Engine line in readable notation, with the position after each move. */
 export function walkPv(r: Rules, fen: string, ply: number, pv: string[], max = 99): PvStep[] {
   const out: PvStep[] = [];
   for (const uci of pv.slice(0, max)) {
@@ -50,18 +51,18 @@ export function walkPv(r: Rules, fen: string, ply: number, pv: string[], max = 9
   }
   return out;
 }
-/** La mossa scritta per le persone; se non è legale, com'è arrivata. */
+/** The move written for people; if it is not legal, as it arrived. */
 export const sanOf = (r: Rules, fen: string, uci: string): string => r.play(fen, uci)?.san ?? uci;
-/** Come sanOf, già pronta da mostrare. */
+/** Like sanOf, ready to show. */
 export const nameOf = (r: Rules, fen: string, uci: string): string => r.show(sanOf(r, fen, uci));
 
-/** Numero di mossa da mostrare prima di un semitratto; `force` per la prima di una riga. */
+/** Move number to show before a ply; `force` for the first one of a line. */
 export const moveNo = (ply: number, force = false) =>
   ply % 2 === 1 ? `${(ply + 1) / 2}.` : force ? `${ply / 2}…` : '';
 
-/** `wrap` rende reattivo l'albero PRIMA di riempirlo: così `nodo.parent` e il nodo raggiunto dalla radice sono lo stesso oggetto. */
+/** `wrap` makes the tree reactive BEFORE filling it: so `node.parent` and the node reached from the root are the same object. */
 export function treeFromRecord(r: Rules, g: GameRecord, wrap: (t: GameTree) => GameTree = t => t): GameTree {
-  if (!g.start) throw new Error('posizione iniziale non valida');
+  if (!g.start) throw new Error(t('INVALID_STARTING_POSITION'));
   const tree = wrap(newTree(r, g.start, g.headers));
   const stack: [RecordNode[], TreeNode][] = [[g.moves, tree.root]];
   while (stack.length) {
@@ -80,8 +81,8 @@ export function toRecord(t: GameTree): GameRecord {
   return { headers: t.headers, start: t.root.fen, moves: copy(t.root) };
 }
 export const writeTree = (t: GameTree) => rulesOf(t).writeGame(toRecord(t));
-/** Per copiare: negli scacchi il PGN dice anche l'apertura della linea principale, come su Lichess (se non lo diceva già).
- *  Non nel salvataggio, altrimenti il nome resterebbe quello vecchio anche cambiando le mosse. */
+/** For copying: in chess the PGN also names the main line's opening, as on Lichess (unless it already did).
+ *  Not when saving, otherwise the old name would stay even after changing the moves. */
 export function exportTree(t: GameTree): string {
   const r = toRecord(t);
   if (t.game === 'chess' && !t.headers.has('Opening') && !t.headers.has('ECO')) {

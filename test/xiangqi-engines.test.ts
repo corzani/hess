@@ -25,7 +25,7 @@ function setup(...entries: Omit<Entry, 'slot'>[]) {
 test.before(() => loadFfish());
 const legalIn = (fen: string, pv: string[]) => { for (const u of pv) { const st = xiangqi.play(fen, u); if (!st) return false; fen = st.fen; } return true; };
 
-test('dialetti: le traverse da 0 vanno e tornano, il resto non si tocca', () => {
+test('dialects: ranks from 0 go and come back, the rest is untouched', () => {
   const d = { ranksFromZero: true };
   assert.equal(toEngine(d, 'position fen x w - - 0 1 moves h3e3 h10g8'), 'position fen x w - - 0 1 moves h2e2 h9g7');
   assert.equal(toEngine(d, 'setoption name Hash value 10'), 'setoption name Hash value 10');
@@ -37,7 +37,7 @@ test('dialetti: le traverse da 0 vanno e tornano, il resto non si tocca', () => 
   assert.equal(fromEngine({ variant: 'xiangqi' }, 'bestmove h3e3'), 'bestmove h3e3');
 });
 
-test('analisi di xiangqi: Pikafish e Fairy-Stockfish insieme, mosse tradotte, e Stockfish resta fuori', async () => {
+test('xiangqi analysis: Pikafish and Fairy-Stockfish together, moves translated, and Stockfish stays out', async () => {
   const dir = tmp(), lp = join(dir, 'p'), lf = join(dir, 'f'), ls = join(dir, 's');
   const t = setup(xfake('pika', 'pikafish', '--log', lp), xfake('fairy', 'fairy', '--log', lf), fake('sf', 'Stockfish 19', '--log', ls));
   const h = t.all('hello')[0];
@@ -48,65 +48,65 @@ test('analisi di xiangqi: Pikafish e Fairy-Stockfish insieme, mosse tradotte, e 
   for (const id of ['pika', 'fairy']) {
     const snap = (await t.wait('snap', m => m.engine === id && m.job === 1)).snap;
     assert.ok(snap.lines.length >= 1, id);
-    for (const l of snap.lines) assert.ok(legalIn(after, l.pv), `${id}: ${l.pv.join(' ')} è legale nella notazione dell'app`);
+    for (const l of snap.lines) assert.ok(legalIn(after, l.pv), `${id}: ${l.pv.join(' ')} is legal in the app\'s notation`);
   }
-  await until(() => logOf(lp).some(l => l.endsWith('moves h2e2')), 'Pikafish riceve le traverse da 0');
-  assert.ok(logOf(lf).includes('setoption name UCI_Variant value xiangqi'), 'Fairy-Stockfish sa che variante giocare');
+  await until(() => logOf(lp).some(l => l.endsWith('moves h2e2')), 'Pikafish gets ranks from 0');
+  assert.ok(logOf(lf).includes('setoption name UCI_Variant value xiangqi'), 'Fairy-Stockfish knows which variant to play');
   assert.ok(logOf(lf).some(l => l.endsWith('moves h3e3')));
-  assert.ok(!logOf(ls).some(l => l.startsWith('position')), 'Stockfish non riceve posizioni di xiangqi');
-  // E il contrario: una posizione degli scacchi non arriva ai motori di xiangqi.
+  assert.ok(!logOf(ls).some(l => l.startsWith('position')), 'Stockfish gets no xiangqi positions');
+  // And the other way round: a chess position does not reach the xiangqi engines.
   t.analyse(2, { fen: START, moves: [], game: 'chess' });
   await t.wait('snap', m => m.engine === 'sf' && m.job === 2);
   assert.ok(!t.all('snap').some(m => m.job === 2 && m.engine !== 'sf'));
   t.s.close();
 });
 
-test('xiangqi: minaccia, controprova e revisione con le regole giuste', async () => {
+test('xiangqi: threat, cross-check and review with the right rules', async () => {
   const t = setup(xfake('pika', 'pikafish'));
   t.s.receive({ t: 'threat', job: 1, fen: XS, game: 'xiangqi' });
   const th = await t.wait('threat');
   assert.ok(th.threat, th.reason);
-  assert.ok(legalIn(xiangqi.passTurn(XS), th.threat!.pv.slice(0, 1)), 'la minaccia è una mossa del Nero');
+  assert.ok(legalIn(xiangqi.passTurn(XS), th.threat!.pv.slice(0, 1)), 'the threat is a Black move');
   t.s.receive({ t: 'verify', job: 2, fen: XS, move: 'h3e3', game: 'xiangqi' });
   const v = await t.wait('verify');
   assert.equal(v.move, 'h3e3'); assert.ok(legalIn(xiangqi.play(XS, 'h3e3')!.fen, v.reply.slice(0, 1)));
   t.s.receive({ t: 'review', job: 3, fen: XS, moves: ['h3e3', 'h10g8'], nodes: 10_000, game: 'xiangqi' });
   await t.wait('review-end');
   assert.deepEqual(t.all('review').map(m => m.point.ply).sort(), [0, 1, 2]);
-  // Matto: la controprova lo dice senza chiedere al motore.
+  // Mate: the cross-check says so without asking the engine.
   const mate = '3k5/9/3R5/9/9/9/9/9/4R4/4K4 w - - 0 1';
   t.s.receive({ t: 'verify', job: 4, fen: mate, move: 'e2e9', game: 'xiangqi' });
   assert.deepEqual((await t.wait('verify', m => m.job === 4)).score, { mate: 1 });
   t.s.close();
 });
 
-test('xiangqi: senza motori di xiangqi le domande brevi dicono cosa manca, anche se c\'è Stockfish', async () => {
+test('xiangqi: without xiangqi engines the quick questions say what is missing, even with Stockfish', async () => {
   const t = setup(fake('sf'));
   t.s.receive({ t: 'threat', job: 1, fen: XS, game: 'xiangqi' });
-  assert.match((await t.wait('error')).message, /serve un motore di questo gioco/);
+  assert.match((await t.wait('error')).message, /needs an engine for this game/);
   t.s.close();
 });
 
-test('xiangqi: il computer risponde con una mossa legale, scritta come la scrive l\'app', async () => {
+test('xiangqi: the computer answers with a legal move, written as the app writes it', async () => {
   const t = setup(xfake('pika', 'pikafish'));
   t.s.receive({ t: 'play', job: 1, fen: XS, moves: ['h3e3'], opponent: { kind: 'engine', id: 'pika' }, game: 'xiangqi' });
   const m = await t.wait('played');
   assert.ok(m.move && legalIn(xiangqi.play(XS, 'h3e3')!.fen, [m.move]), String(m.move));
-  // Un motore degli scacchi non può essere l'avversario a xiangqi.
+  // A chess engine cannot be the opponent at xiangqi.
   const u = setup(fake('sf'));
   u.s.receive({ t: 'play', job: 1, fen: XS, moves: [], opponent: { kind: 'engine', id: 'sf' }, game: 'xiangqi' });
   assert.equal((await u.wait('played')).move, null);
   t.s.close(); u.s.close();
 });
 
-test('xiangqi: mosse illegali rifiutate prima di arrivare al motore', async () => {
+test('xiangqi: illegal moves refused before reaching the engine', async () => {
   const t = setup(xfake('pika', 'pikafish'));
   t.analyse(1, { moves: ['a1a5'] });
-  assert.match((await t.wait('error')).message, /mossa illegale: a1a5/);
+  assert.match((await t.wait('error')).message, /illegal move: a1a5/);
   t.s.close();
 });
 
-test('xiangqi a forza ridotta: Fairy-Stockfish dichiara i suoi Elo e li riceve, Pikafish no', async () => {
+test('xiangqi at reduced strength: Fairy-Stockfish declares its Elo levels and gets them, Pikafish does not', async () => {
   const log = join(tmp(), 'f'), t = setup(xfake('pika', 'pikafish'), xfake('fairy', 'fairy', '--log', log));
   assert.deepEqual(t.all('hello')[0].engines.map(e => [e.id, e.strength]), [['pika', undefined], ['fairy', { min: 500, max: 2850 }]]);
   t.s.receive({ t: 'play', job: 1, fen: XS, moves: [], opponent: { kind: 'engine', id: 'fairy', elo: 1400 }, game: 'xiangqi' });

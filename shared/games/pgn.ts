@@ -1,20 +1,20 @@
 import type { RecordNode } from './types.ts';
 
 /**
- * Lettore di PGN che non conosce le mosse: le prende come parole. Serve per i giochi diversi dagli scacchi,
- * dove il lettore di chessops scarta quello che non sembra una mossa di scacchi.
- * Capisce intestazioni, commenti { } e ;, varianti ( ), $n, numeri di mossa e risultati.
+ * PGN reader that does not know the moves: it takes them as words. Used for games other than chess,
+ * where chessops' reader drops whatever does not look like a chess move.
+ * It understands headers, { } and ; comments, ( ) variations, $n, move numbers and results.
  */
 export interface RawGame { headers: Map<string, string>; moves: RecordNode[] }
 
-/** Risultati: scacchi e simili; nella dama (PDN) la vittoria vale 2 e la patta 1 a testa. */
+/** Results: chess and similar; in draughts (PDN) a win is worth 2 and a draw 1 each. */
 const RESULT = /^(1-0|0-1|1\/2-1\/2|2-0|0-2|1-1|\*)$/;
 const NUMBER = /^\d+\.+$/;
 
 export function parseRawPgn(text: string): RawGame[] {
   const games: RawGame[] = [];
   let headers = new Map<string, string>(), root: RecordNode[] = [], started = false;
-  // Pila delle varianti: ogni livello ricorda dove aggiungere la prossima mossa e la mossa da cui ripartire.
+  // Variation stack: each level remembers where to add the next move and the move to start again from.
   let stack: { list: RecordNode[]; last: RecordNode | null; before: RecordNode[] }[] = [{ list: root, last: null, before: root }];
   const finish = () => {
     if (started) games.push({ headers, moves: root });

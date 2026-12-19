@@ -1,6 +1,6 @@
 #!/bin/sh
-# Compila Lc0 per Linux x86-64 (solo CPU, AVX2) dai sorgenti ufficiali, in un container temporaneo.
-# Il progetto Leela non pubblica un eseguibile per Linux.   Uso: scripts/lc0-linux.sh   → engines/lc0-0.32.1
+# Builds Lc0 for Linux x86-64 (CPU only, AVX2) from the official sources, in a temporary container.
+# The Leela project does not publish a Linux executable.   Usage: scripts/lc0-linux.sh   → engines/lc0-0.32.1
 set -eu
 cd "$(dirname "$0")/.."
 out=$(mktemp -d)
@@ -14,4 +14,4 @@ cd /src; test "$(git rev-parse v0.32.1)" = fd71a2d921b689c5f479d3227c3806c8e272d
 meson setup b --buildtype release -Dgtest=false -Dnative_arch=false -Dopencl=false -Dplain_cuda=false -Dcudnn=false -Ddnnl=false -Dmkl=false -Dopenblas=false -Dblas=true -Dcpp_args=-march=x86-64-v3 '-Dcpp_link_args=-static-libstdc++ -static-libgcc'
 ninja -C b lc0; strip b/lc0; cp b/lc0 /out/
 IN
-mkdir -p engines; cp "$out/lc0" engines/lc0-0.32.1; echo "Fatto: engines/lc0-0.32.1"
+mkdir -p engines; cp "$out/lc0" engines/lc0-0.32.1; echo "Done: engines/lc0-0.32.1"

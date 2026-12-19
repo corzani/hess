@@ -4,11 +4,12 @@ import { ff, withBoard } from './ffish.ts';
 import { parseRawPgn } from './pgn.ts';
 import type { Ending, GameRecord, RecordNode, Rules, Side } from './types.ts';
 import { fenToSfen, isSfen, moveFromUsi, sfenFromText, squareFromUsi } from './usi.ts';
+import { t } from '../i18n.ts';
 
 /**
- * Shogi con le regole di Fairy-Stockfish (ffish). Il Sente ("white" per l'app) è in basso e muove per primo.
- * Posizioni come le scrive Fairy-Stockfish (pezzi in mano fra parentesi), mosse "c3c4", "b2h8+", "P@e5";
- * SFEN, USI, KIF e CSA si convertono al confine (vedi usi.ts). Le mosse per le persone in notazione Hodges ("P-7f").
+ * Shogi with Fairy-Stockfish's rules (ffish). Sente ("white" for the app) is at the bottom and moves first.
+ * Positions as Fairy-Stockfish writes them (pieces in hand in brackets), moves "c3c4", "b2h8+", "P@e5";
+ * SFEN, USI, KIF and CSA are converted at the boundary (see usi.ts). Moves for people in Hodges notation ("P-7f").
  */
 const V = 'shogi';
 export const SHOGI_START = 'lnsgkgsnl/1r5b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL[] w - - 0 1';
@@ -16,8 +17,8 @@ const MOVE = /^(?:([a-i][1-9])|([RBGSNLP])@)([a-i][1-9])(\+?)$/;
 const other = (s: Side): Side => (s === 'white' ? 'black' : 'white');
 const turnOf = (fen: string): Side => (fen.split(' ')[1] === 'b' ? 'black' : 'white');
 /**
- * Mosse legali. ffish lascia dare matto paracadutando un pedone (uchifuzume), che nello shogi è vietato:
- * quelle mosse si tolgono qui.
+ * Legal moves. ffish allows mating by dropping a pawn (uchifuzume), which is forbidden in shogi:
+ * those moves are removed here.
  */
 function legal(b: Board): string[] {
   const all = (b.legalMoves() || '').split(' ').filter(Boolean);
@@ -31,16 +32,16 @@ function legal(b: Board): string[] {
 }
 
 function valid(text: string): string {
-  const t = text.trim();
-  const fen = isSfen(t) ? sfenFromText(t) : t;
+  const raw = text.trim();
+  const fen = isSfen(raw) ? sfenFromText(raw) : raw;
   const board = fen.split(' ')[0].replace(/\[.*$/, '');
-  if (board.split('/').length !== 9 || ff().validateFen(fen, V) !== 1) throw new Error('posizione di shogi non valida');
+  if (board.split('/').length !== 9 || ff().validateFen(fen, V) !== 1) throw new Error(t('INVALID_SHOGI_POSITION'));
   return withBoard(V, fen, b => b.fen());
 }
 
-/** Chi non può muovere ha perso (in pratica: matto; nello shogi non c'è lo stallo). */
+/** The side that cannot move has lost (in practice: mate; shogi has no stalemate). */
 function positionEnd(b: Board, turn: Side): Ending | null {
-  if (!legal(b).length) return { winner: other(turn), why: b.isCheck() ? 'Scacco matto' : 'Nessuna mossa possibile: perde chi deve muovere' };
+  if (!legal(b).length) return { winner: other(turn), why: b.isCheck() ? 'CHECKMATE' : 'NO_LEGAL_MOVE_SIDE_TO_MOVE' };
   return null;
 }
 
@@ -50,7 +51,7 @@ const CSA_PROMOTED = new Set(['TO', 'NY', 'NK', 'NG', 'UM', 'RY']);
 const KANJI = '一二三四五六七八九';
 const digit = (c: string) => '１２３４５６７８９'.indexOf(c) + 1 || Number(c) || 0;
 
-/** Riga di mossa di un KIF ("７六歩(77)", "同　歩(33)", "５五角打", "２二角成(88)") → mossa USI. */
+/** A KIF move line ("７六歩(77)", "同　歩(33)", "５五角打", "２二角成(88)") → USI move. */
 function kifMove(text: string, last: string): string | null {
   let rest = text.trim(), to: string;
   if (rest.startsWith('同')) { if (!last) return null; to = last; rest = rest.slice(1).replace(/^[\s　]+/, ''); }
@@ -68,7 +69,7 @@ function kifMove(text: string, last: string): string | null {
   return `${from[1]}${'abcdefghi'[Number(from[2]) - 1]}${to}${promote ? '+' : ''}`;
 }
 
-/** KIF: intestazioni "chiave：valore" e mosse numerate. Solo la linea principale; partenza normale o handicap no. */
+/** KIF: "key：value" headers and numbered moves. Main line only; no handicap or drawn start positions. */
 function readKif(text: string): GameRecord {
   const headers = new Map<string, string>();
   const moves: string[] = [];
@@ -85,21 +86,21 @@ function readKif(text: string): GameRecord {
       else if (k === '棋戦') headers.set('Event', v);
       else if (k === '開始日時') headers.set('Date', v.split(/\s/)[0].replace(/\//g, '.'));
       else if (k === '手合割' && v !== '平手') start = null;
-      else if (k.endsWith('持駒')) start = null; // posizione disegnata (BOD): non la leggiamo
+      else if (k.endsWith('持駒')) start = null; // drawn position (BOD): not read
       continue;
     }
     const m = /^(\d+)\s+(\S+(?:\s\S+)?)/.exec(line);
     if (!m) continue;
-    const word = m[2].replace(/\s*\(\s*\d+:[\d:/ ]*\)\s*$/, ''); // il tempo "( 0:00/00:00:00)", non la casa "(77)"
+    const word = m[2].replace(/\s*\(\s*\d+:[\d:/ ]*\)\s*$/, ''); // the time "( 0:00/00:00:00)", not the square "(77)"
     const usi = kifMove(word, last);
-    if (!usi) break; // 投了, 中断, 詰み…: fine della partita
+    if (!usi) break; // 投了, 中断, 詰み…: end of the game
     last = usi.replace('+', '').slice(-2);
     moves.push(moveFromUsi(usi));
   }
   return { headers, start, moves: chain(moves) };
 }
 
-/** CSA: "+7776FU", "-0055KA"; per la promozione il pezzo scritto è quello dopo la mossa. */
+/** CSA: "+7776FU", "-0055KA"; for promotions the piece written is the one after the move. */
 function readCsa(text: string): GameRecord {
   const headers = new Map<string, string>(), lines = text.split(/\r?\n/).flatMap(l => l.split(','));
   let start: string | null = SHOGI_START;
@@ -108,7 +109,7 @@ function readCsa(text: string): GameRecord {
     if (l.startsWith('N+')) headers.set('White', l.slice(2));
     else if (l.startsWith('N-')) headers.set('Black', l.slice(2));
     else if (l.startsWith('$EVENT:')) headers.set('Event', l.slice(7));
-    else if (/^P[1-9]/.test(l) || /^P[+-]/.test(l)) start = null; // posizione disegnata: non la leggiamo
+    else if (/^P[1-9]/.test(l) || /^P[+-]/.test(l)) start = null; // drawn position: not read
     else if (/^[+-]\d{4}[A-Z]{2}/.test(l)) raw.push(l);
   }
   const moves: string[] = [];
@@ -138,7 +139,7 @@ const chain = (moves: string[]): RecordNode[] => {
 export const shogi: Rules = {
   id: 'shogi',
   start: SHOGI_START,
-  isFen: t => !t.includes('\n') && (isSfen(t) || (/^[\w+/]+\[[A-Za-z+-]*\] [wb]( |$)/.test(t.trim()) && t.split(' ')[0].replace(/\[.*$/, '').split('/').length === 9)),
+  isFen: text => !text.includes('\n') && (isSfen(text) || (/^[\w+/]+\[[A-Za-z+-]*\] [wb]( |$)/.test(text.trim()) && text.split(' ')[0].replace(/\[.*$/, '').split('/').length === 9)),
   fen: valid,
   turn: turnOf,
   ply(fen) {
@@ -165,7 +166,7 @@ export const shogi: Rules = {
     }
     return out;
   },
-  /** ['+', ''] se si può scegliere, ['+'] se la promozione è obbligata, [] se non c'è. */
+  /** ['+', ''] if there is a choice, ['+'] if promotion is compulsory, [] if there is none. */
   promotions(fen, from, to) {
     const all = withBoard(V, fen, legal), plain = all.includes(from + to), up = all.includes(from + to + '+');
     return up ? (plain ? ['+', ''] : ['+']) : [];
@@ -181,8 +182,8 @@ export const shogi: Rules = {
       if (end || !b.isGameOver(true)) return end;
       const r = b.result(true);
       const winner: Side | null = r === '1-0' ? 'white' : r === '0-1' ? 'black' : null;
-      // Sennichite: quattro volte la stessa posizione è patta, ma chi ripete dando sempre scacco perde.
-      return winner ? { winner, why: 'Scacco perpetuo ripetuto (vietato)' } : { winner: null, why: 'Sennichite: quattro volte la stessa posizione' };
+      // Sennichite: the same position four times is a draw, but whoever repeats giving check every time loses.
+      return winner ? { winner, why: 'REPEATED_PERPETUAL_CHECK_FORBIDDEN' } : { winner: null, why: 'SENNICHITE_SAME_POSITION_FOUR_TIMES' };
     });
   },
   passTurn: fen => fen.replace(/ ([wb]) /, (_, c) => (c === 'w' ? ' b ' : ' w ')),
@@ -194,7 +195,7 @@ export const shogi: Rules = {
       const uci = withBoard(V, fen, b => (b.pushSan(san, notation) ? b.moveStack().split(' ').at(-1)! : null));
       if (uci) return uci;
     }
-    const usi = moveFromUsi(san); // anche "7g7f" e "P*5e" degli USI
+    const usi = moveFromUsi(san); // also USI's "7g7f" and "P*5e"
     return usi !== san && shogi.play(fen, usi) ? usi : null;
   },
   readGames(text) {
@@ -204,12 +205,12 @@ export const shogi: Rules = {
     if (isSfen(line.replace(/\s+moves\s.*$/, ''))) {
       const [pos, moves = ''] = line.split(/\s+moves\s+/);
       let start: string | null = null;
-      try { start = valid(pos); } catch { /* non valida */ }
+      try { start = valid(pos); } catch { /* invalid */ }
       return [{ headers: new Map(), start, moves: chain(moves.split(/\s+/).filter(Boolean).map(moveFromUsi)) }];
     }
     return parseRawPgn(text).filter(g => g.moves.length || g.headers.has('FEN')).map(g => {
       let start: string | null = null;
-      try { start = valid(g.headers.get('FEN') ?? SHOGI_START); } catch { /* FEN non valida */ }
+      try { start = valid(g.headers.get('FEN') ?? SHOGI_START); } catch { /* invalid FEN */ }
       return { headers: g.headers, start, moves: g.moves };
     });
   },

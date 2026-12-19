@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t, tx } from '../../shared/i18n';
   import { verdict } from '../lib/play';
   import { s } from '../lib/session.svelte';
 
@@ -7,38 +8,38 @@
   const atEnd = $derived(s.node.id === s.lastNode.id);
   const check = $derived(s.rules.isCheck(s.node.fen));
   const how = $derived(g.result && verdict(g.result, g.side));
-  const TITLE = { won: 'Hai vinto!', lost: 'Hai perso', draw: 'Patta' };
+  const TITLE = { won: 'YOU_WON', lost: 'YOU_LOST', draw: 'DRAW' } as const;
 
-  // Abbandonare chiede conferma con un secondo clic, che vale per qualche secondo.
+  // Resigning asks for confirmation with a second click, valid for a few seconds.
   let sure = $state(false);
-  $effect(() => { if (!sure) return; const t = setTimeout(() => (sure = false), 3000); return () => clearTimeout(t); });
+  $effect(() => { if (!sure) return; const id = setTimeout(() => (sure = false), 3000); return () => clearTimeout(id); });
 </script>
 
-<section class="panel analysis match" aria-label="Partita contro il computer">
+<section class="panel analysis match" aria-label={t('GAME_AGAINST_COMPUTER')}>
   <div class="verdict" aria-live="polite">
     {#if g.result && how}
-      <p class="lead {how}">{TITLE[how]}</p><p>{g.result.why}.</p>
+      <p class="lead {how}">{t(TITLE[how])}</p><p>{tx(g.result.why)}.</p>
     {:else if !atEnd}
-      <p class="lead">Stai guardando una mossa precedente</p>
-      <button onclick={() => s.last()}>Torna alla partita</button>
+      <p class="lead">{t('YOU_ARE_LOOKING_AT_EARLIER')}</p>
+      <button onclick={() => s.last()}>{t('BACK_TO_GAME')}</button>
     {:else if s.thinking}
-      <p class="lead muted">{g.label} sta pensando…</p>
+      <p class="lead muted">{t('NAME_IS_THINKING', { name: g.label })}</p>
     {:else if s.myTurn}
-      <p class="lead">Tocca a te</p>{#if check}<p class="bad">Sei sotto scacco.</p>{/if}
+      <p class="lead">{t('YOUR_MOVE')}</p>{#if check}<p class="bad">{t('YOU_ARE_IN_CHECK')}</p>{/if}
     {:else if s.error}
-      <button onclick={() => s.retryMatch()}>Riprova</button>
+      <button onclick={() => s.retryMatch()}>{t('TRY_AGAIN')}</button>
     {/if}
-    <p class="who">Contro <b>{g.label}</b> · hai il {s.def.sides[g.side]}</p>
+    <p class="who">{t('AGAINST')} <b>{g.label}</b> · {t('YOU_PLAY_SIDE', { side: tx(s.def.sides[g.side]) })}</p>
   </div>
   <div class="acts">
     {#if g.result}
-      <button class="primary" onclick={() => s.rematch()}>Rivincita</button>
-      <button onclick={() => s.leaveMatch(true)} disabled={!s.tree.root.children.length}>Analizza la partita</button>
-      <button onclick={onnew}>Nuova partita</button>
-      <button class="quiet" onclick={() => s.undo()} disabled={!s.canUndo}>Annulla l'ultima mossa</button>
+      <button class="primary" onclick={() => s.rematch()}>{t('REMATCH')}</button>
+      <button onclick={() => s.leaveMatch(true)} disabled={!s.tree.root.children.length}>{t('ANALYSE_THE_GAME')}</button>
+      <button onclick={onnew}>{t('NEW_GAME')}</button>
+      <button class="quiet" onclick={() => s.undo()} disabled={!s.canUndo}>{t('TAKE_BACK_LAST_MOVE')}</button>
     {:else}
-      <button onclick={() => s.undo()} disabled={!s.canUndo} title="Toglie la tua ultima mossa e la risposta del computer">Annulla mossa</button>
-      <button class:danger={sure} onclick={() => { if (sure) { sure = false; s.resign(); } else sure = true; }}>{sure ? 'Sicuro? Abbandona' : 'Abbandona'}</button>
+      <button onclick={() => s.undo()} disabled={!s.canUndo} title={t('TAKES_BACK_YOUR_LAST_MOVE')}>{t('TAKE_BACK')}</button>
+      <button class:danger={sure} onclick={() => { if (sure) { sure = false; s.resign(); } else sure = true; }}>{t(sure ? 'SURE_RESIGN' : 'RESIGN')}</button>
     {/if}
   </div>
 </section>

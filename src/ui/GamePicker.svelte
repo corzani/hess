@@ -4,27 +4,29 @@
   import { lastGame, lastVariant, s } from '../lib/session.svelte';
   import { dragBar } from '../lib/winbar';
   import WinButtons from './WinButtons.svelte';
+  import { LANGS, getLang, t, tx } from '../../shared/i18n';
+  import { chooseLang } from '../lang';
 
   const titleBar = window.engineBridge?.bar;
-  // L'ultimo gioco può essere una variante (crazyhouse…): in prima pagina conta il suo gioco.
+  // The last game may be a variant (crazyhouse…): on the first page its parent game counts.
   const last = gameDef(lastGame()).parent ?? lastGame();
-  /** Un pezzo tipico di ogni gioco, come immagine della scheda. */
+  /** A typical piece of each game, as the card's picture. */
   const ICON: Partial<Record<GameId, string>> = { chess: '♞', xiangqi: '馬', shogi: '王', draughts: '⛂' };
   const focus = (el: HTMLElement, on: boolean) => { if (on) el.focus(); };
 
   let loading = $state<GameId | null>(null), failed = $state('');
-  /** Secondo passo: il gioco scelto, se ha varianti. */
+  /** Second step: the chosen game, if it has variants. */
   let picked = $state<GameDef | null>(null);
-  /** Le regole di xiangqi e shogi stanno in ffish (WebAssembly): si caricano la prima volta che servono. */
+  /** The rules of xiangqi, shogi and the Fairy variants live in ffish (WebAssembly): loaded the first time they are needed. */
   async function open(g: GameDef, v?: VariantDef) {
     if (g.variants && !v) { picked = g; return; }
     failed = '';
     try {
       if (g.ffish) { loading = g.id; await loadFfish(); }
-      // Una variante con regole sue è un gioco a sé; le altre (Fischer Random) sono una partenza diversa.
+      // A variant with its own rules is a game of its own; the others (Fischer Random) are just a different start.
       if (v?.game) s.choose(v.game, undefined, { family: g.id, variant: v.id });
       else s.choose(g.id, v?.id);
-    } catch (e) { failed = `Non riesco a caricare le regole di ${g.name}: ${(e as Error).message}`; }
+    } catch (e) { failed = t('CANNOT_LOAD_RULES_OF_GAME', { game: tx(g.name), error: (e as Error).message }); }
     finally { loading = null; }
   }
   const back = () => { const g = picked; picked = null; queueMicrotask(() => document.querySelector<HTMLElement>(`.picker [data-game="${g?.id}"]`)?.focus()); };
@@ -32,40 +34,41 @@
 
 <svelte:window onkeydown={e => { if (e.key === 'Escape' && picked) back(); }} />
 <div class="picker" class:titled={titleBar}>
-  {#if titleBar}<header use:dragBar={titleBar}><span class="app">Scacchiera di analisi</span><WinButtons /></header>{/if}
+  {#if titleBar}<header use:dragBar={titleBar}><span class="app">{t('ANALYSIS_BOARD')}</span><WinButtons /></header>{/if}
   <main>
     {#if picked}
       {@const g = picked}
       {@const lastV = lastVariant(g.id)}
-      <h1>{g.card?.name ?? g.name}: quale variante?</h1>
+      <h1>{t('GAME_WHICH_VARIANT', { game: tx(g.card?.name ?? g.name) })}</h1>
       <ul class="variants">
         {#each g.variants ?? [] as v (v.id)}
           <li>
             <button class="game" data-variant={v.id} class:last={v.id === lastV} disabled={!!loading} onclick={() => open(g, v)} use:focus={v.id === lastV}>
               <span class="icon" aria-hidden="true">{v.icon}</span>
-              <span class="name">{v.name}</span>
-              <span class="blurb">{v.blurb}</span>
+              <span class="name">{tx(v.name)}</span>
+              <span class="blurb">{tx(v.blurb)}</span>
             </button>
           </li>
         {/each}
       </ul>
-      <button class="quiet" onclick={back}>← Indietro</button>
+      <button class="quiet" onclick={back}>← {t('BACK')}</button>
     {:else}
-    <h1>A che cosa giochi?</h1>
+    <h1>{t('WHAT_ARE_YOU_PLAYING')}</h1>
     <ul>
       {#each TOP_GAMES as g (g.id)}
         <li>
           <button class="game" data-game={g.id} class:last={g.id === last} disabled={!!loading} aria-busy={loading === g.id} onclick={() => open(g)} use:focus={g.id === last}>
             <span class="icon" aria-hidden="true">{g.card?.icon ?? ICON[g.id]}</span>
-            <span class="name">{g.card?.name ?? g.name}</span>
-            <span class="blurb">{g.card?.blurb ?? g.blurb}</span>
+            <span class="name">{tx(g.card?.name ?? g.name)}</span>
+            <span class="blurb">{tx(g.card?.blurb ?? g.blurb)}</span>
           </button>
         </li>
       {/each}
     </ul>
     {/if}
     {#if failed}<p class="bad" role="alert">{failed}</p>{/if}
-    <p class="muted">Lo puoi cambiare quando vuoi con il pulsante a quattro quadrati, in alto.</p>
+    <p class="muted">{t('YOU_CAN_CHANGE_IT_WHENEVER')}</p>
+    <label class="lang muted">{t('LANGUAGE')} <select value={getLang()} onchange={e => chooseLang(e.currentTarget.value)}>{#each LANGS as l (l.id)}<option value={l.id}>{l.name}</option>{/each}</select></label>
   </main>
 </div>
 
@@ -82,11 +85,11 @@
   .game.last:not(:disabled) { border-color: var(--accent); }
   .game:disabled { cursor: default; opacity: .6; }
   .icon { font-size: 64px; line-height: 1.1; }
-  /* Le varianti sono tante: schede più piccole, su più righe. */
+  /* There are many variants: smaller cards, on several rows. */
   .variants { max-width: 1000px; }
   .variants .game { width: 180px; min-height: 160px; padding: 14px 12px; }
   .variants .icon { font-size: 42px; }
   .name { font-size: 18px; font-weight: 650; }
   .blurb { color: var(--ink2); font-size: 13px; }
-  .muted { color: var(--ink2); margin: 0; } .bad { color: var(--bad); margin: 0; }
+  .muted { color: var(--ink2); margin: 0; } .lang select { margin-left: 6px; color: var(--ink); } .bad { color: var(--bad); margin: 0; }
 </style>

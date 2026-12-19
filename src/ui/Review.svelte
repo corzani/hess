@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t, tx } from '../../shared/i18n';
   import { fmtScore, winPct } from '../../shared/score';
   import { mainline, moveNo } from '../lib/tree';
   import type { Score } from '../../shared/types';
@@ -22,26 +23,26 @@
     const r = (e.currentTarget as Element).getBoundingClientRect();
     return Math.min(n - 1, Math.max(0, Math.round(((e.clientX - r.left) / r.width) * (n - 1))));
   };
-  const label = (i: number) => line[i]?.san ? `${moveNo(line[i].ply, true)} ${s.rules.show(line[i].san)}` : 'Inizio';
+  const label = (i: number) => line[i]?.san ? `${moveNo(line[i].ply, true)} ${s.rules.show(line[i].san)}` : t('GO_TO_START');
 </script>
 
 <section>
   <header>
-    {#if values.size > 1}<p class="small num counts">{#each [true, false] as w (w)}<span><span class="muted">{s.def.sides[w ? 'white' : 'black']}:</span> sviste {count(w, '??')}, errori {count(w, '?')}, imprecisioni {count(w, '?!')}</span>{/each}</p>{/if}
+    {#if values.size > 1}<p class="small num counts">{#each [true, false] as w (w)}<span><span class="muted">{tx(s.def.sides[w ? 'white' : 'black'])}:</span> {t('BLUNDERS_MISTAKES_B_INACCURACIES_C', { a: count(w, '??'), b: count(w, '?'), c: count(w, '?!') })}</span>{/each}</p>{/if}
     <div class="do">
     {#if s.reviewing}
-      <span class="muted num">{s.review.size}/{s.reviewTotal}</span><button onclick={() => s.stopReview()}>Ferma</button>
+      <span class="muted num">{s.review.size}/{s.reviewTotal}</span><button onclick={() => s.stopReview()}>{t('STOP')}</button>
     {:else}
-      <select bind:value={depth} aria-label="Accuratezza"><option value={100_000}>Rapida</option><option value={400_000}>Normale</option><option value={2_000_000}>Profonda</option></select>
-      <button class:primary={!s.review.size} disabled={line.length < 2 || !s.hasAux} onclick={() => s.startReview(depth)}>{s.review.size ? 'Rianalizza' : 'Analizza partita'}</button>
+      <select bind:value={depth} aria-label={t('ACCURACY')}><option value={100_000}>{t('QUICK')}</option><option value={400_000}>{t('NORMAL')}</option><option value={2_000_000}>{t('DEEP')}</option></select>
+      <button class:primary={!s.review.size} disabled={line.length < 2 || !s.hasAux} onclick={() => s.startReview(depth)}>{t(s.review.size ? 'ANALYSE_AGAIN' : 'ANALYSE_GAME')}</button>
     {/if}
     </div>
   </header>
   {#if values.size > 1}
-    {#if stale}<p class="muted small">La linea principale è cambiata: il grafico si riferisce a quella analizzata.</p>{/if}
+    {#if stale}<p class="muted small">{t('MAIN_LINE_HAS_CHANGED_CHART')}</p>{/if}
     <div class="plot" bind:clientWidth={W}>
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-      <svg width={W} height={H} role="img" aria-label="Probabilità di vittoria del {s.def.sides.white.toLowerCase()} mossa per mossa"
+      <svg width={W} height={H} role="img" aria-label={t('WINNING_CHANCES_FOR_WHITE_MOVE', { white: tx(s.def.sides.white) })}
         onpointermove={e => (hover = idx(e))} onpointerleave={() => (hover = null)} onclick={e => s.go(line[idx(e)])}>
         <rect width={W} height={H} class="black" /><path d={area} class="white" />
         <line x1="0" x2={W} y1={H / 2} y2={H / 2} class="mid" />

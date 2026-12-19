@@ -9,12 +9,12 @@ import { fromEngine, toEngine, type Talk } from '../shared/games/dialect.ts';
 import type { ClientMsg, ServerMsg } from '../shared/types.ts';
 import { fake, logOf, START, tmp, until } from './support/util.ts';
 
-// Re in b1 fra le torri a1 e h1: l'arrocco lungo è "re prende a1" (b1c1 è una mossa normale del re), quello corto "re prende h1".
+// King on b1 between the rooks on a1 and h1: long castling is "king takes a1" (b1c1 is a normal king move), short castling "king takes h1".
 const RKR = 'rk5r/pppppppp/8/8/8/8/PPPPPPPP/RK5R w KQkq - 0 1';
-// Torri in a e g: 960 finché c'è l'arrocco con la torre in g; senza, torna una posizione normale (e1c1).
+// Rooks on a and g: 960 while castling with the g rook is possible; without it, a normal position again (e1c1).
 const AG = 'r3k1r1/pppppppp/8/8/8/8/PPPPPPPP/R3K1R1 w KQkq - 0 1';
 
-test('Fischer Random: 960 posizioni diverse, numerate come di consueto (518 = la normale)', () => {
+test('Fischer Random: 960 different positions, numbered as usual (518 = the normal one)', () => {
   assert.equal(chess960Start(518), START);
   assert.equal(chess960Start(0).split('/')[0], 'bbqnnrkr');
   assert.equal(chess960Start(959).split('/')[0], 'rkrnnqbb');
@@ -24,20 +24,20 @@ test('Fischer Random: 960 posizioni diverse, numerate come di consueto (518 = la
     rows.add(row);
     const b = [...row].flatMap((c, i) => (c === 'b' ? [i % 2] : []));
     assert.notEqual(b[0], b[1], `alfieri su colori diversi: ${n}`);
-    assert.match(row, /^[^k]*r[^k]*k[^k]*r[^k]*$/, `re fra le torri: ${n}`);
-    assert.equal(chess.fen(fen), fen, 'FEN valida e già in forma standard');
+    assert.match(row, /^[^k]*r[^k]*k[^k]*r[^k]*$/, `king between the rooks: ${n}`);
+    assert.equal(chess.fen(fen), fen, 'valid FEN, already in standard form');
     assert.equal(chess960Number(fen), n);
   }
   assert.equal(rows.size, 960);
   for (const bad of [-1, 960, 1.5]) assert.throws(() => chess960Start(bad));
-  // A caso: mai la 518, e tutte le altre possibili.
+  // At random: never 518, and all the others possible.
   assert.deepEqual([random960(() => 0), random960(() => 517.5 / 959), random960(() => 518 / 959), random960(() => 0.99999)], [0, 517, 519, 959]);
   assert.equal(chess960Number('rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1'), null);
 });
 
-test('Fischer Random: quali posizioni lo sono, e l\'arrocco si fa portando il re sulla torre', () => {
+test('Fischer Random: which positions are, and castling is done by moving the king onto the rook', () => {
   assert.ok(!is960(posOf(START)) && is960(posOf(chess960Start(0))) && is960(posOf(RKR)));
-  assert.ok(!is960(posOf('rk5r/8/8/8/8/8/8/RK5R w - - 0 1')), 'senza diritti di arrocco non conta');
+  assert.ok(!is960(posOf('rk5r/8/8/8/8/8/8/RK5R w - - 0 1')), 'without castling rights it does not count');
   const long = chess.play(RKR, 'b1a1')!, short = chess.play(RKR, 'b1h1')!, step = chess.play(RKR, 'b1c1')!;
   assert.deepEqual([long.uci, long.san, long.fen.split(' ')[0].split('/')[7]], ['b1a1', 'O-O-O', '2KR3R']);
   assert.deepEqual([short.uci, short.san, short.fen.split(' ')[0].split('/')[7]], ['b1h1', 'O-O', 'R4RK1']);
@@ -45,15 +45,15 @@ test('Fischer Random: quali posizioni lo sono, e l\'arrocco si fa portando il re
   assert.equal(chess.play(RKR, 'b1g1'), null);
   assert.deepEqual(chess.dests(RKR).get('b1')!.sort(), ['a1', 'c1', 'h1']);
   assert.equal(chess.fromSan(RKR, 'O-O'), 'b1h1'); assert.equal(chess.fromSan(RKR, 'O-O-O'), 'b1a1');
-  // Negli scacchi normali non cambia nulla: e1g1, e il re può anche andare sulla torre.
+  // In normal chess nothing changes: e1g1, and the king may also go onto the rook.
   assert.equal(chess.play('r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1', 'e1h1')!.uci, 'e1g1');
-  // Persa la torre in g, l'arrocco rimasto è normale: si torna a e1c1.
+  // With the g rook gone, the castling left is normal: back to e1c1.
   const ag = chess.play(chess.play(AG, 'g1f1')!.fen, 'g8f8')!.fen;
   assert.ok(is960(posOf(AG)) && !is960(posOf(ag)));
   assert.equal(chess.play(ag, 'e1a1')!.uci, 'e1c1');
 });
 
-test('Fischer Random nel PGN: Variant "Chess960" con la FEN, e si rilegge', () => {
+test('Fischer Random in PGN: Variant "Chess960" with the FEN, and it reads back', () => {
   const start = chess960Start(0);
   const text = chess.writeGame({ headers: new Map(), start, moves: [{ san: 'g4', children: [] }] });
   assert.match(text, /\[Variant "Chess960"\]/); assert.match(text, /\[FEN "bbqnnrkr\/pppppppp\/8\/8\/8\/8\/PPPPPPPP\/BBQNNRKR w KQkq - 0 1"\]/);
@@ -64,10 +64,10 @@ test('Fischer Random nel PGN: Variant "Chess960" con la FEN, e si rilegge', () =
   assert.equal(chess.fromSan(h.start!, h.moves[0].san), 'b1h1');
 });
 
-test('motori di scacchi e Fischer Random: UCI_Chess960 acceso solo quando serve, arrocco "re prende torre" in entrata e in uscita', () => {
+test('chess engines and Fischer Random: UCI_Chess960 on only when needed, castling "king takes rook" in and out', () => {
   const talk: Talk = {};
   assert.equal(toEngine(undefined, `position fen ${START} moves e2e4`, talk), `position fen ${START} moves e2e4`);
-  // e1c1 dell'app (posizione ormai normale) → e1a1 per il motore, che è in modo 960 per tutta la partita.
+  // The app's e1c1 (a position normal by now) → e1a1 for the engine, which stays in 960 mode for the whole game.
   assert.equal(toEngine(undefined, `position fen ${AG} moves g1f1 g8f8 e1c1`, talk),
     `setoption name UCI_Chess960 value true\nposition fen ${AG} moves g1f1 g8f8 e1a1`);
   assert.equal(fromEngine(undefined, 'bestmove e8a8 ponder f1g1', talk), 'bestmove e8c8 ponder f1g1');
@@ -76,7 +76,7 @@ test('motori di scacchi e Fischer Random: UCI_Chess960 acceso solo quando serve,
   assert.equal(toEngine(undefined, 'go movetime 100', talk), 'go movetime 100');
   assert.equal(toEngine(undefined, `position fen ${START}`, talk), `setoption name UCI_Chess960 value false\nposition fen ${START}`);
   assert.equal(fromEngine(undefined, 'bestmove e1g1', talk), 'bestmove e1g1');
-  // Gli altri giochi non si toccano.
+  // The other games are not touched.
   const xq: Talk = {};
   assert.equal(toEngine({ variant: 'xiangqi' }, `position fen ${AG}`, xq), `position fen ${AG}`);
 });
@@ -93,12 +93,12 @@ function setup(...entries: Omit<Entry, 'slot'>[]) {
     s.receive({ t: 'analyse', job, fen: START, moves: [], engines: entries.map(e => e.id), multipv: 3, movetime: 200, ...o });
   return { s, all, wait, analyse };
 }
-/** Ogni mossa è legale e scritta come la scrive l'app. */
+/** Every move is legal and written as the app writes it. */
 const canonical = (fen: string, pv: string[]) => { for (const u of pv) { const st = chess.play(fen, u); if (!st || st.uci !== u) return false; fen = st.fen; } return true; };
 
-test('analisi, minaccia e partita contro il computer in una posizione 960, con un motore severo come Stockfish', async () => {
+test('analysis, threat and game against the computer in a 960 position, with an engine as strict as Stockfish', async () => {
   const log = join(tmp(), 'l'), t = setup(fake('sf', 'Stockfish 19', '--log', log));
-  // Il Nero può arroccare in tutti e due i modi: il motore deve vederlo scritto "re prende torre".
+  // Black can castle both ways: the engine must see it written "king takes rook".
   const moves = ['g1f1', 'g8f8', 'e1c1'], after = moves.reduce((f, u) => chess.play(f, u)!.fen, AG);
   t.analyse(1, { fen: AG, moves });
   await t.wait('status', m => m.job === 1 && m.status === 'done');

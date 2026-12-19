@@ -3,11 +3,12 @@ import { parseRawPgn } from './pgn.ts';
 import { ff, withBoard } from './ffish.ts';
 import type { Board } from 'ffish-es6';
 import type { Ending, GameRecord, RecordNode, Rules, Side } from './types.ts';
+import { t } from '../i18n.ts';
 
 /**
- * Xiangqi con le regole di Fairy-Stockfish (ffish). Case da a1 a i10, il Rosso in basso e muove per primo.
- * Le mosse fra programmi si scrivono come le scrive Fairy-Stockfish (h3e3); chi conta le traverse da 0, come
- * Pikafish, viene tradotto al confine col motore.
+ * Xiangqi with Fairy-Stockfish's rules (ffish). Squares from a1 to i10, Red at the bottom and moving first.
+ * Moves between programs are written as Fairy-Stockfish writes them (h3e3); engines that count ranks from 0, like
+ * Pikafish, are translated at the engine boundary.
  */
 const V = 'xiangqi';
 export const XIANGQI_START = 'rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C5C1/9/RNBAKABNR w - - 0 1';
@@ -17,23 +18,23 @@ const turnOf = (fen: string): Side => (fen.split(' ')[1] === 'b' ? 'black' : 'wh
 
 function valid(fen: string): string {
   const f = ff();
-  // ffish accetta anche scacchiere con un numero sbagliato di traverse: le contiamo noi.
-  if (fen.split(' ')[0].split('/').length !== 10 || f.validateFen(fen, V) !== 1) throw new Error('posizione di xiangqi non valida');
+  // ffish also accepts boards with a wrong number of ranks: we count them ourselves.
+  if (fen.split(' ')[0].split('/').length !== 10 || f.validateFen(fen, V) !== 1) throw new Error(t('INVALID_XIANGQI_POSITION'));
   return withBoard(V, fen, b => b.fen());
 }
 const legal = (b: Board) => (b.legalMoves() || '').split(' ').filter(Boolean);
 
-/** Fine decisa dalla sola posizione. In xiangqi chi non può muovere perde, anche senza scacco. */
+/** End decided by the position alone. In xiangqi the side that cannot move loses, even without check. */
 function positionEnd(b: Board, turn: Side): Ending | null {
-  if (!legal(b).length) return { winner: other(turn), why: b.isCheck() ? 'Scacco matto' : 'Nessuna mossa possibile: perde chi deve muovere' };
-  if (b.isInsufficientMaterial()) return { winner: null, why: 'Materiale insufficiente per dare matto' };
+  if (!legal(b).length) return { winner: other(turn), why: b.isCheck() ? 'CHECKMATE' : 'NO_LEGAL_MOVE_SIDE_TO_MOVE' };
+  if (b.isInsufficientMaterial()) return { winner: null, why: 'INSUFFICIENT_MATERIAL_TO_MATE' };
   return null;
 }
 
 export const xiangqi: Rules = {
   id: 'xiangqi',
   start: XIANGQI_START,
-  isFen: t => /^[\w/]+ [wb]( |$)/.test(t) && !t.includes('\n') && t.split(' ')[0].split('/').length === 10,
+  isFen: text => /^[\w/]+ [wb]( |$)/.test(text) && !text.includes('\n') && text.split(' ')[0].split('/').length === 10,
   fen: valid,
   turn: turnOf,
   ply(fen) {
@@ -71,11 +72,11 @@ export const xiangqi: Rules = {
       if (end || !b.isGameOver(true)) return end;
       const r = b.result(true);
       const winner: Side | null = r === '1-0' ? 'white' : r === '0-1' ? 'black' : null;
-      // Ripetizioni: in xiangqi chi ripete dando scacco perpetuo perde; altrimenti è patta.
+      // Repetitions: in xiangqi whoever repeats giving perpetual check loses; otherwise it is a draw.
       const key = (f: string) => f.split(' ').slice(0, 2).join(' ');
       const repeated = fens.filter(f => key(f) === key(last)).length >= 3;
-      if (winner) return { winner, why: 'Ripetizione vietata (scacco o minaccia perpetua)' };
-      return { winner: null, why: repeated ? 'Tripla ripetizione' : 'Troppe mosse senza catture' };
+      if (winner) return { winner, why: 'FORBIDDEN_REPETITION_PERPETUAL_CHECK_OR' };
+      return { winner: null, why: repeated ? 'THREEFOLD_REPETITION' : 'TOO_MANY_MOVES_WITHOUT_CAPTURES' };
     });
   },
   passTurn: fen => fen.replace(/ ([wb]) /, (_, c) => (c === 'w' ? ' b ' : ' w ')),
@@ -90,7 +91,7 @@ export const xiangqi: Rules = {
   },
   readGames: text => parseRawPgn(text).filter(g => g.moves.length || g.headers.has('FEN')).map(g => {
     let start: string | null = null;
-    try { start = valid(g.headers.get('FEN') ?? XIANGQI_START); } catch { /* FEN non valida */ }
+    try { start = valid(g.headers.get('FEN') ?? XIANGQI_START); } catch { /* invalid FEN */ }
     return { headers: g.headers, start, moves: g.moves };
   }),
   writeGame(g) {

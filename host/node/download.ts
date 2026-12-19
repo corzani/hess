@@ -9,16 +9,17 @@ import { createGunzip } from 'node:zlib';
 import * as tar from 'tar';
 import yauzl from 'yauzl';
 import { chooseExe } from '../../core/catalog.ts';
+import { t } from '../../shared/i18n.ts';
 
 const STALL_MS = 30_000;
 
-/** Scarica in streaming. Se è dato uno SHA-256 atteso, un file diverso non viene accettato. */
+/** Downloads as a stream. If an expected SHA-256 is given, a different file is not accepted. */
 export async function download(url: string, dest: string, o: { sha256?: string; signal: AbortSignal; progress(done: number, total: number): void }): Promise<void> {
   const stall = new AbortController();
   let timer = setTimeout(() => stall.abort(), STALL_MS);
   try {
     const res = await fetch(url, { signal: AbortSignal.any([o.signal, stall.signal]), headers: { 'user-agent': 'chess-gui', 'accept-encoding': 'identity' } });
-    if (!res.ok || !res.body) throw new Error(`il server ha risposto ${res.status}`);
+    if (!res.ok || !res.body) throw new Error(t('SERVER_ANSWERED_STATUS', { status: res.status }));
     const total = Number(res.headers.get('content-length')) || 0;
     const hash = createHash('sha256');
     let done = 0;
@@ -27,10 +28,10 @@ export async function download(url: string, dest: string, o: { sha256?: string; 
       hash.update(c); done += c.length; o.progress(done, total); cb(null, c);
     } });
     await pipeline(Readable.fromWeb(res.body as import('node:stream/web').ReadableStream), meter, createWriteStream(dest));
-    if (total && done !== total) throw new Error('download incompleto');
-    if (o.sha256 && hash.digest('hex') !== o.sha256.toLowerCase()) throw new Error('il file scaricato non corrisponde alla firma SHA-256 pubblicata: scartato');
+    if (total && done !== total) throw new Error(t('INCOMPLETE_DOWNLOAD'));
+    if (o.sha256 && hash.digest('hex') !== o.sha256.toLowerCase()) throw new Error(t('DOWNLOADED_FILE_DOES_NOT_MATCH'));
   } catch (e) {
-    if (stall.signal.aborted && !o.signal.aborted) throw new Error('la connessione si è fermata');
+    if (stall.signal.aborted && !o.signal.aborted) throw new Error(t('CONNECTION_STALLED'));
     throw e;
   } finally { clearTimeout(timer); }
 }
@@ -39,8 +40,8 @@ function unzip(file: string, dir: string): Promise<void> {
   return new Promise((ok, ko) => yauzl.open(file, { lazyEntries: true }, (err, zip) => {
     if (err) return ko(err);
     zip.on('error', ko).on('end', ok).on('entry', (e: yauzl.Entry) => {
-      const out = resolve(dir, e.fileName); // yauzl rifiuta già ".." e percorsi assoluti
-      if (!out.startsWith(resolve(dir) + sep)) return ko(new Error('archivio non valido'));
+      const out = resolve(dir, e.fileName); // yauzl already rejects ".." and absolute paths
+      if (!out.startsWith(resolve(dir) + sep)) return ko(new Error(t('INVALID_ARCHIVE')));
       if (e.fileName.endsWith('/')) { mkdir(out, { recursive: true }).then(() => zip.readEntry(), ko); return; }
       zip.openReadStream(e, (er, rs) => {
         if (er) return ko(er);
@@ -51,15 +52,15 @@ function unzip(file: string, dir: string): Promise<void> {
   }));
 }
 
-/** 7-Zip in WebAssembly, tutto in memoria: sul disco finiscono solo file normali dentro la cartella. */
+/** 7-Zip in WebAssembly, all in memory: only plain files inside the folder reach the disk. */
 async function un7z(file: string, dir: string): Promise<void> {
   const req = createRequire(import.meta.url);
   const SevenZip = (await import('7z-wasm')).default;
-  // Emscripten scrive il codice d'uscita di 7-Zip in quello di Node: lo si prende e si rimette com'era.
+  // Emscripten writes 7-Zip's exit code into Node's: take it and put it back as it was.
   let code = 0;
   const z = await SevenZip({
     wasmBinary: (await readFile(req.resolve('7z-wasm/7zz.wasm'))).buffer as ArrayBuffer,
-    print: () => {}, printErr: () => {}, quit: c => { code = c; throw new Error('fine'); },
+    print: () => {}, printErr: () => {}, quit: c => { code = c; throw new Error('exit'); },
   });
   z.FS.writeFile('/a.7z', await readFile(file));
   z.FS.mkdir('/out');
@@ -75,16 +76,16 @@ async function un7z(file: string, dir: string): Promise<void> {
     }
   };
   walk('/out', '');
-  if (code || !files.length) throw new Error('archivio non valido');
+  if (code || !files.length) throw new Error(t('INVALID_ARCHIVE'));
   for (const [rel, data] of files) {
     const out = resolve(dir, rel);
-    if (!out.startsWith(resolve(dir) + sep)) throw new Error('archivio non valido');
+    if (!out.startsWith(resolve(dir) + sep)) throw new Error(t('INVALID_ARCHIVE'));
     await mkdir(dirname(out), { recursive: true });
     await writeFile(out, data);
   }
 }
 
-/** Estrae (o copia, se è già un eseguibile) e restituisce il percorso dell'eseguibile. */
+/** Extracts (or copies, if it is already an executable) and returns the executable's path. */
 export async function unpack(file: string, assetName: string, dir: string, exe: RegExp, windows: boolean): Promise<string> {
   await mkdir(dir, { recursive: true });
   if (assetName.endsWith('.zip')) await unzip(file, dir);
@@ -97,11 +98,11 @@ export async function unpack(file: string, assetName: string, dir: string, exe: 
   return hit;
 }
 
-/** Una rete lc0 è un protobuf compresso con un numero magico: si controllano entrambi fino in fondo (CRC incluso). */
+/** An lc0 net is a compressed protobuf with a magic number: both are checked all the way (CRC included). */
 export async function checkNet(file: string): Promise<void> {
   let head = Buffer.alloc(0);
   try {
     await pipeline(createReadStream(file), createGunzip(), new Writable({ write(c: Buffer, _e, cb) { if (head.length < 5) head = Buffer.concat([head, c]).subarray(0, 5); cb(); } }));
-  } catch { throw new Error('il file della rete è danneggiato'); }
-  if (!head.equals(Buffer.from([0x0d, 0xc0, 0x01, 0x00, 0x00]))) throw new Error('il file scaricato non è una rete Leela');
+  } catch { throw new Error(t('NET_FILE_IS_DAMAGED')); }
+  if (!head.equals(Buffer.from([0x0d, 0xc0, 0x01, 0x00, 0x00]))) throw new Error(t('DOWNLOADED_FILE_IS_NOT_LEELA'));
 }

@@ -11,20 +11,20 @@ import { FAKE, START, logOf, tmp, until } from './support/util.ts';
 const bin = new URL('../engines/stockfish-19', import.meta.url).pathname;
 const opt = { skip: !existsSync(bin), timeout: 20000 };
 
-test('chiudere il motore ausiliario in qualunque momento non dà errori strani', opt, async () => {
+test('closing the auxiliary engine at any moment gives no strange errors', opt, async () => {
   for (const ms of [0, 5, 60, 250, 500, 700]) {
     const a = new AuxEngine(bin, [], 1), r = a.search(START, [], false, 50_000_000);
     setTimeout(() => a.dispose(), ms);
     await assert.rejects(r, Cancelled);
   }
 });
-test('chiuso a metà ricerca: la risposta tronca che arriva in extremis viene scartata', async () => {
+test('closed mid-search: the truncated answer arriving at the last moment is discarded', async () => {
   const log = join(tmp(), 'log'), a = new AuxEngine(process.execPath, [FAKE, '--last-word', '--log', log], 1);
   const r = a.enqueue(p => p.request('go infinite', l => l.startsWith('bestmove'))); r.catch(() => {});
   await until(() => logOf(log).includes('go infinite'), 'ricerca avviata'); a.dispose();
   await assert.rejects(r, Cancelled);
 });
-test('Stockfish sostituito mentre risponde: la risposta arriva comunque, senza errori', opt, async () => {
+test('Stockfish replaced while answering: the answer still arrives, without errors', opt, async () => {
   const reg = new Registry(tmp()), mgr = new Manager(reg);
   reg.put({ id: 'stockfish', name: 'SF', path: bin, stockfish: true });
   const got: ServerMsg[] = [];

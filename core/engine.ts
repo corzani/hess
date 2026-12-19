@@ -14,7 +14,7 @@ export interface Events {
 
 const FLUSH_MS = 80;
 
-/** Analisi interrompibile: conta sempre e solo l'ultimo job richiesto. */
+/** Interruptible analysis: only the last requested job ever counts. */
 export class AnalysisEngine {
   caps = { multipv: false, wdl: false };
   private proc: UciProcess | null = null;
@@ -42,7 +42,7 @@ export class AnalysisEngine {
   }
   stop() { this.next = null; this.token++; this.interrupt(); }
   dispose() { this.disposed = true; this.next = null; this.token++; this.proc?.kill(); this.proc = null; }
-  /** Reckless ignora uno stop che arriva subito dopo il go: si insiste finché non risponde. */
+  /** Reckless ignores a stop that arrives right after go: keep insisting until it answers. */
   private interrupt() {
     if (!this.searching || this.stopTimer) return;
     this.proc?.send('stop');
@@ -85,7 +85,7 @@ export class AnalysisEngine {
       this.applied = key;
     }
     await p.ready();
-    if (token !== this.token) return; // superato o fermato mentre il motore si preparava
+    if (token !== this.token) return; // superseded or stopped while the engine was getting ready
 
     const tr = new Tracker(job.black);
     let timer: NodeJS.Timeout | null = null;
@@ -97,7 +97,7 @@ export class AnalysisEngine {
     this.searching = true;
     this.ev.status(job.id, 'searching');
     try {
-      // A nodi fissi (Maia) l'albero della ricerca precedente falserebbe la scelta: si riparte da zero.
+      // With fixed nodes (Maia) the previous search tree would skew the choice: start from scratch.
       if (job.nodes) p.send('ucinewgame');
       p.send(`position fen ${job.fen}${job.moves.length ? ' moves ' + job.moves.join(' ') : ''}`);
       const limit = job.nodes ? `nodes ${job.nodes}` : job.movetime === null ? 'infinite' : `movetime ${job.movetime}`;

@@ -1,10 +1,12 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 
 import { fromEngine, toEngine, type Dialect, type Talk } from '../../shared/games/dialect.ts';
+import { fromRust } from './sys.ts';
+import { t } from '../../shared/i18n.ts';
 
 type Event = { lines: string[] } | { exit: string };
 
-/** Stessa interfaccia di host/node/process.ts, ma il processo lo tiene Rust. */
+/** Same interface as host/node/process.ts, but Rust holds the process. */
 export class UciProcess {
   readonly options = new Set<string>();
   dead = false;
@@ -21,14 +23,14 @@ export class UciProcess {
     this.dialect = dialect;
     const ch = new Channel<Event>();
     ch.onmessage = e => {
-      if ('exit' in e) return this.die(e.exit);
+      if ('exit' in e) return this.die(fromRust(e.exit));
       for (const raw of e.lines) {
         const l = fromEngine(this.dialect, raw, this.talk);
         if (l.startsWith('option name ')) this.options.add(l.slice(12).split(' type ')[0]);
         for (const f of [...this.listeners]) f(l);
       }
     };
-    this.id = invoke<number>('engine_start', { path, args, on: ch }).catch(e => { this.die(String(e)); return null; });
+    this.id = invoke<number>('engine_start', { path, args, on: ch }).catch(e => { this.die(fromRust(String(e))); return null; });
   }
   private die(why: string) {
     if (this.dead) return;
@@ -36,7 +38,7 @@ export class UciProcess {
     for (const f of [...this.exitListeners]) f();
   }
 
-  /** Due invoke in volo possono arrivare in ordine inverso: si spedisce un blocco per volta. */
+  /** Two invokes in flight may arrive in reverse order: one block is sent at a time. */
   send(cmd: string) {
     const out = toEngine(this.dialect, cmd, this.talk);
     if (this.dead || !out) return;
@@ -60,7 +62,7 @@ export class UciProcess {
       const done = (err?: Error) => { off(); offExit(); clearTimeout(timer); if (err) fail(err); else ok(lines); };
       const off = this.onLine(l => { lines.push(l); if (until(l)) done(); });
       const offExit = this.onExit(() => done(new Error(this.exitReason)));
-      const timer = setTimeout(() => done(new Error(`nessuna risposta a "${cmd.split('\n')[0]}"`)), timeoutMs);
+      const timer = setTimeout(() => done(new Error(t('NO_ANSWER_TO_CMD', { cmd: cmd.split('\n')[0] }))), timeoutMs);
       this.send(cmd);
     });
   }
@@ -69,6 +71,6 @@ export class UciProcess {
     if (this.dialect?.variant) this.setOption('UCI_Variant', this.dialect.variant);
   }
   ready() { return this.request('isready', l => l.trim() === 'readyok', 180_000); }
-  /** Rust manda "quit" e, se dopo mezzo secondo è ancora vivo, lo chiude. */
+  /** Rust sends "quit" and, if it is still alive after half a second, kills it. */
   kill() { void this.id.then(id => { if (id !== null && !this.dead) void invoke('engine_stop', { id }); }); }
 }

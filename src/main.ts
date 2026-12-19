@@ -1,3 +1,4 @@
+import './lang.ts';
 import { mount } from 'svelte';
 import 'chessground/assets/chessground.base.css';
 import 'chessground/assets/chessground.cburnett.css';

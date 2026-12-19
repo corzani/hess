@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Scacchiera di analisi",
+  "productName": "Analysis Board",
   "mainBinaryName": "chess-gui",
   "version": "0.1.0",
   "identifier": "it.chessgui.app",
@@ -11,6 +11,6 @@
   },
   "bundle": {
     "active": true, "targets": ["deb", "rpm"], "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.png"],
-    "category": "Game", "shortDescription": "Scacchiera di analisi con più motori", "license": "GPL-3.0-or-later"
+    "category": "Game", "shortDescription": "Analysis board with several engines", "license": "GPL-3.0-or-later"
   }
 }

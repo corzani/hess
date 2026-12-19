@@ -1,28 +1,29 @@
-/** Cosa si può installare e da dove. Solo fonti ufficiali dei rispettivi progetti. */
+/** What can be installed and from where. Only the projects' own official sources. Texts are English keys, translated when sent. */
 import { LICHESS } from '../shared/games/lichess.ts';
 import { FAIRY } from '../shared/games/fairy.ts';
 import type { Dialect } from '../shared/games/dialect.ts';
 import type { GameId } from '../shared/games/types.ts';
-export interface CpuTarget { platform: string; arch: string; /** null = sconosciute (Windows, macOS): si prova e si collauda */ flags: Set<string> | null }
+import { t, tx, type Key } from '../shared/i18n.ts';
+export interface CpuTarget { platform: string; arch: string; /** null = unknown (Windows, macOS): try and test */ flags: Set<string> | null }
 interface Variant { re: RegExp; needs?: string[] }
-export interface Build { id: string; label: string; /** "linux-x64" → varianti, dalla più veloce alla più compatibile */ assets: Record<string, Variant[]> }
+export interface Build { id: string; label: Key | ''; /** "linux-x64" → variants, from the fastest to the most compatible */ assets: Record<string, Variant[]> }
 export interface CatalogEngine {
-  id: string; name: string; about: string; repo: string; license: string;
-  /** usa reti esterne: da solo non gioca */
+  id: string; name: string; about: Key; repo: string; license: string;
+  /** uses external nets: it does not play alone */
   nets?: true;
-  /** nome dell'eseguibile dentro l'archivio; per sistema ("linux-x64") se l'archivio li contiene tutti */
+  /** name of the executable inside the archive; per system ("linux-x64") if the archive holds them all */
   exe: RegExp | Record<string, RegExp>;
-  /** il gioco; assente = scacchi */
+  /** the game; absent = chess */
   game?: GameId;
-  /** come parla, se non come l'app */
+  /** how it talks, when not like the app */
   dialect?: Dialect;
   builds: Build[];
-  unsupported?: Record<string, string>;
-  /** Lo stesso programma di un'altra voce (Fairy-Stockfish per più giochi): un solo file, scaricato una volta,
-   *  installato per tutte le voci insieme; versioni provate e aggiornamenti sono quelli dell'altra voce. */
+  unsupported?: Record<string, Key>;
+  /** The same program as another entry (Fairy-Stockfish for several games): one file, downloaded once,
+   *  installed for all entries together; tested versions and updates are the other entry's. */
   same?: string;
 }
-/** Le voci che usano lo stesso file di c, c compresa. */
+/** The entries that use the same file as c, c included. */
 export const siblings = (c: CatalogEngine) => ENGINES.filter(x => (x.same ?? x.id) === (c.same ?? c.id));
 
 const A512 = ['avx512f', 'avx512bw', 'avx512vl', 'avx512dq'];
@@ -35,7 +36,7 @@ const FAIRY_BUILDS = auto({
 export const ENGINES: CatalogEngine[] = [
   {
     id: 'stockfish', name: 'Stockfish', repo: 'official-stockfish/Stockfish', license: 'GPL-3.0', exe: /^stockfish[^/]*$/,
-    about: 'Il più forte. Serve anche per controprova, minaccia, valore dei pezzi e revisione.',
+    about: 'STRONGEST_ALSO_USED_FOR_CROSS',
     builds: auto({
       'linux-x64': [{ re: /^stockfish-linux-x86-64-universal\.tar\.gz$/ }], 'linux-arm64': [{ re: /^stockfish-linux-arm64-universal\.tar\.gz$/ }],
       'win32-x64': [{ re: /^stockfish-windows-x86-64-universal\.zip$/ }], 'win32-arm64': [{ re: /^stockfish-windows-arm64-universal\.zip$/ }],
@@ -44,17 +45,17 @@ export const ENGINES: CatalogEngine[] = [
   },
   {
     id: 'lc0', name: 'Leela Chess Zero', repo: 'LeelaChessZero/lc0', license: 'GPL-3.0', exe: /^lc0(\.exe|-v[^/]*-macos[^/]*)?$/, nets: true,
-    about: 'Rete neurale e ricerca ad albero, come AlphaZero. Ragiona in modo molto diverso dagli altri.',
+    about: 'NEURAL_NET_AND_TREE_SEARCH',
     builds: [
-      { id: 'cpu', label: 'CPU (qualsiasi computer)', assets: {
+      { id: 'cpu', label: 'CPU_ANY_COMPUTER', assets: {
         'win32-x64': [{ re: /^lc0-v[\d.]+-windows-cpu-dnnl\.zip$/ }], 'darwin-arm64': [{ re: /^lc0-v[\d.]+-macos_[\d.]+$/ }], 'darwin-x64': [{ re: /^lc0-v[\d.]+-macos_[\d.]+$/ }] } },
-      { id: 'cuda', label: 'Scheda NVIDIA (molto più veloce)', assets: { 'win32-x64': [{ re: /^lc0-v[\d.]+-windows-gpu-nvidia-cuda12\.zip$/ }] } },
+      { id: 'cuda', label: 'NVIDIA_CARD_MUCH_FASTER', assets: { 'win32-x64': [{ re: /^lc0-v[\d.]+-windows-gpu-nvidia-cuda12\.zip$/ }] } },
     ],
-    unsupported: { linux: 'Il progetto Leela non pubblica un eseguibile per Linux. Se ne hai uno (compilato o dalla tua distribuzione), indicalo qui: le reti si scaricano comunque dall\'app.' },
+    unsupported: { linux: 'LEELA_PROJECT_DOES_NOT_PUBLISH' },
   },
   {
     id: 'stormphrax', name: 'Stormphrax', repo: 'Ciekce/Stormphrax', license: 'GPL-3.0', exe: /^stormphrax/,
-    about: 'Tra i più forti, con probabilità di vittoria.',
+    about: 'AMONG_STRONGEST_WITH_WINNING_CHANCES',
     builds: auto({
       'linux-x64': [{ re: /^stormphrax-[\d.]+-avx512$/, needs: A512 }, { re: /^stormphrax-[\d.]+-avx2-bmi2$/, needs: ['avx2', 'bmi2'] }, { re: /^stormphrax-[\d.]+-zen2$/, needs: ['avx2'] }],
       'win32-x64': [{ re: /^stormphrax-[\d.]+-avx2-bmi2\.exe$/ }, { re: /^stormphrax-[\d.]+-zen2\.exe$/ }],
@@ -63,7 +64,7 @@ export const ENGINES: CatalogEngine[] = [
   },
   {
     id: 'plentychess', name: 'PlentyChess', repo: 'Yoshie2000/PlentyChess', license: 'GPL-3.0', exe: /^PlentyChess/i,
-    about: 'Tra i più forti, gira anche su CPU vecchie.',
+    about: 'AMONG_STRONGEST_RUNS_ON_OLD',
     builds: auto({
       'linux-x64': [{ re: /-linux-avx512$/, needs: A512 }, { re: /-linux-bmi2$/, needs: ['avx2', 'bmi2'] }, { re: /-linux-avx2$/, needs: ['avx2'] }, { re: /-linux-ssse3$/, needs: ['ssse3'] }, { re: /-linux-generic$/ }],
       'linux-arm64': [{ re: /-linux-neon$/ }],
@@ -73,7 +74,7 @@ export const ENGINES: CatalogEngine[] = [
   },
   {
     id: 'viridithas', name: 'Viridithas', repo: 'cosmobobak/viridithas', license: 'MIT', exe: /^viridithas/,
-    about: 'Stile proprio e probabilità di vittoria. Calcola una sola linea.',
+    about: 'ITS_OWN_STYLE_AND_WINNING',
     builds: auto({
       'linux-x64': [{ re: /-linux-x86-64-v4$/, needs: A512 }, { re: /-linux-x86-64-v3$/, needs: ['avx2', 'bmi2'] }], 'linux-arm64': [{ re: /-linux-aarch64-generic$/ }],
       'win32-x64': [{ re: /-win-x86-64-v3\.exe$/ }], 'darwin-arm64': [{ re: /-macos-aarch64$/ }],
@@ -81,7 +82,7 @@ export const ENGINES: CatalogEngine[] = [
   },
   {
     id: 'reckless', name: 'Reckless', repo: 'codedeliveryservice/Reckless', license: 'AGPL-3.0', exe: /^reckless/i,
-    about: 'Motore recente scritto in Rust, tra i più forti.',
+    about: 'RECENT_ENGINE_WRITTEN_IN_RUST',
     builds: auto({
       'linux-x64': [{ re: /-linux-avx512$/, needs: A512 }, { re: /-linux-avx2$/, needs: ['avx2'] }, { re: /-linux-generic$/ }],
       'win32-x64': [{ re: /-windows-avx2\.exe$/ }, { re: /-windows-generic\.exe$/ }], 'darwin-arm64': [{ re: /-macos$/ }], 'darwin-x64': [{ re: /-macos$/ }],
@@ -89,61 +90,61 @@ export const ENGINES: CatalogEngine[] = [
   },
   {
     id: 'berserk', name: 'Berserk', repo: 'jhonnold/berserk', license: 'GPL-3.0', exe: /^berserk/i,
-    about: 'Motore storico, molto tattico.',
+    about: 'LONG_STANDING_ENGINE_VERY_TACTICAL',
     builds: auto({ 'win32-x64': [{ re: /-avx2-pext\.exe$/ }, { re: /-avx2\.exe$/ }, { re: /-sse41\.exe$/ }, { re: /-x86-64\.exe$/ }] }),
-    unsupported: { linux: 'Il progetto pubblica solo la versione Windows.', darwin: 'Il progetto pubblica solo la versione Windows.' },
+    unsupported: { linux: 'PROJECT_PUBLISHES_ONLY_WINDOWS_VERSION', darwin: 'PROJECT_PUBLISHES_ONLY_WINDOWS_VERSION' },
   },
   {
     id: 'pikafish', name: 'Pikafish', repo: 'official-pikafish/Pikafish', license: 'GPL-3.0', game: 'xiangqi', dialect: { ranksFromZero: true },
-    about: 'Il più forte a xiangqi: Stockfish adattato agli scacchi cinesi.',
-    // Un solo archivio per tutti i sistemi, con la rete neurale accanto agli eseguibili.
+    about: 'STRONGEST_AT_XIANGQI_STOCKFISH_ADAPTED',
+    // One archive for every system, with the neural net next to the executables.
     exe: { 'linux-x64': /^Pikafish-Linux-x86-64-universal$/, 'win32-x64': /^Pikafish-Windows-x86-64-universal\.exe$/, 'darwin-x64': /^Pikafish-MacOS-universal$/, 'darwin-arm64': /^Pikafish-MacOS-universal$/ },
     builds: auto(Object.fromEntries(['linux-x64', 'win32-x64', 'darwin-x64', 'darwin-arm64'].map(k => [k, [{ re: /^Pikafish\.[\d-]+\.7z$/ }]]))),
   },
   {
     id: 'fairy', name: 'Fairy-Stockfish', repo: 'fairy-stockfish/Fairy-Stockfish', license: 'GPL-3.0', game: 'xiangqi', dialect: { variant: 'xiangqi' },
-    about: 'Stockfish per molte varianti: un secondo parere, diverso da Pikafish. Può anche giocare a forza ridotta. Lo stesso file serve anche per lo shogi.',
+    about: 'STOCKFISH_FOR_MANY_VARIANTS_SECOND',
     exe: /^fairy-stockfish/,
     builds: FAIRY_BUILDS,
-    unsupported: { darwin: 'Il progetto non pubblica una versione per macOS con la rete dello xiangqi.' },
+    unsupported: { darwin: 'PROJECT_DOES_NOT_PUBLISH_MACOS' },
   },
   {
-    // Lo stesso programma della voce per lo xiangqi: lo stesso file, avviato con UCI_Variant shogi.
+    // The same program as the xiangqi entry: the same file, started with UCI_Variant shogi.
     id: 'fairy-shogi', name: 'Fairy-Stockfish', repo: 'fairy-stockfish/Fairy-Stockfish', license: 'GPL-3.0', game: 'shogi', dialect: { variant: 'shogi' }, same: 'fairy',
-    about: 'Gioca anche a shogi, con la valutazione classica. Può giocare a forza ridotta. Lo stesso file serve anche per lo xiangqi. Per motori più forti (YaneuraOu e altri USI) usa «Aggiungi da file».',
+    about: 'IT_PLAYS_SHOGI_TOO_WITH',
     exe: /^fairy-stockfish/,
     builds: FAIRY_BUILDS,
-    unsupported: { darwin: 'Il progetto non pubblica una versione per macOS.' },
+    unsupported: { darwin: 'PROJECT_DOES_NOT_PUBLISH_MACOS_VERSION' },
   },
-  // Le varianti degli scacchi di Lichess: sempre lo stesso file, con UCI_Variant uguale al nome del gioco.
+  // The Lichess chess variants: always the same file, with UCI_Variant equal to the game's name.
   ...LICHESS.map((v): CatalogEngine => ({
     id: `fairy-${v}`, name: 'Fairy-Stockfish', repo: 'fairy-stockfish/Fairy-Stockfish', license: 'GPL-3.0', game: v, dialect: { variant: v }, same: 'fairy',
-    about: 'Lo Stockfish delle varianti: conosce questa e molte altre, con la valutazione classica. Può giocare a forza ridotta. Lo stesso file serve per tutte le varianti, per lo xiangqi e per lo shogi.',
+    about: 'STOCKFISH_OF_VARIANTS_IT_KNOWS',
     exe: /^fairy-stockfish/,
     builds: FAIRY_BUILDS,
-    unsupported: { darwin: 'Il progetto non pubblica una versione per macOS.' },
+    unsupported: { darwin: 'PROJECT_DOES_NOT_PUBLISH_MACOS_VERSION' },
   })),
-  // Le altre varianti di Fairy-Stockfish: ancora lo stesso file (il nome della variante può essere diverso dal gioco).
+  // The other Fairy-Stockfish variants: still the same file (the variant's name may differ from the game's).
   ...FAIRY.map((v): CatalogEngine => ({
     id: `fairy-${v.id}`, name: 'Fairy-Stockfish', repo: 'fairy-stockfish/Fairy-Stockfish', license: 'GPL-3.0', game: v.id, dialect: { variant: v.variant }, same: 'fairy',
-    about: 'Lo Stockfish delle varianti: conosce questa e molte altre, con la valutazione classica. Può giocare a forza ridotta. Lo stesso file serve per tutte le varianti, per lo xiangqi e per lo shogi.',
+    about: 'STOCKFISH_OF_VARIANTS_IT_KNOWS',
     exe: /^fairy-stockfish/,
     builds: FAIRY_BUILDS,
-    unsupported: { darwin: 'Il progetto non pubblica una versione per macOS.' },
+    unsupported: { darwin: 'PROJECT_DOES_NOT_PUBLISH_MACOS_VERSION' },
   })),
 ];
 export const exeOf = (c: CatalogEngine, t: CpuTarget): RegExp => c.exe instanceof RegExp ? c.exe : c.exe[platformKey(t)] ?? /^$/;
 
-export interface CatalogNet { id: string; name: string; group: 'forti' | 'umane'; about: string; url: string; mb: number; recommended?: true; /** Maia va usata senza ricerca: con la ricerca smette di giocare da umano */ nodes?: number }
+export interface CatalogNet { id: string; name: string; group: 'strong' | 'human'; about: Key; url: string; mb: number; recommended?: true; /** Maia must be used without search: with search it stops playing like a human */ nodes?: number; elo?: number }
 const LC = 'https://storage.lczero.org/files/networks-contrib/';
 export const NETS: CatalogNet[] = [
-  { id: 't1-256', name: 'Leela T1 piccola', group: 'forti', about: 'Adatta alla CPU', url: LC + 't1-256x10-distilled-swa-2432500.pb.gz', mb: 37, recommended: true },
-  { id: 't1-512', name: 'Leela T1 media', group: 'forti', about: 'CPU veloce o GPU media', url: LC + 't1-512x15x8h-distilled-swa-3395000.pb.gz', mb: 150 },
-  { id: 't3-512', name: 'Leela T3 media', group: 'forti', about: 'CPU veloce o GPU media', url: LC + 'big-transformers/t3-512x15x16h-distill2-swa-03477500.pb.gz', mb: 155 },
-  { id: 'bt3', name: 'Leela BT3 grande', group: 'forti', about: 'Scheda video con 3 GB', url: LC + 'BT3-768x15x24h-swa-2790000.pb.gz', mb: 191 },
-  { id: 'bt4', name: 'Leela BT4 massima', group: 'forti', about: 'Quella dei tornei. Scheda video con 4 GB', url: LC + 'BT4-1024x15x32h-swa-6147500-policytune-332.pb.gz', mb: 383 },
+  { id: 't1-256', name: 'LEELA_T1_SMALL', group: 'strong', about: 'SUITED_TO_CPU', url: LC + 't1-256x10-distilled-swa-2432500.pb.gz', mb: 37, recommended: true },
+  { id: 't1-512', name: 'LEELA_T1_MEDIUM', group: 'strong', about: 'FAST_CPU_OR_MID_RANGE', url: LC + 't1-512x15x8h-distilled-swa-3395000.pb.gz', mb: 150 },
+  { id: 't3-512', name: 'LEELA_T3_MEDIUM', group: 'strong', about: 'FAST_CPU_OR_MID_RANGE', url: LC + 'big-transformers/t3-512x15x16h-distill2-swa-03477500.pb.gz', mb: 155 },
+  { id: 'bt3', name: 'LEELA_BT3_LARGE', group: 'strong', about: 'GRAPHICS_CARD_WITH_3_GB', url: LC + 'BT3-768x15x24h-swa-2790000.pb.gz', mb: 191 },
+  { id: 'bt4', name: 'LEELA_BT4_MAXIMUM', group: 'strong', about: 'TOURNAMENT_ONE_GRAPHICS_CARD_WITH', url: LC + 'BT4-1024x15x32h-swa-6147500-policytune-332.pb.gz', mb: 383 },
   ...[1100, 1300, 1500, 1700, 1900].map((elo): CatalogNet => ({
-    id: `maia-${elo}`, name: `Maia ${elo}`, group: 'umane', about: `La mossa tipica di un giocatore da ${elo}`,
+    id: `maia-${elo}`, name: `Maia ${elo}`, group: 'human', about: 'TYPICAL_MOVE_OF_ELO_PLAYER', elo,
     url: `https://github.com/CSSLab/maia-chess/releases/download/v1.0/maia-${elo}.pb.gz`, mb: 1.3, nodes: 1,
   })),
 ];
@@ -159,7 +160,7 @@ export const cleanVersion = (tag: string) => {
   return m ? m.replace(/_/g, '.').replace(/(\.[a-z]+)+$/i, '') : tag;
 };
 
-/** Release stabile più recente con almeno un file adatto, e i file in ordine di preferenza. */
+/** Most recent stable release with at least one suitable file, and the files in order of preference. */
 export function pickAssets(build: Build, releases: Release[], t: CpuTarget): { tag: string; assets: Asset[] } | null {
   const variants = (build.assets[platformKey(t)] ?? []).filter(v => !v.needs || !t.flags || v.needs.every(f => t.flags!.has(f)));
   for (const r of releases) {
@@ -170,9 +171,15 @@ export function pickAssets(build: Build, releases: Release[], t: CpuTarget): { t
   return null;
 }
 
-/** Fra i file di un archivio, quello da avviare. */
+/** Among an archive's files, the one to run. */
 export function chooseExe(files: string[], exe: RegExp, windows: boolean): string {
   const hit = files.filter(p => exe.test(p.split(/[\\/]/).at(-1)!) && (windows ? p.endsWith('.exe') : !/\.(md|txt|nnue|cpp|h|sh|cff)$/i.test(p))).sort((a, b) => a.length - b.length)[0];
-  if (!hit) throw new Error('eseguibile non trovato nell\'archivio');
+  if (!hit) throw new Error(t('EXECUTABLE_NOT_FOUND_IN_ARCHIVE'));
   return hit;
 }
+
+/** The shown name of a Leela net entry, from the catalogue (older data stored the name in Italian). */
+export const netName = (e: { net?: string }) => {
+  const n = e.net ? NETS.find(x => x.id === e.net) : undefined;
+  return n && tx(n.name);
+};

@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Scacchiera di analisi con più motori",
+  "description": "Analysis board with several engines",
   "license": "GPL-3.0-or-later",
   "imports": {
     "#host/*": "./host/node/*"
@@ -14,9 +14,9 @@
     "dev": "node host/node/main.ts --dev",
     "test": "node --test --test-force-exit --test-timeout=60000 'test/*.test.ts'",
     "check": "svelte-check --tsconfig ./tsconfig.json && tsc --noEmit",
-    "app": "pronto/chess-gui",
-    "dist": "scripts/costruisci.sh",
-    "provata": "node scripts/provata.ts",
+    "app": "release/chess-gui",
+    "dist": "scripts/build.sh",
+    "pin": "node scripts/pin.ts",
     "test:e2e": "node --test --test-force-exit --test-timeout=90000 --test-concurrency=2 'test/e2e/*.test.ts'",
     "test:all": "npm run check && npm test && npm run test:e2e",
     "test:coverage": "node --test --test-force-exit --experimental-test-coverage --test-coverage-include='{core,host,shared,src}/**' 'test/*.test.ts'"
