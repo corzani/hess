@@ -2,7 +2,9 @@
 
 export type GameId = 'chess' | 'xiangqi' | 'shogi' | 'draughts'
   // varianti degli scacchi di Lichess: giochi a sé (regole, motori e partite loro), elencati sotto gli scacchi
-  | 'crazyhouse' | 'atomic' | 'kingofthehill' | '3check' | 'horde' | 'racingkings' | 'antichess';
+  | 'crazyhouse' | 'atomic' | 'kingofthehill' | '3check' | 'horde' | 'racingkings' | 'antichess'
+  // le altre varianti di Fairy-Stockfish (vedi fairy.ts)
+  | import('./fairy.ts').FairyId;
 /** Chi muove per primo è sempre 'white', anche dove il colore ha un altro nome. */
 export type Side = 'white' | 'black';
 

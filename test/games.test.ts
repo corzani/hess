@@ -5,7 +5,7 @@ import { GAMES, gameDef, isGame, rulesFor, variantOf } from '../shared/games/ind
 import { START } from './support/util.ts';
 
 test('elenco dei giochi: scacchi, xiangqi, shogi e dama, tutti con le loro regole', () => {
-  assert.deepEqual(GAMES.filter(g => !g.parent).map(g => g.id), ['chess', 'xiangqi', 'shogi', 'draughts']);
+  assert.deepEqual(GAMES.filter(g => !g.parent).map(g => g.id), ['chess', 'capablanca', 'xiangqi', 'shogi', 'draughts']);
   assert.deepEqual([gameDef('draughts').size, gameDef('draughts').maia, gameDef('draughts').ffish], [{ files: 10, ranks: 10 }, false, undefined]);
   assert.equal(rulesFor('chess'), chess);
   for (const g of GAMES) assert.equal(rulesFor(g.id).id, g.id);

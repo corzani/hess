@@ -1,0 +1,89 @@
+import cburnett from 'chessground/assets/chessground.cburnett.css?raw';
+import { fairyDef, sizeOf, type Art, type FairyId } from '../../shared/games/fairy';
+
+/**
+ * Disegni delle varianti di Fairy-Stockfish: scacchiera a scacchi della misura giusta e pezzi degli scacchi
+ * (gli stessi di chessground). I pezzi nuovi si compongono: l'arcivescovo è un alfiere con un cavallino accanto,
+ * perché muove da tutti e due; i pochi che non somigliano a nessuno sono un gettone con la lettera.
+ */
+const svg = (body: string, view: string) =>
+  `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${view}">${body}</svg>`)}")`;
+
+const NAMES: Record<string, string> = { k: 'king', q: 'queen', r: 'rook', b: 'bishop', n: 'knight', p: 'pawn' };
+/** Il disegno di un pezzo degli scacchi, come SVG da annidare (viewBox 0 0 45 45). */
+const base = (() => {
+  const out = new Map<string, string>();
+  for (const m of cburnett.matchAll(/piece\.(\w+)\.(white|black)\s*\{\s*background-image:\s*url\('data:image\/svg\+xml;base64,([^']+)'\)/g)) {
+    out.set(`${m[1]}.${m[2]}`, atob(m[3]));
+  }
+  return out;
+})();
+function nested(letter: string, white: boolean, x: number, y: number, size: number): string {
+  const src = base.get(`${NAMES[letter]}.${white ? 'white' : 'black'}`) ?? '';
+  return src.replace(/<svg[^>]*>/, `<svg x="${x}" y="${y}" width="${size}" height="${size}" viewBox="0 0 45 45">`);
+}
+
+export function pieceSvg(art: Art, white: boolean): string {
+  if (art.startsWith('@')) {
+    const [fill, ink] = white ? ['#fff', '#000'] : ['#000', '#fff'];
+    return svg(`<circle cx="22.5" cy="22.5" r="17" fill="${fill}" stroke="#000" stroke-width="1.5"/>`
+      + `<text x="22.5" y="23.5" font-size="20" font-weight="700" font-family="Georgia,'DejaVu Serif',serif" text-anchor="middle" dominant-baseline="central" fill="${ink}">${art.slice(1)}</text>`, '0 0 45 45');
+  }
+  const [main, badge] = art.split('+');
+  if (!badge) return svg(nested(main, white, 0, 0, 45), '0 0 45 45');
+  // Il pezzo principale un po' più piccolo e spostato a sinistra; il secondo piccolo in basso a destra.
+  return svg(nested(main, white, -2, -1, 39) + nested(badge, white, 23, 22, 23), '0 0 45 45');
+}
+
+function boardSvg(files: number, ranks: number, flip: boolean): string {
+  const out = [`<rect width="${files}" height="${ranks}" fill="#efe3c5"/>`];
+  for (let y = 0; y < ranks; y++) for (let x = 0; x < files; x++) {
+    // a1 è scura; girando la scacchiera si guarda dall'altra parte.
+    const file = flip ? files - 1 - x : x, rank = flip ? y : ranks - 1 - y;
+    if ((file + rank) % 2 === 0) out.push(`<rect x="${x}" y="${y}" width="1" height="1" fill="#b58863"/>`);
+  }
+  return svg(out.join(''), `0 0 ${files} ${ranks}`);
+}
+
+/** CSS di una variante, valido dentro un contenitore con classe `fy-<id>`. */
+export function fairyCss(id: FairyId): string {
+  const def = fairyDef(id), { files, ranks } = sizeOf(def.start), c = `.fy-${id}`;
+  const rules = [
+    `${c} cg-board { background: ${boardSvg(files, ranks, false)} center / 100% 100% no-repeat; }`,
+    `${c} .cg-wrap.orientation-black cg-board { background-image: ${boardSvg(files, ranks, true)}; }`,
+    `${c} cg-board square, ${c} .cg-wrap piece { width: calc(100% / ${files}); height: calc(100% / ${ranks}); }`,
+    `${c} .cg-wrap piece { background-size: 100%; background-position: center; background-repeat: no-repeat; }`,
+    // Coordinate: lettere in basso, numeri a destra.
+    `${c} .cg-wrap coords { position: absolute; display: flex; pointer-events: none; font: 600 9px/1 sans-serif; color: #26332c; opacity: .75; z-index: 1; }`,
+    `${c} .cg-wrap coords coord { flex: 1 1 0; display: flex; }`,
+    `${c} .cg-wrap coords.bottom { left: 0; bottom: 1px; width: 100%; flex-flow: row; }`,
+    `${c} .cg-wrap coords.bottom.black { flex-flow: row-reverse; }`,
+    `${c} .cg-wrap coords.bottom coord { justify-content: flex-end; align-items: flex-end; padding-right: 2px; }`,
+    `${c} .cg-wrap coords.side { left: 2px; top: 0; height: 100%; flex-flow: column-reverse; }`,
+    `${c} .cg-wrap coords.side.black { flex-flow: column; }`,
+    `${c} .cg-wrap coords.side coord { align-items: flex-start; padding-top: 2px; }`,
+  ];
+  if (def.hand) rules.push(
+    // Pezzi in mano: una fila di caselle, il numero in basso a destra; quelli che mancano appena accennati.
+    `${c} .pocket { display: flex; justify-content: center; width: 100%; height: 100%; }`,
+    `${c} .pocket square { position: relative; flex: 0 0 calc(100% / ${Math.max(files, def.hand.length)}); height: 100%; }`,
+    `${c} .pocket piece { position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }`,
+    `${c} .pocket piece[data-nb="0"] { opacity: .18; cursor: default; }`,
+    `${c} .pocket piece:not([data-nb="0"]):not([data-nb="1"])::after { content: attr(data-nb); position: absolute; right: 2%; bottom: 2%; min-width: 1.3em; padding: 0 2px; border-radius: 8px; background: var(--accent); color: #fff; font: 700 11px/1.3 sans-serif; text-align: center; }`,
+    `${c} .pocket square.selected-square { background: rgb(20 85 30 / .3); border-radius: 6px; }`,
+  );
+  for (const [letter, [, art]] of Object.entries(def.pieces)) {
+    for (const color of ['white', 'black'] as const) rules.push(`${c} piece.${letter}-piece.${color} { background-image: ${pieceSvg(art, color === 'white')}; }`);
+  }
+  return rules.join('\n');
+}
+
+const added = new Set<string>();
+/** Aggiunge una volta sola il CSS della variante alla pagina. */
+export function useFairyCss(id: FairyId) {
+  if (added.has(id) || typeof document === 'undefined') return;
+  added.add(id);
+  const el = document.createElement('style');
+  el.textContent = fairyCss(id);
+  document.head.appendChild(el);
+}

@@ -24,8 +24,8 @@ const FAIRY_START: Record<LichessId, string> = {
 const after = (id: LichessId, fen: string, ...moves: string[]) => moves.reduce((f, u) => { const s = rulesFor(id).play(f, u); assert.ok(s, `${u} in ${f}`); return s.fen; }, fen);
 
 test('varianti di Lichess: giochi figli degli scacchi, con la loro scheda fra le varianti e la scacchiera degli scacchi', () => {
-  assert.deepEqual(TOP_GAMES.map(g => g.id), ['chess', 'xiangqi', 'shogi', 'draughts']);
-  assert.deepEqual(gameDef('chess').variants!.map(v => v.game ?? v.id), ['standard', '960', ...LICHESS]);
+  assert.deepEqual(TOP_GAMES.map(g => g.id), ['chess', 'capablanca', 'xiangqi', 'shogi', 'draughts']);
+  assert.deepEqual(gameDef('chess').variants!.map(v => v.game ?? v.id).slice(0, 2 + LICHESS.length), ['standard', '960', ...LICHESS]);
   for (const id of LICHESS) {
     const g = gameDef(id);
     assert.deepEqual([g.parent, g.maia, g.worth, chessBoard(id), variantOf(id)], ['chess', false, false, true, null], id);
@@ -34,7 +34,6 @@ test('varianti di Lichess: giochi figli degli scacchi, con la loro scheda fra le
   }
   assert.ok(gameDef('crazyhouse').pockets && !gameDef('atomic').pockets);
   assert.ok(!chessBoard('xiangqi') && chessBoard('chess'));
-  assert.equal(GAMES.length, 11);
 });
 
 test('crazyhouse: il pezzo preso va in mano, si rimette in gioco (P@d5), non in prima traversa né se lascia il re sotto scacco', () => {

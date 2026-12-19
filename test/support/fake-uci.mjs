@@ -31,6 +31,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { moveFromUsi, moveToUsi, sfenFromText } from '../../shared/games/usi.ts';
 import { is960 } from '../../shared/games/chess.ts';
+import { FAIRY } from '../../shared/games/fairy.ts';
 
 const argv = process.argv.slice(2);
 const flag = k => argv.includes('--' + k);
@@ -53,6 +54,8 @@ const VALUES = {
   shogi: { p: 100, l: 300, n: 300, s: 450, g: 500, b: 700, r: 800, k: 0 },
 };
 const LICHESS = ['crazyhouse', 'atomic', 'kingofthehill', '3check', 'horde', 'racingkings', 'antichess'];
+/** Le altre varianti di Fairy-Stockfish che l'app conosce: si giocano con ffish, come xiangqi e shogi. */
+const OTHERS = FAIRY.map(v => v.variant);
 const variantOf = fen => ({ 10: 'xiangqi', 9: 'shogi' })[fen.split(' ')[0].replace(/\[.*$/, '').split('/').length];
 async function loadFfish() {
   if (ffish) return ffish;
@@ -64,7 +67,8 @@ async function loadFfish() {
 function xBoard() { const b = new ffish.Board(xq.variant, xq.fen); if (xq.moves.length) b.pushMoves(xq.moves.join(' ')); return b; }
 function xMaterial(fen) {
   let t = 0;
-  for (const c of fen.split(' ')[0]) { const v = VALUES[xq.variant][c.toLowerCase()]; if (v !== undefined) t += c === c.toUpperCase() ? v : -v; }
+  const values = VALUES[xq.variant] ?? { p: 100, n: 300, b: 300, r: 500, q: 900, k: 0 };
+  for (const c of fen.split(' ')[0].replace(/\[.*$/, '')) { if (!/[a-z]/i.test(c)) continue; const v = values[c.toLowerCase()] ?? 400; t += c === c.toUpperCase() ? v : -v; }
   return t;
 }
 function xRanked() {
@@ -132,7 +136,7 @@ createInterface({ input: process.stdin }).on('line', l => {
     say('option name Threads type spin default 1 min 1 max 1024');
     say('option name Hash type spin default 16 min 1 max 65536');
     if (!flag('single')) say('option name MultiPV type spin default 1 min 1 max 256');
-    if (flag('variants')) say(`option name UCI_Variant type combo default chess ${['chess', 'xiangqi', 'shogi', ...LICHESS].map(v => 'var ' + v).join(' ')}`);
+    if (flag('variants')) say(`option name UCI_Variant type combo default chess ${['chess', 'xiangqi', 'shogi', ...LICHESS, ...OTHERS].map(v => 'var ' + v).join(' ')}`);
     say('option name UCI_Chess960 type check default false');
     say('option name UCI_ShowWDL type check default false');
     say('option name UCI_LimitStrength type check default false');
@@ -152,7 +156,7 @@ createInterface({ input: process.stdin }).on('line', l => {
     const text = w[1] === 'fen' || w[1] === 'sfen' ? w.slice(2, i < 0 ? undefined : i).join(' ') : usi ? SHOGI : INITIAL_FEN;
     const fen = usi ? sfenFromText(text) : text;
     const moves = (i < 0 ? [] : w.slice(i + 1)).map(m => (usi ? moveFromUsi(m) : m));
-    const variant = variantOf(fen);
+    const variant = OTHERS.includes(opts.UCI_Variant) ? opts.UCI_Variant : variantOf(fen);
     if (variant) {
       // Un motore di soli scacchi non saprebbe leggerla: qui si fa finta di essere Fairy-Stockfish senza variante scelta.
       if (flag('variants') && opts.UCI_Variant !== variant) { say('info string variante sbagliata'); process.exit(4); }

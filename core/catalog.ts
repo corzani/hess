@@ -1,5 +1,6 @@
 /** Cosa si può installare e da dove. Solo fonti ufficiali dei rispettivi progetti. */
 import { LICHESS } from '../shared/games/lichess.ts';
+import { FAIRY } from '../shared/games/fairy.ts';
 import type { Dialect } from '../shared/games/dialect.ts';
 import type { GameId } from '../shared/games/types.ts';
 export interface CpuTarget { platform: string; arch: string; /** null = sconosciute (Windows, macOS): si prova e si collauda */ flags: Set<string> | null }
@@ -26,7 +27,7 @@ export const siblings = (c: CatalogEngine) => ENGINES.filter(x => (x.same ?? x.i
 
 const A512 = ['avx512f', 'avx512bw', 'avx512vl', 'avx512dq'];
 const auto = (assets: Build['assets']): Build[] => [{ id: 'auto', label: '', assets }];
-const FAIRY = auto({
+const FAIRY_BUILDS = auto({
   'linux-x64': [{ re: /^fairy-stockfish-largeboard_x86-64-bmi2$/, needs: ['avx2', 'bmi2'] }, { re: /^fairy-stockfish-largeboard_x86-64-modern$/, needs: ['popcnt', 'sse4_1'] }, { re: /^fairy-stockfish-largeboard_x86-64$/ }],
   'win32-x64': [{ re: /^fairy-stockfish-largeboard_x86-64-bmi2\.exe$/ }, { re: /^fairy-stockfish-largeboard_x86-64-modern\.exe$/ }, { re: /^fairy-stockfish-largeboard_x86-64\.exe$/ }],
 });
@@ -103,7 +104,7 @@ export const ENGINES: CatalogEngine[] = [
     id: 'fairy', name: 'Fairy-Stockfish', repo: 'fairy-stockfish/Fairy-Stockfish', license: 'GPL-3.0', game: 'xiangqi', dialect: { variant: 'xiangqi' },
     about: 'Stockfish per molte varianti: un secondo parere, diverso da Pikafish. Può anche giocare a forza ridotta. Lo stesso file serve anche per lo shogi.',
     exe: /^fairy-stockfish/,
-    builds: FAIRY,
+    builds: FAIRY_BUILDS,
     unsupported: { darwin: 'Il progetto non pubblica una versione per macOS con la rete dello xiangqi.' },
   },
   {
@@ -111,7 +112,7 @@ export const ENGINES: CatalogEngine[] = [
     id: 'fairy-shogi', name: 'Fairy-Stockfish', repo: 'fairy-stockfish/Fairy-Stockfish', license: 'GPL-3.0', game: 'shogi', dialect: { variant: 'shogi' }, same: 'fairy',
     about: 'Gioca anche a shogi, con la valutazione classica. Può giocare a forza ridotta. Lo stesso file serve anche per lo xiangqi. Per motori più forti (YaneuraOu e altri USI) usa «Aggiungi da file».',
     exe: /^fairy-stockfish/,
-    builds: FAIRY,
+    builds: FAIRY_BUILDS,
     unsupported: { darwin: 'Il progetto non pubblica una versione per macOS.' },
   },
   // Le varianti degli scacchi di Lichess: sempre lo stesso file, con UCI_Variant uguale al nome del gioco.
@@ -119,7 +120,15 @@ export const ENGINES: CatalogEngine[] = [
     id: `fairy-${v}`, name: 'Fairy-Stockfish', repo: 'fairy-stockfish/Fairy-Stockfish', license: 'GPL-3.0', game: v, dialect: { variant: v }, same: 'fairy',
     about: 'Lo Stockfish delle varianti: conosce questa e molte altre, con la valutazione classica. Può giocare a forza ridotta. Lo stesso file serve per tutte le varianti, per lo xiangqi e per lo shogi.',
     exe: /^fairy-stockfish/,
-    builds: FAIRY,
+    builds: FAIRY_BUILDS,
+    unsupported: { darwin: 'Il progetto non pubblica una versione per macOS.' },
+  })),
+  // Le altre varianti di Fairy-Stockfish: ancora lo stesso file (il nome della variante può essere diverso dal gioco).
+  ...FAIRY.map((v): CatalogEngine => ({
+    id: `fairy-${v.id}`, name: 'Fairy-Stockfish', repo: 'fairy-stockfish/Fairy-Stockfish', license: 'GPL-3.0', game: v.id, dialect: { variant: v.variant }, same: 'fairy',
+    about: 'Lo Stockfish delle varianti: conosce questa e molte altre, con la valutazione classica. Può giocare a forza ridotta. Lo stesso file serve per tutte le varianti, per lo xiangqi e per lo shogi.',
+    exe: /^fairy-stockfish/,
+    builds: FAIRY_BUILDS,
     unsupported: { darwin: 'Il progetto non pubblica una versione per macOS.' },
   })),
 ];

@@ -5,11 +5,12 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { ENGINES, type Release } from '../core/catalog.ts';
+import { ENGINES, siblings, type Release } from '../core/catalog.ts';
 import { Manager } from '../core/manager.ts';
 import { FAIRY_ELO, strengthOf } from '../core/opponent.ts';
 import { Registry } from '../core/registry.ts';
 import { LICHESS } from '../shared/games/lichess.ts';
+import { FAIRY } from '../shared/games/fairy.ts';
 import { fake, logOf, make7z, posix, script, serve, sleep, tmp, until, writeExe } from './support/util.ts';
 
 const linux = (...flags: string[]) => ({ platform: 'linux', arch: 'x64', flags: new Set(flags) });
@@ -200,11 +201,11 @@ test('Fairy-Stockfish per xiangqi, shogi e varianti degli scacchi: un solo file,
   assert.deepEqual([x.game, x.dialect, sh.game, sh.dialect], ['xiangqi', { variant: 'xiangqi' }, 'shogi', { variant: 'shogi' }]);
   assert.equal(x.path, sh.path);
   assert.deepEqual([strengthOf(x), strengthOf(sh)], [FAIRY_ELO, FAIRY_ELO], 'livelli di forza in tutti e due i giochi');
-  assert.deepEqual(m.state().engines.filter(e => e.id.startsWith('fairy')).map(e => e.installed?.vs), Array(2 + LICHESS.length).fill('tested'));
-  assert.deepEqual(reg.data.engines.filter(e => e.id.startsWith('fairy-') && e.id !== 'fairy-shogi').map(e => [e.game, e.dialect?.variant, e.path === x.path]), LICHESS.map(v => [v, v, true]));
+  assert.deepEqual(m.state().engines.filter(e => e.id.startsWith('fairy')).map(e => e.installed?.vs), Array(2 + LICHESS.length + FAIRY.length).fill('tested'));
+  assert.deepEqual(reg.data.engines.filter(e => e.id.startsWith('fairy-') && e.id !== 'fairy-shogi').map(e => [e.game, e.dialect?.variant, e.path === x.path]), [...LICHESS.map(v => [v, v, true]), ...FAIRY.map(v => [v.id, v.variant, true])]);
   // Tolto per lo shogi, il file resta per gli altri; tolto da tutti, se ne va.
   m.remove('fairy-shogi'); await sleep(1500);
-  assert.ok(reg.available(x)); assert.equal(reg.data.engines.length, 1 + LICHESS.length);
+  assert.ok(reg.available(x)); assert.equal(reg.data.engines.length, 1 + LICHESS.length + FAIRY.length);
   // Reinstallato per lo shogi: niente download, si riusa il file dello xiangqi.
   await m.install('fairy-shogi');
   assert.equal(s.hits.length, 1); assert.equal(reg.data.engines.find(e => e.id === 'fairy-shogi')!.path, x.path);
@@ -230,7 +231,7 @@ test('un file usato da più voci non si cancella finché una lo usa: anche aggio
   const m = new Manager(reg, linux(), { fairy: [release('fairy_sf_14_0_1_xq', s.url, f)] });
   await m.install('fairy');
   // L'aggiornamento vale per tutti e due i giochi; solo allora la vecchia cartella se ne va.
-  assert.deepEqual(reg.data.engines.map(e => e.version), Array(2 + LICHESS.length).fill('14.0.1'), 'anche le varianti degli scacchi, che usano lo stesso file');
+  assert.deepEqual(reg.data.engines.map(e => e.version), Array(2 + LICHESS.length + FAIRY.length).fill('14.0.1'), 'anche le varianti degli scacchi, che usano lo stesso file');
   await sleep(1500);
   assert.ok(!existsSync(a));
   m.remove('fairy-shogi'); await sleep(1500);
@@ -242,11 +243,14 @@ test('Fairy-Stockfish già installato: i giochi nuovi che usano lo stesso file r
   reg.put({ id: 'fairy', name: 'Fairy-Stockfish 14.0.1 XQ', path: reg.rel(a), source: 'fairy', version: '14.0.1', build: 'auto', game: 'xiangqi', dialect: { variant: 'xiangqi' } });
   reg.put({ id: 'fairy-shogi', name: 'Fairy-Stockfish 14.0.1 XQ', path: reg.rel(a), source: 'fairy-shogi', version: '14.0.1', build: 'auto', game: 'shogi', dialect: { variant: 'shogi' } });
   const m = new Manager(reg, linux(), {});
-  for (const v of LICHESS) {
-    const e = reg.data.engines.find(x => x.id === `fairy-${v}`);
-    assert.ok(e, v);
-    assert.deepEqual([e.path, e.version, e.game, e.dialect, reg.available(e)], [reg.rel(a), '14.0.1', v, { variant: v }, true], v);
+  // Tutti i giochi che usano Fairy-Stockfish: varianti di Lichess, scacchi grandi e le altre.
+  for (const [id, game, variant] of [...LICHESS.map(v => [v, v, v]), ...FAIRY.map(v => [v.id, v.id, v.variant])]) {
+    const e = reg.data.engines.find(x => x.id === `fairy-${id}`);
+    assert.ok(e, id);
+    assert.deepEqual([e.path, e.version, e.game, e.dialect, reg.available(e)], [reg.rel(a), '14.0.1', game, { variant }, true], id);
   }
+  assert.equal(reg.data.engines.length, siblings(ENGINES.find(c => c.id === 'fairy')!).length, 'una voce per ogni gioco, tutte sullo stesso file');
+  for (const e of m.state().engines.filter(x => x.id.startsWith('fairy'))) assert.equal(e.installed?.version, '14.0.1', `${e.id}: risulta installato, niente da scaricare`);
   assert.equal(m.state().engines.find(e => e.id === 'fairy-crazyhouse')!.installed?.version, '14.0.1');
   // Tolto dall'atomica: riaprendo l'app non ricompare, e il file resta per gli altri.
   m.remove('fairy-atomic'); await sleep(1500);
