@@ -1,7 +1,8 @@
+import { field } from '../fp.ts';
 import { makePgn, Node as PgnNode, ChildNode, type PgnNodeData } from 'chessops/pgn';
 import type { Board } from 'ffish-es6';
 import { ff, withBoard } from './ffish.ts';
-import { parseRawPgn } from './pgn.ts';
+import { readRawGames } from './pgn.ts';
 import type { Ending, GameId, GameRecord, RecordNode, Rules, Side } from './types.ts';
 import { t, tx } from '../i18n.ts';
 
@@ -99,20 +100,20 @@ export const fairyDef = (id: FairyId): FairyDef => FAIRY.find(v => v.id === id)!
 const SQ = '[a-l](?:10|[1-9])';
 /** "e2e4", "b7b8q", "e1g1h" (with a piece coming in), "N@e4" (piece dropped from the hand), "b2b1+" */
 const MOVE = new RegExp(`^(?:(${SQ})|([A-Z])@)(${SQ})([a-z+-]?)$`);
-const turnOf = (fen: string): Side => (fen.split(' ')[1] === 'b' ? 'black' : 'white');
+const turnOf = (fen: string): Side => (field(fen, 1) === 'b' ? 'black' : 'white');
 const legal = (b: Board) => (b.legalMoves() || '').split(' ').filter(Boolean);
-const boardPart = (fen: string) => fen.split(' ')[0].replace(/\[.*$/, '');
+const boardPart = (fen: string) => field(fen, 0).replace(/\[.*$/, '');
 
 export function sizeOf(start: string) {
   const ranks = boardPart(start).split('/');
-  const files = ranks[0].replace(/\d+/g, n => '.'.repeat(Number(n))).replace(/[+~*]/g, '').length;
+  const files = field(boardPart(start), 0, '/').replace(/\d+/g, n => '.'.repeat(Number(n))).replace(/[+~*]/g, '').length;
   return { files, ranks: ranks.length };
 }
 
 /** Pieces in hand from the FEN: "[HEhe]" → { white: { h: 1, e: 1 }, black: … }. */
 export function handOf(fen: string): Record<Side, Record<string, number>> {
   const out: Record<Side, Record<string, number>> = { white: {}, black: {} };
-  for (const c of /\[([^\]]*)\]/.exec(fen.split(' ')[0])?.[1] ?? '') {
+  for (const c of /\[([^\]]*)\]/.exec(field(fen, 0))?.[1] ?? '') {
     if (!/[a-z]/i.test(c)) continue;
     const side: Side = c === c.toUpperCase() ? 'white' : 'black', r = c.toLowerCase();
     out[side][r] = (out[side][r] ?? 0) + 1;
@@ -173,10 +174,10 @@ export function fairyRules(def: FairyDef): Rules {
     dests(fen) {
       const out = new Map<string, string[]>();
       for (const m of withBoard(V, fen, legal)) {
-        const x = MOVE.exec(m);
-        if (!x) continue;
-        const from = x[1] ?? `${x[2]}@`, list = out.get(from) ?? [];
-        if (!list.includes(x[3])) list.push(x[3]);
+        const [, sq, drop, to] = MOVE.exec(m) ?? [];
+        if (!to) continue;
+        const from = sq ?? `${drop}@`, list = out.get(from) ?? [];
+        if (!list.includes(to)) list.push(to);
         out.set(from, list);
       }
       return out;
@@ -188,7 +189,7 @@ export function fairyRules(def: FairyDef): Rules {
       const extra = all.map(m => m.slice((from + to).length)).sort((a, b) => Number(!a) - Number(!b));
       return extra.some(Boolean) ? extra : [];
     },
-    squares(uci) { const m = MOVE.exec(uci); return m ? [m[1] ?? m[3], m[3]] : null; },
+    squares(uci) { const [, from, , to] = MOVE.exec(uci) ?? []; return to ? [from ?? to, to] : null; },
     isCheck: fen => withBoard(V, fen, b => b.isCheck()),
     ending: fen => withBoard(V, fen, b => positionEnd(b, turnOf(fen))),
     outcome(fens, moves) {
@@ -210,11 +211,7 @@ export function fairyRules(def: FairyDef): Rules {
       if (rules.play(fen, san)) return san;
       return withBoard(V, fen, b => (b.pushSan(san) ? b.moveStack().split(' ').at(-1)! : null));
     },
-    readGames: text => parseRawPgn(text).filter(g => g.moves.length || g.headers.has('FEN')).map(g => {
-      let start: string | null = null;
-      try { start = valid(g.headers.get('FEN') ?? def.start); } catch { /* invalid FEN */ }
-      return { headers: g.headers, start, moves: g.moves };
-    }),
+    readGames: text => readRawGames(text, def.start, valid),
     writeGame(g: GameRecord) {
       const moves = new PgnNode<PgnNodeData>();
       const copy = (src: RecordNode[], dst: PgnNode<PgnNodeData>) => {

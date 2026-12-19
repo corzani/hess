@@ -1,0 +1,7 @@
+{
+  // Tests: as strict as the app, except indexes. In a test a missing element already fails the test,
+  // which is what an index check would do, so x[0].y stays readable.
+  "extends": "../tsconfig.json",
+  "compilerOptions": { "noUncheckedIndexedAccess": false },
+  "include": [".", "../src/**/*.d.ts"]
+}

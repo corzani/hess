@@ -3,17 +3,17 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { loadFfish } from '../host/node/ffish.ts';
 import { Manager } from '../core/manager.ts';
-import { Registry, type Entry } from '../core/registry.ts';
+import { Registry, type Entry, type NewEntry } from '../core/registry.ts';
 import { openSession } from '../core/session.ts';
 import { SHOGI_START as S, shogi } from '../shared/games/shogi.ts';
 import type { ClientMsg, ServerMsg } from '../shared/types.ts';
 import { fake, logOf, posix, script, sfake, tmp, until, writeExe } from './support/util.ts';
 
 type Msg<T extends ServerMsg['t']> = Extract<ServerMsg, { t: T }>;
-function setup(...entries: Omit<Entry, 'slot'>[]) {
+function setup(...entries: NewEntry[]) {
   const reg = new Registry(tmp()), got: ServerMsg[] = [];
   for (const e of entries) reg.put(e);
-  reg.data.threads = Math.min(reg.data.threads, 4);
+  reg.update(d => ({ ...d, threads: Math.min(d.threads, 4) }));
   const s = openSession(reg, new Manager(reg), m => got.push(m));
   const all = <T extends ServerMsg['t']>(t: T) => got.filter((m): m is Msg<T> => m.t === t);
   const wait = <T extends ServerMsg['t']>(t: T, ok: (m: Msg<T>) => boolean = () => true) => until(() => all(t).find(ok), `messaggio ${t}`, 15000);

@@ -15,9 +15,9 @@ const tested = JSON.parse(readFileSync(file, 'utf8')) as Record<string, Release[
 const args = process.argv.slice(2);
 if (!args.length) { console.error(`Name an engine: ${ENGINES.map(e => e.id).join(', ')}`); process.exit(1); }
 for (const arg of args) {
-  const [id, tag] = arg.split('@');
+  const [id = '', tag] = arg.split('@');
   const c = ENGINES.find(e => e.id === id);
-  if (!c) { console.error(`Motore sconosciuto: ${id}`); process.exit(1); }
+  if (!c) { console.error(`Unknown engine: ${id}`); process.exit(1); }
   if (c.same) { console.error(`${id} uses the same file as ${c.same}: pin that one`); process.exit(1); }
   const res = await fetch(`https://api.github.com/repos/${c.repo}/releases?per_page=30`, { headers: { 'user-agent': 'chess-gui' } });
   if (!res.ok) { console.error(`GitHub answered ${res.status}`); process.exit(1); }
@@ -25,7 +25,7 @@ for (const arg of args) {
   // The right release may differ per system (Leela for macOS comes out separately).
   const keep = new Map<string, Release>();
   for (const b of c.builds) for (const key of Object.keys(b.assets)) {
-    const [platform, arch] = key.split('-');
+    const [platform = '', arch = ''] = key.split('-');
     const p = pickAssets(b, all.map(r => ({ ...r, prerelease: false })), { platform, arch, flags: null });
     if (!p) { console.error(`  ${id} ${key}: no file`); continue; }
     const r = keep.get(p.tag) ?? { tag_name: p.tag, draft: false, prerelease: false, assets: [] };
@@ -37,11 +37,12 @@ for (const arg of args) {
     const f = await fetch(a.browser_download_url, { headers: { 'user-agent': 'chess-gui' } });
     if (!f.ok) { console.error(`${a.name}: the server answered ${f.status}`); process.exit(1); }
     const body = Buffer.from(await f.arrayBuffer());
-    if (body.length !== a.size) { console.error(`${a.name}: scaricato incompleto`); process.exit(1); }
+    if (body.length !== a.size) { console.error(`${a.name}: incomplete download`); process.exit(1); }
     a.digest = `sha256:${createHash('sha256').update(body).digest('hex')}`;
     console.log(`  ${a.name}: signature computed here`);
   }
-  tested[id] = all.flatMap(r => keep.get(r.tag_name) ?? []);
-  console.log(`${id}: ${tested[id].map(r => r.tag_name).join(', ')}`);
+  const pinned = all.flatMap(r => keep.get(r.tag_name) ?? []);
+  tested[id] = pinned;
+  console.log(`${id}: ${pinned.map(r => r.tag_name).join(', ')}`);
 }
 writeFileSync(file, JSON.stringify(tested, null, 1) + '\n');

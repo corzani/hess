@@ -31,7 +31,7 @@ export async function getJson(url: string): Promise<{ status: number; json: unkn
 export function thisMachine(): CpuTarget {
   let flags: Set<string> | null = null;
   if (process.platform === 'linux' && process.arch === 'x64') {
-    try { flags = new Set(/^flags\s*:\s*(.*)$/m.exec(readFileSync('/proc/cpuinfo', 'utf8'))?.[1].split(' ')); } catch { /* try and test */ }
+    try { flags = new Set(/^flags\s*:\s*(.*)$/m.exec(readFileSync('/proc/cpuinfo', 'utf8'))?.[1]?.split(' ')); } catch { /* unknown CPU: try and test */ }
   }
   return { platform: process.platform, arch: process.arch, flags };
 }

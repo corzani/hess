@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { ENGINES, type Release } from '../../core/catalog.ts';
-import type { Entry } from '../../core/registry.ts';
+import type { Entry, NewEntry } from '../../core/registry.ts';
 import { gameDef, type GameId } from '../../shared/games/index.ts';
 import { tmp } from '../support/util.ts';
 import { launchTauri, type App, type Page } from './tauri.ts';
@@ -15,7 +15,7 @@ const bin = process.env.CHESS_APP ?? fileURLToPath(new URL('../../release/chess-
 
 /** Throwaway profile, invisible window, no access to the outside network. */
 /** `game: false` leaves the game picker open; otherwise that game is chosen (usually chess). */
-export async function launch(t: TestContext, o: { engines?: Omit<Entry, 'slot'>[]; dir?: string; releases?: Record<string, Release[]>; game?: string | false; variant?: string; /** other files in the data folder */ files?: Record<string, string> } = {}): Promise<App> {
+export async function launch(t: TestContext, o: { engines?: NewEntry[]; dir?: string; releases?: Record<string, Release[]>; game?: string | false; variant?: string; /** other files in the data folder */ files?: Record<string, string> } = {}): Promise<App> {
   const dir = o.dir ?? tmp(), log = join(dir, 'engine.log');
   if (!o.dir) {
     writeFileSync(join(dir, 'engines.json'), JSON.stringify({ threads: 2, hash: 64, engines: (o.engines ?? []).map((e, i) => ({ ...e, args: e.args && [...e.args, '--log', log], slot: i + 1 })) }));

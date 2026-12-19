@@ -65,7 +65,7 @@ async function un7z(file: string, dir: string): Promise<void> {
   z.FS.writeFile('/a.7z', await readFile(file));
   z.FS.mkdir('/out');
   const before = process.exitCode;
-  try { z.callMain(['x', '-y', '-snl-', '-o/out', '/a.7z']); } catch { /* da quit */ } finally { process.exitCode = before; }
+  try { z.callMain(['x', '-y', '-snl-', '-o/out', '/a.7z']); } catch { /* it ends by calling quit */ } finally { process.exitCode = before; }
   const files: [string, Uint8Array][] = [];
   const walk = (at: string, rel: string) => {
     for (const n of z.FS.readdir(at) as string[]) {

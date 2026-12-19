@@ -7,7 +7,7 @@ import { tmp } from './support/util.ts';
 
 test('data survive a restart, without temporary files left around', () => {
   const d = tmp(), r = new Registry(d); let n = 0; r.on('change', () => n++);
-  r.put({ id: 'a', name: 'A', path: '/x/a' }); r.data.threads = 3; r.commit();
+  r.put({ id: 'a', name: 'A', path: '/x/a' }); r.update(d => ({ ...d, threads: 3 }));
   assert.equal(n, 2);
   const s = new Registry(d);
   assert.deepEqual([s.data.threads, s.data.engines], [3, [{ id: 'a', name: 'A', path: '/x/a', slot: 1 }]]);
@@ -48,7 +48,7 @@ test('an engine whose net is missing is not available', () => {
   writeFileSync(join(d, 'nets', 'a'), ''); assert.equal(r.available(e), true);
 });
 test('development engines.json: imported only once, and only the files that exist', () => {
-  const p = tmp(), d = join(p, 'dati'); writeFileSync(join(p, 'sf'), '');
+  const p = tmp(), d = join(p, 'data'); writeFileSync(join(p, 'sf'), '');
   const file = join(p, 'engines.json');
   writeFileSync(file, JSON.stringify({ threads: 5, hash: 128, engines: [{ id: 'stockfish', name: 'SF', path: 'sf' }, { id: 'x', name: 'X', path: 'missing' }] }));
   const r = new Registry(d, file);
@@ -61,7 +61,7 @@ test('the old motori.json is read when engines.json is missing, and the next sav
   writeFileSync(join(d, 'motori.json'), JSON.stringify(old));
   const r = new Registry(d);
   assert.deepEqual([r.data.threads, r.data.engines.map(e => e.id)], [3, ['sf']]);
-  r.data.hash = 64; r.commit();
+  r.update(d => ({ ...d, hash: 64 }));
   assert.equal(JSON.parse(readFileSync(join(d, 'engines.json'), 'utf8')).hash, 64);
   assert.equal(new Registry(d).data.hash, 64, 'from then on engines.json counts');
   writeFileSync(join(d, 'motori.json'), '{"engines": [');

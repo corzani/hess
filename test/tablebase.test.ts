@@ -4,13 +4,13 @@ import { createHash } from 'node:crypto';
 import { cpSync, existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { Manager, entryOptions } from '../core/manager.ts';
-import { Registry, type Entry } from '../core/registry.ts';
+import { Registry, type EngineEntry, type Entry } from '../core/registry.ts';
 import { openSession } from '../core/session.ts';
 import { TABLES, TB_SETS, tbUrl, type TbFile, type TbTables } from '../core/tablebase.ts';
 import { TB_CP, fmtScore } from '../shared/score.ts';
 import type { ServerMsg, Snapshot } from '../shared/types.ts';
 import { tbVerdict } from '../src/lib/insight.ts';
-import { fake, logOf, serve, tmp, until } from './support/util.ts';
+import { fake, logOf, serve, tmp, until, failure } from './support/util.ts';
 
 const FIX = new URL('./fixtures/syzygy/', import.meta.url).pathname;
 const body = (name: string) => readFileSync(join(FIX, name));
@@ -55,7 +55,7 @@ test('interrupted download: it resumes from the missing file, without downloadin
   delete files['/3-4-5-dtz/KRvK.rtbz'];
   const { s, reg, m, dir } = await setup(t, files);
   await m.installTb('345');
-  assert.match(m.state().tasks[0].error!, /404/);
+  assert.match(failure(m.state().tasks), /404/);
   assert.deepEqual(reg.data.tablebase, { sets: [], next: { set: '345', i: 1 } });
   assert.deepEqual(readdirSync(dir), ['KRvK.rtbw']);
   assert.equal(m.state().tablebase.men, 0); assert.equal(m.state().tablebase.sets[0].partial, 1);
@@ -71,7 +71,7 @@ test('a file different from the expected one does not get in, and the download c
   const t = tables(); t['345'][1] = ['KRvK.rtbz', t['345'][1][1], '0'.repeat(64)];
   const { m, reg, dir } = await setup(t);
   await m.installTb('345');
-  assert.match(m.state().tasks[0].error!, /SHA-256/);
+  assert.match(failure(m.state().tasks), /SHA-256/);
   assert.deepEqual(readdirSync(dir), ['KRvK.rtbw']); assert.deepEqual(reg.data.tablebase?.next, { set: '345', i: 1 });
   assert.deepEqual(readdirSync(join(reg.dir, 'tmp')), []);
   m.cancel('tablebase'); assert.deepEqual(m.state().tasks, []);
@@ -90,14 +90,14 @@ test('removing the 6-piece set leaves the others; removing the up-to-5 one remov
 
 test('only chess engines get them (not Maia, not the other games, not those that already have others), and the engines restart', async () => {
   const reg = new Registry(tmp()), m = new Manager(reg, linux, {}, { tables: tables(), base: 'http://127.0.0.1:1/' });
-  const sf: Entry = { ...fake('sf'), slot: 1 }, dir = join(reg.dir, 'tablebase');
+  const sf: EngineEntry = { ...fake('sf'), slot: 1 }, dir = join(reg.dir, 'tablebase');
   assert.deepEqual(entryOptions(reg, sf), {});
-  reg.data.tablebase = { sets: ['345'] };
+  reg.update(d => ({ ...d, tablebase: { sets: ['345'] } }));
   assert.deepEqual(entryOptions(reg, sf), { SyzygyPath: dir, SyzygyPaths: dir });
   assert.deepEqual(entryOptions(reg, { ...sf, game: 'xiangqi' }), {});
   assert.deepEqual(entryOptions(reg, { ...sf, nodes: 1 }), {});
   assert.deepEqual(entryOptions(reg, { ...sf, options: { SyzygyPath: '/mie' } }), { SyzygyPath: '/mie' });
-  reg.data.tablebase = { sets: [], next: { set: '345', i: 2 } };
+  reg.update(d => ({ ...d, tablebase: { sets: [], next: { set: '345', i: 2 } } }));
   assert.deepEqual(entryOptions(reg, sf), {}, 'half done they do not count');
   void m;
 });
@@ -126,10 +126,10 @@ test('the tablebase result: won, lost, drawn; nothing if they are missing, if th
   assert.deepEqual(tbVerdict(krk, snap({ cp: -19990 }), 5, SIDES)?.text, 'Tablebase: Black wins.');
   assert.deepEqual(tbVerdict(krk, snap({ mate: 12 }), 5, SIDES)?.text, 'Tablebase: White wins.');
   assert.deepEqual(tbVerdict(krk, snap({ cp: 0 }), 5, SIDES), { tone: 'plain', text: 'Tablebase: it is a draw.' });
-  assert.equal(tbVerdict(krk, snap({ cp: -29 }), 5, SIDES), null, 'vittoria resa incerta dalle 50 mosse');
+  assert.equal(tbVerdict(krk, snap({ cp: -29 }), 5, SIDES), null, 'a win made uncertain by the 50-move rule');
   assert.equal(tbVerdict(krk, snap({ cp: 20000 }, 0), 5, SIDES), null, 'the engine did not use them');
   assert.equal(tbVerdict(krk, snap({ cp: 20000 }), 0, SIDES), null, 'not installed');
-  assert.equal(tbVerdict('8/8/8/4k3/8/8/2PPP3/4K2R w - - 0 1', snap({ cp: 20000 }), 5, SIDES), null, 'sei pezzi');
+  assert.equal(tbVerdict('8/8/8/4k3/8/8/2PPP3/4K2R w - - 0 1', snap({ cp: 20000 }), 5, SIDES), null, 'six pieces');
   assert.equal(tbVerdict('8/8/8/4k3/8/8/8/4K2R w K - 0 1', snap({ cp: 20000 }), 5, SIDES), null, 'arrocco possibile');
   assert.equal(tbVerdict(krk, undefined, 5, SIDES), null);
   assert.deepEqual([fmtScore({ cp: 20000 }), fmtScore({ cp: -TB_CP }), fmtScore({ cp: 18999 })], ['+TB', '−TB', '+190']);
@@ -138,9 +138,9 @@ test('the tablebase result: won, lost, drawn; nothing if they are missing, if th
 const bin = new URL('../engines/stockfish-19', import.meta.url).pathname;
 test('with the real Stockfish and three small tablebases: exact win and draw', { skip: !existsSync(bin), timeout: 30000 }, async () => {
   const reg = new Registry(tmp()), got: ServerMsg[] = [];
-  cpSync(FIX, join(reg.dir, 'tablebase'), { recursive: true }); reg.data.tablebase = { sets: ['345'] };
+  cpSync(FIX, join(reg.dir, 'tablebase'), { recursive: true }); reg.update(d => ({ ...d, tablebase: { sets: ['345'] } }));
   reg.put({ id: 'stockfish', name: 'Stockfish 19', path: bin, stockfish: true });
-  reg.data.threads = 1;
+  reg.update(d => ({ ...d, threads: 1 }));
   const ses = openSession(reg, new Manager(reg, linux, {}, { tables: tables(), base: 'http://127.0.0.1:1/' }), x => got.push(x));
   const run = async (job: number, fen: string) => {
     ses.receive({ t: 'analyse', job, fen, moves: [], engines: ['stockfish'], multipv: 1, movetime: 300 });

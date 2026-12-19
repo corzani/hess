@@ -106,6 +106,7 @@ A chess analysis GUI better than the existing ones, built by looking at what eng
 
 ## To do
 
+- **Known defect**: WebKit (the Tauri window on Linux) writes localStorage to disk about a second late; what changed in the last second before closing the window (the last move, a language just chosen) is lost. To decide: delay closing until it is written, or keep the game in a file through Rust.
 - Possible additions to play: clock, hint on request, choice of time per move.
 - Proposals still without an answer: rounded corners at the top of the window; tabs under Analysis when there is a single engine; Maia arrows more or less transparent by probability; trying Maia-3; portable mode; Windows build through GitHub; shipping Lc0 in the package. December 2026 proposals: exercises from your own mistakes (the review offers the wrong moves again), opening book, export position as image and game as GIF, a Fairy‑Stockfish fork with automatically built versions (needed for duck chess).
 - Xiangqi and shogi (see «Games»): as for chess, analysis and games against the computer, each with its engines and formats. All three phases done. For shogi still missing: handicap starts and drawn positions in KIF/CSA, KIF variations, copy as KIF, Japanese move notation, *impasse* (jishogi).

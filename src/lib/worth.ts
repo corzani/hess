@@ -1,3 +1,4 @@
+import { at, defined } from '../../shared/fp.ts';
 import type { Xray } from '../../shared/types.ts';
 import { chess } from '../../shared/games/chess.ts';
 import { nameOf } from './tree.ts';
@@ -29,16 +30,16 @@ export function worths(pos: Position, x: Xray): Worth[] {
     const p = pos.board.get(parseSquare(sq)!);
     if (!p) return [];
     const others = Object.entries(x.there[sq] ?? {}).sort((a, b) => b[1] - a[1]), n = others.length;
-    const typical = n >= 5 ? (others[(n - 1) >> 1][1] + others[n >> 1][1]) / 2 : undefined;
+    const typical = n >= 5 ? (at(others, (n - 1) >> 1)[1] + at(others, n >> 1)[1]) / 2 : undefined;
     const d = typical === undefined ? 0 : v - typical, enough = Math.abs(d) >= Math.max(.3, .12 * Math.abs(typical ?? 0));
-    return [{ sq, v, role: p.role, color: p.color, others, typical, tone: v < -.3 ? 'down' : !enough ? 'mid' : d > 0 ? 'up' : 'down' }];
+    return [{ sq, v, role: p.role, color: p.color, others, ...defined({ typical }), tone: v < -.3 ? 'down' : !enough ? 'mid' : d > 0 ? 'up' : 'down' }];
   });
 }
 
 export interface Reason { title: string; verdict: string; /** the first is the starting point, the others add up to total */ parts: { label: string; v: number }[]; total: number; facts: string[] }
 
 export const round = (n: number) => Math.round(n * 10) / 10 || 0;
-const list = (a: string[]) => a.length > 1 ? t('LIST_AND_LAST', { list: a.slice(0, -1).join(', '), last: a.at(-1)! }) : a[0];
+const list = (a: string[]) => a.length > 1 ? t('LIST_AND_LAST', { list: a.slice(0, -1).join(', '), last: a.at(-1) ?? '' }) : a[0] ?? '';
 
 /** Why a piece is worth that number: each item is the difference between two measured values, so the sum adds up by construction. */
 export function explain(pos: Position, w: Worth, x: Pick<Xray, 'opening' | 'best' | 'without' | 'compared'>): Reason {
@@ -49,7 +50,7 @@ export function explain(pos: Position, w: Worth, x: Pick<Xray, 'opening' | 'best
   if (typical !== undefined) steps.push([t(opening === undefined ? 'HERE_ON_AVERAGE_SQUARE' : 'POSITION_CHANGES'), typical], [t('IT_IS_ON_SQ_AND', { sq: w.sq }), w.v]);
   else steps.push([t(opening === undefined ? 'HERE' : 'POSITION_CHANGES'), w.v]);
   // Levels are rounded, not differences: so the written items really add up to the written total.
-  const parts = steps.map(([label, v], i) => ({ label, v: round(round(v) - (i ? round(steps[i - 1][1]) : 0)) })).filter((p, i) => i === 0 || p.v !== 0);
+  const parts = steps.map(([label, v], i) => ({ label, v: round(round(v) - round(steps[i - 1]?.[1] ?? 0)) })).filter((p, i) => i === 0 || p.v !== 0);
   const verdict = w.v < -.3 ? t('IT_IS_IN_WAY_WITHOUT', { side: t(w.color === 'white' ? 'WHITE' : 'BLACK') })
     : t(!x.compared ? 'HOW_MUCH_SQUARE_MATTERS_CANNOT'
     : typical === undefined ? 'TOO_FEW_FREE_SQUARES_TO'

@@ -3,6 +3,7 @@ import { Channel, invoke } from '@tauri-apps/api/core';
 import { fromEngine, toEngine, type Dialect, type Talk } from '../../shared/games/dialect.ts';
 import { fromRust } from './sys.ts';
 import { t } from '../../shared/i18n.ts';
+import { field } from '../../shared/fp.ts';
 
 type Event = { lines: string[] } | { exit: string };
 
@@ -17,16 +18,16 @@ export class UciProcess {
   private listeners = new Set<(line: string) => void>();
   private exitListeners = new Set<() => void>();
 
-  private dialect?: Dialect;
+  private readonly dialect: Dialect | undefined;
   private talk: Talk = {};
-  constructor(path: string, args: string[], dialect?: Dialect) {
+  constructor(path: string, args: readonly string[], dialect?: Dialect) {
     this.dialect = dialect;
     const ch = new Channel<Event>();
     ch.onmessage = e => {
       if ('exit' in e) return this.die(fromRust(e.exit));
       for (const raw of e.lines) {
         const l = fromEngine(this.dialect, raw, this.talk);
-        if (l.startsWith('option name ')) this.options.add(l.slice(12).split(' type ')[0]);
+        if (l.startsWith('option name ')) this.options.add(field(l.slice(12), 0, ' type '));
         for (const f of [...this.listeners]) f(l);
       }
     };
@@ -62,7 +63,7 @@ export class UciProcess {
       const done = (err?: Error) => { off(); offExit(); clearTimeout(timer); if (err) fail(err); else ok(lines); };
       const off = this.onLine(l => { lines.push(l); if (until(l)) done(); });
       const offExit = this.onExit(() => done(new Error(this.exitReason)));
-      const timer = setTimeout(() => done(new Error(t('NO_ANSWER_TO_CMD', { cmd: cmd.split('\n')[0] }))), timeoutMs);
+      const timer = setTimeout(() => done(new Error(t('NO_ANSWER_TO_CMD', { cmd: field(cmd, 0, '\n') }))), timeoutMs);
       this.send(cmd);
     });
   }

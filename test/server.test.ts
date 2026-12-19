@@ -23,7 +23,7 @@ before(async () => {
 });
 after(() => { srv?.kill('SIGKILL'); });
 
-const get = (path: string, headers: Record<string, string> = {}) => new Promise<{ status: number; type?: string; body: string }>((ok, ko) =>
+const get = (path: string, headers: Record<string, string> = {}) => new Promise<{ status: number; type?: string | undefined; body: string }>((ok, ko) =>
   request({ host: '127.0.0.1', port, path, headers: { host: `localhost:${port}`, ...headers } }, r => { let body = ''; r.on('data', d => (body += d)).on('end', () => ok({ status: r.statusCode!, type: r.headers['content-type'], body })); }).on('error', ko).end());
 const ws = (path: string, o: { origin?: string; headers?: Record<string, string> }) => new WebSocket(`ws://127.0.0.1:${port}${path}`, { ...o, headers: { host: `localhost:${port}`, ...o.headers } });
 const refused = (w: WebSocket) => new Promise<boolean>(r => { w.on('open', () => { w.close(); r(false); }); w.on('error', () => r(true)); });

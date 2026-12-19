@@ -20,12 +20,12 @@
     ...engines.flatMap(e => e.strength ? levels(e).map(l => `eng:${e.id}:${l ?? ''}`) : [`eng:${e.id}:`]),
   ]);
   const parse = (c: string): Opponent => {
-    const [k, a, b] = c.split(':');
+    const [k, a = '', b] = c.split(':');
     return k === 'maia' ? { kind: 'maia', elo: Number(a) } : { kind: 'engine', id: a, ...(b ? { elo: Number(b) } : {}) };
   };
   const fallback = $derived(choices.find(c => c === 'maia:1500') ?? choices.find(c => c.endsWith(':1600')) ?? choices[0]);
   let picked = $state(saved.who ?? '');
-  const who = $derived(choices.includes(picked) ? picked : fallback);
+  const who = $derived(choices.includes(picked) ? picked : fallback ?? '');
   let side = $state<Side | 'random'>(saved.side ?? 'white');
   let from = $state<'start' | 'here'>('start');
   // In Fischer Random you can always start from the one on the board, or from a new one.
@@ -35,7 +35,7 @@
     if (!who) return;
     const opponent = parse(who);
     try { localStorage.setItem(KEY, JSON.stringify({ who, side })); } catch { /* never mind */ }
-    s.startMatch({ opponent, label: opponentLabel(opponent, s.engines), side, fen: from === 'here' ? s.node.fen : undefined });
+    s.startMatch({ opponent, label: opponentLabel(opponent, s.engines), side, ...(from === 'here' ? { fen: s.node.fen } : {}) });
     open = false;
   }
   const SIDES = $derived<[Side | 'random', string][]>([['white', tx(s.def.sides.white)], ['black', tx(s.def.sides.black)], ['random', t('RANDOM')]]);

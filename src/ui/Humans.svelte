@@ -5,7 +5,7 @@
   import { nameOf } from '../lib/tree';
   import { humanRows, humanNote } from '../lib/human';
   import { s } from '../lib/session.svelte';
-  let { lead }: { lead?: Snapshot } = $props();
+  let { lead }: { lead?: Snapshot | undefined } = $props();
 
   const white = $derived(s.rules.turn(s.node.fen) === 'white');
   const levels = $derived(s.human?.levels ?? []);

@@ -2,16 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { Manager } from '../core/manager.ts';
-import { Registry, type Entry } from '../core/registry.ts';
+import { Registry, type Entry, type NewEntry } from '../core/registry.ts';
 import { openSession } from '../core/session.ts';
 import type { ClientMsg, ServerMsg } from '../shared/types.ts';
 import { START, alive, fake, logOf, sleep, tmp, until } from './support/util.ts';
 
 type Msg<T extends ServerMsg['t']> = Extract<ServerMsg, { t: T }>;
-function setup(...entries: Omit<Entry, 'slot'>[]) {
+function setup(...entries: NewEntry[]) {
   const reg = new Registry(tmp()), got: ServerMsg[] = [];
   for (const e of entries) reg.put(e);
-  reg.data.threads = Math.min(reg.data.threads, 4);
+  reg.update(d => ({ ...d, threads: Math.min(d.threads, 4) }));
   const mgr = new Manager(reg), s = openSession(reg, mgr, m => got.push(m));
   const all = <T extends ServerMsg['t']>(t: T) => got.filter((m): m is Msg<T> => m.t === t);
   const wait = <T extends ServerMsg['t']>(t: T, ok: (m: Msg<T>) => boolean = () => true) => until(() => all(t).find(ok), `message ${t}`);
@@ -29,7 +29,7 @@ test('hello lists the engines and says which one answers the quick questions', (
 test('analysis with two engines: threads are shared, scores are always White\'s', async () => {
   const dir = tmp(), l1 = join(dir, '1'), l2 = join(dir, '2');
   const t = setup(fake('a', 'Reckless 1', '--log', l1), fake('sf', 'Stockfish 19', '--log', l2));
-  t.reg.data.threads = 4;
+  t.reg.update(d => ({ ...d, threads: 4 }));
   // Black to move a queen down: for the engine it is −900, for us it must be +900.
   t.analyse(1, { fen: 'rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1' });
   await t.wait('status', m => m.engine === 'a' && m.status === 'done'); await t.wait('status', m => m.engine === 'sf' && m.status === 'done');

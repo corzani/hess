@@ -2,7 +2,7 @@
   import { t } from '../../shared/i18n';
   import type { Score } from '../../shared/types';
   import { fmtScore, winPct } from '../../shared/score';
-  let { score, orientation }: { score?: Score; orientation: 'white' | 'black' } = $props();
+  let { score, orientation }: { score?: Score | undefined; orientation: 'white' | 'black' } = $props();
   const w = $derived(score ? winPct(score) : 50);
   const whiteLow = $derived(orientation === 'white');
 </script>

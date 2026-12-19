@@ -1,9 +1,10 @@
-import { draughts, toHubPos, uciSquares } from './draughts.ts';
+import { draughts, toAlg, toHubPos, uciSquares } from './draughts.ts';
+import { isNonEmpty } from '../fp.ts';
 
 /**
  * Hub protocol (Scan and the other international draughts engines) ↔ UCI, line by line.
- * Hub: "hub" → id/param…/wait; "set-param"; "init" → ready; "pos pos=<51 caratteri> moves=\"…\"";
- * "level move-time=<s>"; "go think|analyze"; "info … score=<pedine> pv=\"32-28 …\""; "done move=… ponder=…".
+ * Hub: "hub" → id/param…/wait; "set-param"; "init" → ready; "pos pos=<51 characters> moves=\"…\"";
+ * "level move-time=<s>"; "go think|analyze"; "info … score=<men> pv=\"32-28 …\""; "done move=… ponder=…".
  * Moves: 32-28, and for captures from x to x captured pieces (28x19x23). Inside the app: algebraic squares
  * (see draughts.ts), with captured pieces in number order.
  *
@@ -17,16 +18,15 @@ export function moveToHub(uci: string): string {
   return caps.length ? [f, t, ...caps].join('x') : `${f}-${t}`;
 }
 export function moveFromHub(m: string): string {
-  const n = m.split(/[-x]/).map(Number), [f, t, ...caps] = n;
-  return [f, t, ...caps.sort((a, z) => a - z)].map(alg).join('');
+  const [f = 0, t = 0, ...caps] = m.split(/[-x]/).map(Number);
+  return [f, t, ...caps.sort((a, z) => a - z)].map(toAlg).join('');
 }
-const alg = (n: number) => { const r = Math.floor((n - 1) / 5), c = 2 * ((n - 1) % 5) + (r % 2 === 0 ? 1 : 0); return 'abcdefghij'[c] + (10 - r); };
 const HUB_MOVE = /^\d{1,2}[-x]\d{1,2}(x\d{1,2})*$/;
 
-/** "name=Scan version=3.0 author=\"Fabien Letouzey\"" → coppie */
+/** "name=Scan version=3.0 author=\"Fabien Letouzey\"" → pairs */
 function pairs(text: string): Map<string, string> {
   const out = new Map<string, string>();
-  for (const [, k, q, v] of text.matchAll(/([^\s=]+)(?:=(?:"([^"]*)"|(\S+)))?/g)) out.set(k, q ?? v ?? '');
+  for (const [, k = '', q, v] of text.matchAll(/([^\s=]+)(?:=(?:"([^"]*)"|(\S+)))?/g)) out.set(k, q ?? v ?? '');
   return out;
 }
 const quote = (v: string) => (/^[^\s="]+$/.test(v) ? v : `"${v}"`);
@@ -54,7 +54,7 @@ function position(words: string[]): string {
   return `pos pos=${toHubPos(base)}${tail.length ? ` moves="${tail.map(moveToHub).join(' ')}"` : ''}`;
 }
 
-/** Riga UCI dell'app → righe Hub. */
+/** The app's UCI line → Hub lines. */
 export function toHub(line: string, st: HubState): string {
   const w = line.trim().split(/\s+/);
   switch (w[0]) {
@@ -74,8 +74,8 @@ export function toHub(line: string, st: HubState): string {
     }
     case 'position': return position(w);
     case 'go': {
-      st.best = undefined;
-      const num = (k: string) => { const i = w.indexOf(k); return i < 0 ? null : Number(w[i + 1]); };
+      delete st.best;
+      const num = (k: string) => { const v = w[w.indexOf(k) + 1]; return w.includes(k) && v !== undefined ? Number(v) : null; };
       const ms = num('movetime'), nodes = num('nodes'), depth = num('depth');
       // Hub does not count nodes: Scan does a few million per second, so a matching time.
       const time = ms !== null ? ms / 1000 : nodes !== null ? Math.min(60, Math.max(0.05, nodes / 2e6)) : null;
@@ -108,24 +108,26 @@ export function fromHub(line: string, st: HubState): string {
     }
     case 'info': {
       const out = ['info'];
-      if (p.has('depth')) out.push('depth', p.get('depth')!);
+      const depth = p.get('depth');
+      if (depth !== undefined) out.push('depth', depth);
       const s = Number(p.get('score'));
       if (p.has('score') && Number.isFinite(s)) {
         // Score in men, from the side to move. ±99.xx = game ends within (100 − xx) plies.
         if (Math.abs(s) >= 99) { const plies = Math.max(1, Math.round(10000 - Math.abs(s) * 100)); out.push('score mate', String(Math.sign(s) * Math.ceil(plies / 2))); }
         else out.push('score cp', String(Math.round(s * 100)));
       }
-      if (p.has('nodes')) out.push('nodes', p.get('nodes')!);
+      const nodes = p.get('nodes');
+      if (nodes !== undefined) out.push('nodes', nodes);
       if (p.has('time')) out.push('time', String(Math.round(Number(p.get('time')) * 1000)));
       if (p.has('nps')) out.push('nps', String(Math.round(Number(p.get('nps')) * 1e6)));
       const pv = (p.get('pv') ?? '').split(/\s+/).filter(m => HUB_MOVE.test(m)).map(moveFromHub);
-      if (pv.length) { out.push('pv', ...pv); st.best = pv[0]; }
+      if (isNonEmpty(pv)) { out.push('pv', ...pv); st.best = pv[0]; }
       return out.join(' ');
     }
     case 'done': {
       const m = p.get('move'), done = m && HUB_MOVE.test(m) ? moveFromHub(m) : undefined, best = st.best ?? done;
       const ponder = p.get('ponder');
-      st.best = undefined;
+      delete st.best;
       if (!best) return 'bestmove (none)';
       // The expected reply counts only if the move is exactly the one of "done".
       return `bestmove ${best}${best === done && ponder && HUB_MOVE.test(ponder) ? ` ponder ${moveFromHub(ponder)}` : ''}`;

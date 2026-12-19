@@ -11,7 +11,7 @@ import type { Entry } from '../../core/registry.ts';
  * Drives the real window through WebKitWebDriver, with the same functions as Playwright, which cannot drive the system WebKit. Clicks and keys are real events. The window lives in an invisible compositor.
  */
 type Text = string | { re: string; flags: string };
-type Step = { css: string } | { text: Text } | { role: string; name?: Text; exact?: boolean } | { label: Text; exact?: boolean } | { hasText: Text } | { has: Step[] } | { and: Step[] } | { or: Step[] } | { nth: number };
+type Step = { css: string } | { text: Text } | { role: string; name?: Text | undefined; exact?: boolean | undefined } | { label: Text; exact?: boolean | undefined } | { hasText: Text } | { has: Step[] } | { and: Step[] } | { or: Step[] } | { nth: number };
 const txt = (t: string | RegExp): Text => (typeof t === 'string' ? t : { re: t.source, flags: t.flags });
 
 /** Runs in the page. */
@@ -45,7 +45,7 @@ const KEYS: Record<string, string> = { ArrowLeft: '\uE012', ArrowUp: '\uE013', A
 class Driver {
   base = ''; timeout = 8000;
   async call(method: string, path: string, body?: unknown): Promise<any> {
-    const r = await (await fetch(this.base + path, { method, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })).json() as { value: any };
+    const r = await (await fetch(this.base + path, { method, headers: { 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })).json() as { value: any };
     if (r.value?.error) throw new Error(`${r.value.error}: ${r.value.message}`);
     return r.value;
   }
@@ -154,7 +154,7 @@ const stop = (c?: ChildProcess) => { try { if (c?.pid) process.kill(-c.pid); } c
 let screen: Promise<string> | undefined, mutter: ChildProcess | undefined;
 /** A single invisible screen for the whole test file. */
 const display = () => (screen ??= (async () => {
-  const name = `prova-${process.pid}`, socket = join(process.env.XDG_RUNTIME_DIR!, name);
+  const name = `test-${process.pid}`, socket = join(process.env.XDG_RUNTIME_DIR!, name);
   mutter = spawn('dbus-run-session', ['--', 'mutter', '--headless', '--wayland', '--no-x11', '--wayland-display', name, '--virtual-monitor', '2400x1400'], { stdio: 'ignore', detached: true });
   for (let i = 0; i < 200 && !existsSync(socket); i++) await sleep(50);
   await sleep(500);

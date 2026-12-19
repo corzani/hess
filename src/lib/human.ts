@@ -1,3 +1,4 @@
+import { isNonEmpty } from '../../shared/fp.ts';
 import { getLang, t } from '../../shared/i18n.ts';
 export interface HumanLevel { elo: number; moves: Record<string, number> }
 
@@ -18,13 +19,13 @@ const top = (l: HumanLevel) => Object.entries(l.moves).reduce((a, b) => (b[1] > 
 
 /** One sentence only, the most useful: the trap if there is one, otherwise how hard the best move is. */
 export function humanNote(levels: HumanLevel[], best: string | undefined, cost: Map<string, number>, san: (u: string) => string): string {
-  if (!best || !levels.length) return '';
+  if (!best || !isNonEmpty(levels)) return '';
   const fall = levels.filter(l => (cost.get(top(l)) ?? 0) >= 10);
-  if (fall.length) {
-    const l = fall.at(-1)!, u = top(l);
-    return t(fall.length === levels.length && levels.length > 1 ? 'TRICKY_POSITION_AT_EVERY_LEVEL' : 'TRICKY_POSITION_AT_ELO_MOST', { elo: l.elo, move: san(u), n: Math.round(cost.get(u)!) });
+  if (isNonEmpty(fall)) {
+    const l = fall[fall.length - 1] ?? fall[0], u = top(l);
+    return t(fall.length === levels.length && levels.length > 1 ? 'TRICKY_POSITION_AT_EVERY_LEVEL' : 'TRICKY_POSITION_AT_ELO_MOST', { elo: l.elo, move: san(u), n: Math.round(cost.get(u) ?? 0) });
   }
-  const p = (l: HumanLevel) => Math.round(l.moves[best] ?? 0), lo = levels[0], hi = levels.at(-1)!;
+  const p = (l: HumanLevel) => Math.round(l.moves[best] ?? 0), lo = levels[0], hi = levels[levels.length - 1] ?? lo;
   if (levels.length === 1) return t('MOVE_IS_FOUND_BY_P', { move: san(best), p: pct(p(lo)), elo: lo.elo });
   if (levels.every(l => p(l) < 10)) return t('MOVE_IS_HARD_TO_FIND', { move: san(best) });
   if (levels.every(l => p(l) >= 70)) return t('MOVE_IS_FOUND_BY_ALMOST', { move: san(best) });

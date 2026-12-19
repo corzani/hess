@@ -13,8 +13,8 @@ const NAMES: Record<string, string> = { k: 'king', q: 'queen', r: 'rook', b: 'bi
 /** The drawing of a chess piece, as nested SVG (viewBox 0 0 45 45). */
 const base = (() => {
   const out = new Map<string, string>();
-  for (const m of cburnett.matchAll(/piece\.(\w+)\.(white|black)\s*\{\s*background-image:\s*url\('data:image\/svg\+xml;base64,([^']+)'\)/g)) {
-    out.set(`${m[1]}.${m[2]}`, atob(m[3]));
+  for (const [, role, color, data = ''] of cburnett.matchAll(/piece\.(\w+)\.(white|black)\s*\{\s*background-image:\s*url\('data:image\/svg\+xml;base64,([^']+)'\)/g)) {
+    out.set(`${role}.${color}`, atob(data));
   }
   return out;
 })();
@@ -29,7 +29,7 @@ export function pieceSvg(art: Art, white: boolean): string {
     return svg(`<circle cx="22.5" cy="22.5" r="17" fill="${fill}" stroke="#000" stroke-width="1.5"/>`
       + `<text x="22.5" y="23.5" font-size="20" font-weight="700" font-family="Georgia,'DejaVu Serif',serif" text-anchor="middle" dominant-baseline="central" fill="${ink}">${art.slice(1)}</text>`, '0 0 45 45');
   }
-  const [main, badge] = art.split('+');
+  const [main = '', badge] = art.split('+');
   if (!badge) return svg(nested(main, white, 0, 0, 45), '0 0 45 45');
   // The main piece a bit smaller and moved left; the second one small at the bottom right.
   return svg(nested(main, white, -2, -1, 39) + nested(badge, white, 23, 22, 23), '0 0 45 45');

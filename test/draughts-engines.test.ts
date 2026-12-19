@@ -2,17 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { Manager } from '../core/manager.ts';
-import { Registry, type Entry } from '../core/registry.ts';
+import { Registry, type Entry, type NewEntry } from '../core/registry.ts';
 import { openSession } from '../core/session.ts';
 import { DRAUGHTS_START as D, draughts, toHubPos } from '../shared/games/draughts.ts';
 import type { ClientMsg, ServerMsg } from '../shared/types.ts';
-import { dfake, fake, hubScript, logOf, posix, script, tmp, until, writeExe } from './support/util.ts';
+import { dfake, fake, hubScript, logOf, posix, script, tmp, until, writeExe, failure } from './support/util.ts';
 
 type Msg<T extends ServerMsg['t']> = Extract<ServerMsg, { t: T }>;
-function setup(...entries: Omit<Entry, 'slot'>[]) {
+function setup(...entries: NewEntry[]) {
   const reg = new Registry(tmp()), got: ServerMsg[] = [];
   for (const e of entries) reg.put(e);
-  reg.data.threads = Math.min(reg.data.threads, 4);
+  reg.update(d => ({ ...d, threads: Math.min(d.threads, 4) }));
   const s = openSession(reg, new Manager(reg), m => got.push(m));
   const all = <T extends ServerMsg['t']>(t: T) => got.filter((m): m is Msg<T> => m.t === t);
   const wait = <T extends ServerMsg['t']>(t: T, ok: (m: Msg<T>) => boolean = () => true) => until(() => all(t).find(ok), `messaggio ${t}`, 15000);
@@ -88,6 +88,6 @@ test('Hub engine added from disk: recognised by name or by trying, started with 
 test('a file named scan that does not answer in Hub: the error says what is wrong with the Hub protocol', { skip: !posix }, async () => {
   const reg = new Registry(tmp()), m = new Manager(reg);
   await m.addCustom(writeExe(join(reg.dir, 'scan'), '#!/bin/sh\nexit 3\n'));
-  assert.match(m.state().tasks[0].error!, /looks like Scan, but it does not answer as a Hub engine \(.+\)/);
+  assert.match(failure(m.state().tasks), /looks like Scan, but it does not answer as a Hub engine \(.+\)/);
   assert.equal(reg.data.engines.length, 0);
 });

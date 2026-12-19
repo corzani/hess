@@ -1,3 +1,4 @@
+import { must } from '../fp.ts';
 import { chess, chess960Start, random960 } from './chess.ts';
 import { draughts } from './draughts.ts';
 import { FAIRY, fairyRules, sizeOf, type FairyDef } from './fairy.ts';
@@ -73,6 +74,8 @@ function fairyGame(v: FairyDef): GameDef {
   };
 }
 
+/** Capablanca leads its own card («Big chess»): it is not a variant of chess there. */
+const withoutParent = ({ parent: _, ...g }: GameDef): GameDef => g;
 export const GAMES: GameDef[] = [
   { id: 'chess', name: 'CHESS', blurb: 'ANALYSIS_WITH_SEVERAL_ENGINES_GAMES', rules: chess, sides: { white: 'WHITE', black: 'BLACK' }, maia: true, worth: true, size: { files: 8, ranks: 8 },
     variants: [
@@ -81,8 +84,8 @@ export const GAMES: GameDef[] = [
       ...LICHESS_DEFS.map(v => ({ id: v.id, name: v.name, blurb: v.blurb, icon: v.icon, game: v.id })),
       ...familyOf('chess'),
     ] },
-  { ...fairyGame(FAIRY.find(v => v.id === 'capablanca')!), parent: undefined, card: { name: 'BIG_CHESS', blurb: 'N10_8_9_9_AND', icon: '♜' },
-    variants: familyOf('capablanca').map(v => (v.game === 'capablanca' ? { ...v, game: undefined } : v)) },
+  { ...withoutParent(fairyGame(must(FAIRY.find(v => v.id === 'capablanca'), 'capablanca'))), card: { name: 'BIG_CHESS', blurb: 'N10_8_9_9_AND', icon: '♜' },
+    variants: familyOf('capablanca').map(({ game, ...v }) => (game === undefined || game === 'capablanca' ? v : { ...v, game })) },
   { id: 'xiangqi', name: 'Xiangqi', blurb: 'CHINESE_CHESS_ANALYSIS_AND_GAMES', rules: xiangqi, sides: { white: 'RED', black: 'BLACK' }, maia: false, worth: false, ffish: true, size: { files: 9, ranks: 10 } },
   { id: 'shogi', name: 'Shogi', blurb: 'JAPANESE_CHESS_ANALYSIS_AND_GAMES', rules: shogi, sides: { white: 'Sente', black: 'Gote' }, maia: false, worth: false, ffish: true, size: { files: 9, ranks: 9 }, hands: ['p', 'l', 'n', 's', 'g', 'b', 'r'] },
   ...LICHESS_DEFS.map((v): GameDef => ({
@@ -93,7 +96,7 @@ export const GAMES: GameDef[] = [
   { id: 'draughts', name: 'DRAUGHTS', blurb: 'INTERNATIONAL_DRAUGHTS_10_10_ANALYSIS', rules: draughts, sides: { white: 'WHITE', black: 'BLACK' }, maia: false, worth: false, size: { files: 10, ranks: 10 } },
 ];
 
-export const gameDef = (id: GameId): GameDef => GAMES.find(g => g.id === id)!;
+export const gameDef = (id: GameId): GameDef => must(GAMES.find(g => g.id === id), `game ${id}`);
 /** The games with a card of their own at start (variants sit inside their game). */
 export const TOP_GAMES = GAMES.filter(g => !g.parent);
 /** Played on a chess board (chessground), with its pieces: chess and its variants. */
@@ -103,5 +106,5 @@ export const rulesFor = (id: GameId): Rules => gameDef(id).rules;
 /** The given variant, if the game has it; otherwise the first (null if the game has no variants). */
 export const variantOf = (id: GameId, v?: string | null): VariantDef | null => {
   const list = gameDef(id).variants;
-  return list ? list.find(x => x.id === v) ?? list[0] : null;
+  return list ? list.find(x => x.id === v) ?? list[0] ?? null : null;
 };

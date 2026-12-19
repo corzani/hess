@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Humans } from '../core/human.ts';
 import { Manager } from '../core/manager.ts';
-import { Registry, type Entry } from '../core/registry.ts';
+import { Registry, type Entry, type NewEntry } from '../core/registry.ts';
 import { openSession } from '../core/session.ts';
 import type { ServerMsg } from '../shared/types.ts';
 import { humanNote, humanRows, ilPct } from '../src/lib/human.ts';
@@ -13,7 +13,7 @@ import { posOf } from '../shared/games/chess.ts';
 import { START, alive, logOf, maias, tmp, until } from './support/util.ts';
 
 type Human = Extract<ServerMsg, { t: 'human' }>;
-function setup(entries: Omit<Entry, 'slot'>[]) {
+function setup(entries: NewEntry[]) {
   const reg = new Registry(tmp()), got: ServerMsg[] = [];
   for (const e of entries) reg.put(e);
   const s = openSession(reg, new Manager(reg), m => got.push(m));

@@ -1,7 +1,8 @@
 import { makePgn, Node as PgnNode, ChildNode, type PgnNodeData } from 'chessops/pgn';
-import { parseRawPgn } from './pgn.ts';
+import { readRawGames } from './pgn.ts';
 import type { Ending, GameRecord, RecordNode, Rules, Side } from './types.ts';
 import { t } from '../i18n.ts';
+import { at as nth } from '../fp.ts';
 
 /**
  * International draughts (10×10, FMJD rules), written here: no library knows it.
@@ -22,26 +23,29 @@ interface Mv { from: number; to: number; caps: number[]; paths: number[][] }
 
 export const DRAUGHTS_START = 'W:W31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50:B1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20:H0:F1';
 
-// --- geometria -------------------------------------------------------------------------------------------
+// --- geometry --------------------------------------------------------------------------------------------
 const rowOf = (n: number) => Math.floor((n - 1) / 5);
 const colOf = (n: number) => 2 * ((n - 1) % 5) + (rowOf(n) % 2 === 0 ? 1 : 0);
 /** dark square in row r (0 = top) and column c, or 0 */
 const at = (r: number, c: number) => (r < 0 || r > 9 || c < 0 || c > 9 || (r + c) % 2 === 0 ? 0 : r * 5 + Math.floor(c / 2) + 1);
 const DIRS = [[-1, -1], [-1, 1], [1, -1], [1, 1]] as const;
 /** RAY[n][d]: the squares in a line starting from n in direction d */
-const RAY: number[][][] = [[]];
+const RAY: (readonly number[])[][] = [[]];
 for (let n = 1; n <= 50; n++) RAY.push(DIRS.map(([dr, dc]) => {
   const out: number[] = [];
   for (let r = rowOf(n) + dr, c = colOf(n) + dc, s = at(r, c); s; r += dr, c += dc, s = at(r, c)) out.push(s);
   return out;
 }));
+const ray = (n: number, d: number): readonly number[] => RAY[n]?.[d] ?? [];
+/** What stands on square n: '' for an empty square, and for anything outside the board. */
+const on = (sq: readonly Piece[], n: number): Piece => sq[n] ?? '';
 
 /** 46 → "a1", 5 → "j10" */
-export const toAlg = (n: number) => 'abcdefghij'[colOf(n)] + (10 - rowOf(n));
+export const toAlg = (n: number) => nth([...'abcdefghij'], colOf(n)) + (10 - rowOf(n));
 /** "a1" → 46; 0 if it is not a dark square */
 export function fromAlg(s: string): number {
-  const m = /^([a-j])(10|[1-9])$/.exec(s);
-  return m ? at(10 - Number(m[2]), m[1].charCodeAt(0) - 97) : 0;
+  const [, file, rank] = /^([a-j])(10|[1-9])$/.exec(s) ?? [];
+  return file && rank ? at(10 - Number(rank), file.charCodeAt(0) - 97) : 0;
 }
 const SQUARES = /[a-j](?:10|[1-9])/g;
 /** The squares of an internal move, as numbers: [from, to, …captured]. */
@@ -55,26 +59,26 @@ function parse(text: string): Pos {
   const raw = text.trim().replace(/^"+|[".]+$/g, '');
   const sq: Piece[] = Array(51).fill('');
   // Hub protocol position: side to move + 50 characters (w b W B e).
-  const hub = /^([WB])([wbWBe]{50})$/.exec(raw);
-  if (hub) {
-    [...hub[2]].forEach((c, i) => (sq[i + 1] = c === 'e' ? '' : (c as Piece)));
-    return check({ sq, turn: hub[1] as 'W' | 'B', half: 0, full: 1 });
+  const [, hubTurn, hubBoard] = /^([WB])([wbWBe]{50})$/.exec(raw) ?? [];
+  if (hubTurn && hubBoard) {
+    [...hubBoard].forEach((c, i) => (sq[i + 1] = c === 'e' ? '' : (c as Piece)));
+    return check({ sq, turn: hubTurn as 'W' | 'B', half: 0, full: 1 });
   }
-  const f = raw.split(':').map(x => x.trim());
-  if (!/^[WB]$/i.test(f[0] ?? '')) throw new Error(t('INVALID_DRAUGHTS_POSITION'));
-  const pos: Pos = { sq, turn: f[0].toUpperCase() as 'W' | 'B', half: 0, full: 1 };
-  for (const field of f.slice(1)) {
+  const [first = '', ...fields] = raw.split(':').map(x => x.trim());
+  if (!/^[WB]$/i.test(first)) throw new Error(t('INVALID_DRAUGHTS_POSITION'));
+  const pos: Pos = { sq, turn: first.toUpperCase() as 'W' | 'B', half: 0, full: 1 };
+  for (const field of fields) {
     const k = field[0]?.toUpperCase(), rest = field.slice(1);
     if (k === 'H' && /^\d+$/.test(rest)) { pos.half = Number(rest); continue; }
     if (k === 'F' && /^\d+$/.test(rest)) { pos.full = Math.max(1, Number(rest)); continue; }
     if (k !== 'W' && k !== 'B') throw new Error(t('INVALID_DRAUGHTS_POSITION'));
     for (const item of rest.split(',').map(x => x.trim()).filter(Boolean)) {
-      const m = /^(K?)(\d+)(?:-(\d+))?$/i.exec(item);
-      if (!m) throw new Error(t('INVALID_DRAUGHTS_POSITION'));
-      const a = Number(m[2]), b = m[3] ? Number(m[3]) : a;
+      const [, king, from, to] = /^(K?)(\d+)(?:-(\d+))?$/i.exec(item) ?? [];
+      if (!from) throw new Error(t('INVALID_DRAUGHTS_POSITION'));
+      const a = Number(from), b = to ? Number(to) : a;
       for (let n = a; n <= b; n++) {
-        if (n < 1 || n > 50 || sq[n]) throw new Error(t('INVALID_DRAUGHTS_POSITION'));
-        sq[n] = (m[1] ? k : k.toLowerCase()) as Piece;
+        if (n < 1 || n > 50 || on(sq, n)) throw new Error(t('INVALID_DRAUGHTS_POSITION'));
+        sq[n] = (king ? k : k.toLowerCase()) as Piece;
       }
     }
   }
@@ -94,21 +98,21 @@ export const toHubPos = (fen: string) => { const p = parse(fen); return p.turn +
 
 // --- moves ---------------------------------------------------------------------------------------------------
 function captures(p: Pos, from: number, out: Mv[]) {
-  const me = colorOf(p.sq[from]), king = isKing(p.sq[from]), b = p.sq.slice();
+  const me = colorOf(on(p.sq, from)), king = isKing(on(p.sq, from)), b = p.sq.slice();
   b[from] = ''; // during a capture the starting square is free
-  const enemy = (n: number) => b[n] !== '' && colorOf(b[n]) !== me;
+  const enemy = (n: number) => on(b, n) !== '' && colorOf(on(b, n)) !== me;
   const step = (sq: number, caps: number[], path: number[]) => {
     let more = false;
     for (let d = 0; d < 4; d++) {
-      const ray = RAY[sq][d];
+      const line = ray(sq, d), free = (j: number) => j < line.length && on(b, nth(line, j)) === '';
       let i = 0;
-      if (king) while (i < ray.length && b[ray[i]] === '') i++;
-      const x = ray[i];
+      if (king) while (free(i)) i++;
+      const x = line[i];
       // Captured pieces stay on the board until the capture ends: they cannot be jumped twice and they block.
       if (x === undefined || !enemy(x) || caps.includes(x)) continue;
-      for (let j = i + 1; j < ray.length && b[ray[j]] === ''; j++) {
+      for (let j = i + 1; free(j); j++) {
         more = true;
-        step(ray[j], [...caps, x], [...path, ray[j]]);
+        step(nth(line, j), [...caps, x], [...path, nth(line, j)]);
         if (!king) break;
       }
     }
@@ -118,7 +122,7 @@ function captures(p: Pos, from: number, out: Mv[]) {
 }
 function moves(p: Pos): Mv[] {
   const caps: Mv[] = [];
-  for (let n = 1; n <= 50; n++) if (colorOf(p.sq[n]) === p.turn) captures(p, n, caps);
+  for (let n = 1; n <= 50; n++) if (colorOf(on(p.sq, n)) === p.turn) captures(p, n, caps);
   if (caps.length) {
     // Capturing is compulsory, and of the largest number of pieces. Same pieces by different paths = same move.
     const most = Math.max(...caps.map(m => m.caps.length)), seen = new Map<string, Mv>();
@@ -130,12 +134,12 @@ function moves(p: Pos): Mv[] {
   }
   const out: Mv[] = [];
   for (let n = 1; n <= 50; n++) {
-    const x = p.sq[n];
+    const x = on(p.sq, n);
     if (colorOf(x) !== p.turn) continue;
     // Men move forward (White upwards); kings slide as far as they like.
     const dirs = isKing(x) ? [0, 1, 2, 3] : x === 'w' ? [0, 1] : [2, 3];
-    for (const d of dirs) for (const s of RAY[n][d]) {
-      if (p.sq[s] !== '') break;
+    for (const d of dirs) for (const s of ray(n, d)) {
+      if (on(p.sq, s) !== '') break;
       out.push({ from: n, to: s, caps: [], paths: [[n, s]] });
       if (!isKing(x)) break;
     }
@@ -144,7 +148,7 @@ function moves(p: Pos): Mv[] {
 }
 const toUci = (m: Mv) => [m.from, m.to, ...m.caps].map(toAlg).join('');
 function apply(p: Pos, m: Mv): Pos {
-  const sq = p.sq.slice(), x = sq[m.from];
+  const sq = p.sq.slice(), x = on(sq, m.from);
   sq[m.from] = '';
   for (const c of m.caps) sq[c] = '';
   // Only a man that ends its move on the last rank becomes a king.
@@ -155,7 +159,7 @@ function apply(p: Pos, m: Mv): Pos {
 function sanOf(m: Mv, all: Mv[]) {
   if (!m.caps.length) return `${m.from}-${m.to}`;
   const twin = all.some(o => o !== m && o.from === m.from && o.to === m.to);
-  return twin ? m.paths[0].join('x') : `${m.from}x${m.to}`;
+  return twin ? nth(m.paths, 0).join('x') : `${m.from}x${m.to}`;
 }
 
 // --- end of game -------------------------------------------------------------------------------------------
@@ -176,7 +180,7 @@ function lateClass(p: Pos) {
     return { n: mine.length, kings: mine.filter(isKing).length };
   };
   const w = count('W'), b = count('B');
-  for (const [lone, rest] of [[w, b], [b, w]]) {
+  for (const [lone, rest] of [[w, b], [b, w]] as const) {
     if (lone.n !== 1 || lone.kings !== 1 || rest.kings < 1) continue;
     if (rest.n === 3) return 32;
     if (rest.n <= 2) return 10;
@@ -197,7 +201,7 @@ export const draughts: Rules = {
     // From the board only from and to arrive: enough when there is a single capture.
     const fit = all.filter(m => m.from === from && m.to === to && (caps.length ? m.caps.join() === [...caps].sort((a, z) => a - z).join() : true));
     if (fit.length !== 1) return null;
-    const m = fit[0];
+    const m = nth(fit, 0);
     return { uci: toUci(m), san: sanOf(m, all), fen: write(apply(p, m)) };
   },
   dests(fen) {
@@ -214,11 +218,11 @@ export const draughts: Rules = {
     const fit = moves(parse(fen)).filter(m => toAlg(m.from) === from && toAlg(m.to) === to);
     return fit.length > 1 ? fit.map(m => m.caps.map(toAlg).join('')) : [];
   },
-  squares(uci) { const s = uci.match(SQUARES); return s && s.length >= 2 ? [s[0], s[1]] : null; },
+  squares(uci) { const [from, to] = uci.match(SQUARES) ?? []; return from && to ? [from, to] : null; },
   isCheck: () => false,
   ending: fen => positionEnd(parse(fen)),
   outcome(fens) {
-    const last = parse(fens.at(-1)!);
+    const last = parse(nth(fens, fens.length - 1));
     const end = positionEnd(last);
     if (end) return end;
     const key = board(last);
@@ -227,7 +231,7 @@ export const draughts: Rules = {
     const late = lateClass(last);
     if (late) {
       let plies = 0;
-      for (let i = fens.length - 2; i >= 0 && lateClass(parse(fens[i])) === late; i--) plies++;
+      for (let i = fens.length - 2; i >= 0 && lateClass(parse(nth(fens, i))) === late; i--) plies++;
       if (plies >= late) return { winner: null, why: late === 32 ? 'ONE_KING_AGAINST_THREE_PIECES' : 'ONE_KING_AGAINST_TWO_PIECES' };
     }
     return null;
@@ -247,13 +251,9 @@ export const draughts: Rules = {
       fit = ends.filter(m => m.to === n.at(-1) && m.paths.some(path => path.join() === n.join()));
       if (!fit.length) fit = ends.filter(m => m.to === n[1] && m.caps.join() === n.slice(2).sort((a, z) => a - z).join());
     }
-    return fit.length === 1 ? toUci(fit[0]) : null;
+    return fit.length === 1 ? toUci(nth(fit, 0)) : null;
   },
-  readGames: text => parseRawPgn(text).filter(g => g.moves.length || g.headers.has('FEN')).map(g => {
-    let start: string | null = null;
-    try { start = write(parse(g.headers.get('FEN') ?? DRAUGHTS_START)); } catch { /* invalid FEN */ }
-    return { headers: g.headers, start, moves: g.moves } satisfies GameRecord;
-  }),
+  readGames: text => readRawGames(text, DRAUGHTS_START, fen => write(parse(fen))),
   writeGame(g) {
     const root = new PgnNode<PgnNodeData>();
     const copy = (src: RecordNode[], dst: PgnNode<PgnNodeData>) => {

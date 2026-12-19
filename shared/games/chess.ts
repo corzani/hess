@@ -7,6 +7,7 @@ import type { Move } from 'chessops/types';
 import { kingCastlesTo, makeSquare, makeUci, parseUci } from 'chessops/util';
 import type { Ending, GameRecord, RecordNode, Rules, Side } from './types.ts';
 import { t } from '../i18n.ts';
+import { at } from '../fp.ts';
 
 /** chessops position; throws if the FEN is not valid. */
 export function posOf(fen: string): Position { return Chess.fromSetup(parseFen(fen).unwrap()).unwrap(); }
@@ -33,15 +34,14 @@ export function stdUci(pos: Position, m: Move): string {
 /** Starting position of Fischer Random number n (0–959, Scharnagl numbering; 518 is the normal one). */
 export function chess960Start(n: number): string {
   if (!Number.isInteger(n) || n < 0 || n > 959) throw new Error(t('FISCHER_RANDOM_NUMBER_GOES_FROM'));
+  // Each step places pieces on the i-th free square: the free squares shrink as the row fills up.
+  const KNIGHTS = [[0, 1], [0, 2], [0, 3], [0, 4], [1, 2], [1, 3], [1, 4], [2, 3], [2, 4], [3, 4]] as const;
   const row: (string | null)[] = Array(8).fill(null);
   const free = () => row.flatMap((c, i) => (c ? [] : [i]));
-  let k = n;
-  row[(k % 4) * 2 + 1] = 'b'; k = Math.floor(k / 4);
-  row[(k % 4) * 2] = 'b'; k = Math.floor(k / 4);
-  row[free()[k % 6]] = 'q'; k = Math.floor(k / 6);
-  const KNIGHTS = [[0, 1], [0, 2], [0, 3], [0, 4], [1, 2], [1, 3], [1, 4], [2, 3], [2, 4], [3, 4]][k];
-  const f = free(); row[f[KNIGHTS[0]]] = 'n'; row[f[KNIGHTS[1]]] = 'n';
-  const [a, b, c] = free(); row[a] = 'r'; row[b] = 'k'; row[c] = 'r';
+  const put = (piece: string, ...nth: number[]) => { const f = free(); for (const i of nth) row[at(f, i)] = piece; };
+  const q = Math.floor(n / 16), [n1, n2] = at(KNIGHTS, Math.floor(q / 6));
+  row[(n % 4) * 2 + 1] = 'b'; row[(Math.floor(n / 4) % 4) * 2] = 'b';
+  put('q', q % 6); put('n', n1, n2); put('r', 0, 2); put('k', 0);
   const black = row.join('');
   return `${black}/pppppppp/8/8/8/8/PPPPPPPP/${black.toUpperCase()} w KQkq - 0 1`;
 }
@@ -49,10 +49,10 @@ export function chess960Start(n: number): string {
 export function random960(rnd = Math.random): number { const n = Math.floor(rnd() * 959); return n >= 518 ? n + 1 : n; }
 /** The Fischer Random number of a starting position; null if it is not one. */
 export function chess960Number(fen: string): number | null {
-  const w = fen.split(' ');
-  if (!/^[rnbqk]{8}\/p{8}\/8\/8\/8\/8\/P{8}\/[RNBQK]{8}$/.test(w[0]) || w[1] !== 'w') return null;
-  for (let n = 0; n < 960; n++) if (chess960Start(n).split(' ')[0] === w[0]) return n;
-  return null;
+  const [board = '', turn] = fen.split(' ');
+  if (!/^[rnbqk]{8}\/p{8}\/8\/8\/8\/8\/P{8}\/[RNBQK]{8}$/.test(board) || turn !== 'w') return null;
+  const n = Array.from({ length: 960 }, (_, i) => i).find(i => chess960Start(i).startsWith(board + ' '));
+  return n ?? null;
 }
 
 /** The app's moves → as an engine with UCI_Chess960 on wants them: castling always "king takes rook". */
@@ -90,7 +90,7 @@ export function legalUci(pos: Position, uci: string): string | null {
 }
 
 const other = (s: Side): Side => (s === 'white' ? 'black' : 'white');
-const FIG: Record<string, string> = { K: '♔', Q: '♕', R: '♖', B: '♗', N: '♘' };
+const FIG = { K: '♔', Q: '♕', R: '♖', B: '♗', N: '♘' } as const;
 
 function positionEnd(pos: Position): Ending | null {
   if (pos.isCheckmate()) return { winner: other(pos.turn), why: 'CHECKMATE' };
@@ -142,14 +142,14 @@ export const chess: Rules = {
   },
   passTurn: fen => fen.replace(/ ([wb]) /, (_, c) => (c === 'w' ? ' b ' : ' w ')).replace(/ [a-h][36] /, ' - '),
   /** Figurines instead of letters: readable in any language. */
-  show: san => san.replace(/[KQRBN]/g, c => FIG[c]),
+  show: san => san.replace(/[KQRBN]/g, c => FIG[c as keyof typeof FIG]),
   fromSan(fen, san) {
     const pos = posOf(fen), m = parseSan(pos, san);
     return m ? stdUci(pos, m) : null;
   },
   readGames: text => parsePgn(text).filter(g => g.moves.children.length || g.headers.has('FEN')).map(g => {
-    let start: string | null = null;
-    try { start = makeFen(startingPosition(g.headers).unwrap().toSetup()); } catch { /* invalid FEN */ }
+    // chessops already answers with a Result: an invalid FEN gives a null start, no exception.
+    const start = startingPosition(g.headers).unwrap(p => makeFen(p.toSetup()), () => null);
     return { headers: g.headers, start, moves: toRecord(g.moves) };
   }),
   writeGame(g) {

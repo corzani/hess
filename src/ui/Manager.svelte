@@ -4,6 +4,7 @@
   import { dragBar } from '../lib/winbar';
   import type { ManagerState } from '../../shared/types';
   import { s } from '../lib/session.svelte';
+  import { defined } from '../../shared/fp';
   type Entry = ManagerState['entries'][number];
   type Opt = NonNullable<Entry['options']>[number];
   const titleBar = window.engineBridge?.bar;
@@ -18,17 +19,22 @@
 
   const m = $derived(s.manager);
   const task = (id: string) => m?.tasks.find(x => x.id === id);
+  /** a job with this id is running (a failed one does not hold anything back) */
+  const busy = (id: string) => task(id)?.state === 'running';
 
   // List on the left: catalogue of the current game (with the nets under Leela), engines from disk, common settings.
   const game = $derived(s.tree.game);
-  const items = $derived(!m ? [] : [
+  const STATE = { ok: 'INSTALLED', update: 'UPDATE_AVAILABLE', bad: 'FILE_MISSING', busy: 'IN_PROGRESS' } as const satisfies Record<string, Key>;
+  type Item = { id: string; name: string; sub: boolean; state: keyof typeof STATE | '' };
+  const item = (id: string, name: string, sub: boolean, state: Item['state']): Item => ({ id, name, sub, state });
+  const items = $derived<Item[]>(!m ? [] : [
     ...m.engines.filter(e => e.game === game).flatMap(e => [
-      { id: e.id, name: e.name, sub: false, state: task(e.id) ? 'busy' : e.installed ? (e.installed.ok ? (e.installed.managed && e.installed.vs === 'older' ? 'update' : 'ok') : 'bad') : '' },
-      ...(e.nets ? m.entries.filter(x => x.parent === e.id).map(x => ({ id: x.id, name: x.name, sub: true, state: x.ok ? 'ok' : 'bad' })) : []),
+      item(e.id, e.name, false, task(e.id) ? 'busy' : e.installed ? (e.installed.ok ? (e.installed.managed && e.installed.vs === 'older' ? 'update' : 'ok') : 'bad') : ''),
+      ...(e.nets ? m.entries.filter(x => x.parent === e.id).map(x => item(x.id, x.name, true, x.ok ? 'ok' : 'bad')) : []),
     ]),
-    ...m.entries.filter(x => x.custom && x.game === game).map(x => ({ id: x.id, name: x.name, sub: false, state: x.ok ? 'ok' : 'bad' })),
+    ...m.entries.filter(x => x.custom && x.game === game).map(x => item(x.id, x.name, false, x.ok ? 'ok' : 'bad')),
   ]);
-  const STATE: Record<string, Key> = { ok: 'INSTALLED', update: 'UPDATE_AVAILABLE', bad: 'FILE_MISSING', busy: 'IN_PROGRESS' };
+
   // Tablebases are only for chess.
   const tbHere = $derived(game === 'chess' && !!m);
   const cur = $derived(sel === 'general' || (sel === 'tablebase' && tbHere) || items.some(i => i.id === sel) ? sel : items[0]?.id ?? '');
@@ -71,12 +77,13 @@
 
 {#snippet progress(id: string)}
   {@const job = task(id)}
-  {#if job?.error}
+  {#if job?.state === 'failed'}
     <p class="err" role="alert">{t('FAILED')} {job.error} <button class="bare" onclick={() => s.mgr({ t: 'mgr-cancel', id })}>{t('CLOSE')}</button></p>
   {:else if job}
+    {@const counting = job.phase.startsWith('DOWNLOADING') && job.total > 0}
     <div class="prog">
-      <progress value={job.phase.startsWith('DOWNLOADING') && job.total ? job.done / job.total : undefined}></progress>
-      <span class="num">{tx(job.phase)}{job.phase.startsWith('DOWNLOADING') && job.total ? ` ${t('DONE_OF_TOTAL', { done: size(job.done / 1e6), total: size(job.total / 1e6) })}` : '…'}</span>
+      <progress value={counting ? job.done / job.total : undefined}></progress>
+      <span class="num">{t(job.phase)}{counting ? ` ${t('DONE_OF_TOTAL', { done: size(job.done / 1e6), total: size(job.total / 1e6) })}` : '…'}</span>
       <button onclick={() => s.mgr({ t: 'mgr-cancel', id })}>{t('CANCEL')}</button>
     </div>
   {/if}
@@ -140,10 +147,10 @@
             <span>{i.name}</span>{#if i.state && !i.sub}<small class={i.state}>{t(STATE[i.state])}</small>{/if}</button>
         {/each}
         <div class="foot">
-          {#if m.canPick}<button class="item" disabled={!!task('custom') && !task('custom')?.error} onclick={() => s.pickEngine()}>{t('ADD_FROM_FILE')}</button>{/if}
+          {#if m.canPick}<button class="item" disabled={busy('custom')} onclick={() => s.pickEngine()}>{t('ADD_FROM_FILE')}</button>{/if}
           {@render progress('custom')}
           {#if tbHere}<button class="item" aria-current={cur === 'tablebase'} onclick={() => pick('tablebase')}>
-            <span>Tablebase</span>{#if task('tablebase') && !task('tablebase')?.error}<small class="busy">{t(STATE.busy)}</small>{:else if m.tablebase.men}<small class="ok">{t('UP_TO_N_PIECES', { n: m.tablebase.men })}</small>{/if}</button>{/if}
+            <span>Tablebase</span>{#if busy('tablebase')}<small class="busy">{t(STATE.busy)}</small>{:else if m.tablebase.men}<small class="ok">{t('UP_TO_N_PIECES', { n: m.tablebase.men })}</small>{/if}</button>{/if}
           <button class="item" aria-current={cur === 'general'} onclick={() => pick('general')}>{t('COMMON_SETTINGS')}</button>
         </div>
       </nav>
@@ -162,7 +169,7 @@
           </section>
           <p class="small muted path">{t('DOWNLOADED_FILES_ARE_IN_DIR', { dir: m.dir })}</p>
         {:else if cur === 'tablebase'}
-          {@const busy = !!task('tablebase') && !task('tablebase')?.error}
+          {@const tbBusy = busy('tablebase')}
           <h2>Tablebase</h2>
           <p>{t('ENDGAMES_WITH_FEW_PIECES_FULLY')}</p>
           <p class="small muted">{t('SYZYGY_TABLEBASES_BY_RONALD_DE')} · <a href="https://tablebase.lichess.ovh/tables/standard/" target="_blank" rel="noreferrer">{t('WEBSITE')}</a></p>
@@ -171,7 +178,7 @@
             {@const need = m.tablebase.sets.find(y => y.men < x.men && !y.installed)}
             <div class="row net"><div><strong>{x.name}</strong><small>{x.about} · {t('N_FILES', { n: x.files })}, {size(x.bytes / 1e6)}</small>
               {#if x.installed}<small class="ok">{t('INSTALLED')}</small>{:else if x.partial}<small>{t('INTERRUPTED_K_FILES_OF_N', { k: x.partial, n: x.files })}</small>{/if}</div>
-              {#if !busy}
+              {#if !tbBusy}
                 {#if !x.installed}<button class:primary={!m.tablebase.men && !need} onclick={() => s.mgr({ t: 'mgr-tb', id: x.id })}>{t(x.partial ? 'RESUME' : 'INSTALL')}{need ? ` ${t('WITH_NAME', { name: need.name.toLowerCase() })}` : ''}</button>{/if}
                 {#if x.installed || x.partial}{@render del(`tb-${x.id}`, x.men === Math.min(...m.tablebase.sets.map(y => y.men)) ? t('REMOVE_ALL_TABLEBASES') : t('CONFIRM_REMOVE'))}{/if}
               {/if}</div>
@@ -188,11 +195,11 @@
           {#if eng.installed?.noEval}<p class="note">{t('WITH_THIS_VERSION_PIECE_VALUES')}</p>{/if}
           {#if eng.builds.length > 1}
             <div class="row"><label for="bld">{t('VERSION_FOR')}</label>
-              <select id="bld" value={build?.id} disabled={!!task(eng.id) && !task(eng.id)?.error} onchange={ev => (chosen = { ...chosen, [eng.id]: ev.currentTarget.value })}>
+              <select id="bld" value={build?.id} disabled={busy(eng.id)} onchange={ev => (chosen = { ...chosen, [eng.id]: ev.currentTarget.value })}>
                 {#each eng.builds as x (x.id)}<option value={x.id}>{x.label}</option>{/each}</select></div>
           {/if}
           {@render progress(eng.id)}
-          {#if !task(eng.id) || task(eng.id)?.error}
+          {#if !busy(eng.id)}
             <div class="act">
               {#if needsInstall && build}
                 <button class:primary={!eng.installed?.ok || eng.installed.vs === 'older'} disabled={!build.version} onclick={() => s.mgr({ t: 'mgr-install', id: eng.id, build: build.id })}>
@@ -213,14 +220,14 @@
             {#each ([['strong', 'NETS', 'LEELA_NEEDS_AT_LEAST_ONE'], ['human', 'MAIA_NETS', 'THEY_PLAY_LIKE_PERSON_OF']] as const) as [g, title, hint] (g)}
               <section><h3>{t(title)}</h3><p class="small muted">{t(hint)}</p>
                 {#if g === 'human'}
-                  {@const todo = m.nets.filter(n => n.group === g && !n.installed && (!task(n.id) || task(n.id)?.error))}
+                  {@const todo = m.nets.filter(n => n.group === g && !n.installed && !busy(n.id))}
                   <p class="small muted">{t('WITH_ONE_OR_MORE_OF')}</p>
-                  {#if todo.length > 1}<div class="act"><button disabled={!ready} title={ready ? '' : t('LEELA_LC0_IS_NEEDED_FIRST')} onclick={() => { for (const n of todo) s.mgr({ t: 'mgr-net', id: n.id, build: build?.id }); }}>{t('INSTALL_THEM_ALL_SIZE', { size: size(todo.reduce((a, n) => a + n.mb, 0)) })}</button></div>{/if}
+                  {#if todo.length > 1}<div class="act"><button disabled={!ready} title={ready ? '' : t('LEELA_LC0_IS_NEEDED_FIRST')} onclick={() => { for (const n of todo) s.mgr({ t: 'mgr-net', id: n.id, ...defined({ build: build?.id }) }); }}>{t('INSTALL_THEM_ALL_SIZE', { size: size(todo.reduce((a, n) => a + n.mb, 0)) })}</button></div>{/if}
                 {/if}
                 {#each m.nets.filter(n => n.group === g) as n (n.id)}
                   <div class="row net"><div><strong>{n.name}</strong>{#if n.recommended}<span class="tag">{t('RECOMMENDED')}</span>{/if}<small>{n.about} · {size(n.mb)}</small>{@render progress(n.id)}</div>
                     {#if n.installed}<button onclick={() => pick(`net-${n.id}`)}>{t('OPEN')}</button>
-                    {:else if !task(n.id) || task(n.id)?.error}<button disabled={!ready} title={ready ? '' : t('LEELA_LC0_IS_NEEDED_FIRST')} onclick={() => s.mgr({ t: 'mgr-net', id: n.id, build: build?.id })}>{t('INSTALL')}</button>{/if}</div>
+                    {:else if !busy(n.id)}<button disabled={!ready} title={ready ? '' : t('LEELA_LC0_IS_NEEDED_FIRST')} onclick={() => s.mgr({ t: 'mgr-net', id: n.id, ...defined({ build: build?.id }) })}>{t('INSTALL')}</button>{/if}</div>
                 {/each}</section>
             {/each}
           {:else if entry}{@render settings(entry)}{/if}
