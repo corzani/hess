@@ -152,6 +152,14 @@ export const NETS: CatalogNet[] = [
 export interface Asset { name: string; size: number; digest: string | null; browser_download_url: string }
 export interface Release { tag_name: string; prerelease: boolean; draft: boolean; assets: Asset[] }
 
+const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null;
+const asAsset = (a: unknown): Asset[] => isObj(a) && typeof a.name === 'string' && typeof a.size === 'number' && typeof a.browser_download_url === 'string'
+  ? [{ name: a.name, size: a.size, digest: typeof a.digest === 'string' ? a.digest : null, browser_download_url: a.browser_download_url }] : [];
+/** GitHub's list of releases (or the cache of it), checked: published releases only, with only the fields used;
+ *  anything not in that shape is left out. */
+export const parseReleases = (json: unknown): Release[] => (Array.isArray(json) ? json : []).flatMap(r =>
+  isObj(r) && typeof r.tag_name === 'string' && !r.draft && !r.prerelease && Array.isArray(r.assets)
+    ? [{ tag_name: r.tag_name, draft: false, prerelease: false, assets: r.assets.flatMap(asAsset) }] : []);
 export const compareVersions = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true });
 export const platformKey = (t: CpuTarget) => `${t.platform}-${t.arch}`;
 /** "sf_17.1" → 17.1, "Pikafish-2026-09-06" → 2026-09-06, "fairy_sf_14_0_1_xq" → 14.0.1 */

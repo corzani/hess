@@ -16,7 +16,7 @@ test('the cross-check unmasks the move that gets mated', () => {
   const t = insights(chess, FEN, snap, [], { score: { mate: 2 }, reply: ['b3b8', 'd7b8', 'd1d8'] }).map(i => i.text);
   assert.match(t[0], /Cross-check failed: ♘xd7 loses to ♕b8\+ \(mate in 2\)/);
   assert.match(t[1], /at 27 it preferred ♕xd7/);
-  const due = { ...snap, lines: [...snap.lines, { ...snap.lines[0], mp: 2, score: { cp: 986 }, pv: ['e6d7'] }] };
+  const due: Snapshot = { ...snap, lines: [...snap.lines, { ...snap.lines[0], mp: 2, score: { cp: 986 }, pv: ['e6d7'] }] };
   const u = insights(chess, FEN, due, [], { score: { mate: 2 }, reply: ['b3b8'] });
   assert.ok(!u.some(i => i.text.includes('is better') || i.text.includes('Only move')));
 });

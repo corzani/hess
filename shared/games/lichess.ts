@@ -1,3 +1,4 @@
+import { field } from '../fp.ts';
 import { normalizeMove, type Position } from 'chessops/chess';
 import { chessgroundDests } from 'chessops/compat';
 import { makeFen, parseFen } from 'chessops/fen';
@@ -120,7 +121,7 @@ export function lichessRules(id: LichessId): Rules {
 /** Pieces in hand (crazyhouse), per side: { white: { p: 2, n: 1 }, black: {} }. */
 export function pocketsOf(fen: string): Record<Side, Partial<Record<'p' | 'n' | 'b' | 'r' | 'q', number>>> {
   const out: Record<Side, Partial<Record<'p' | 'n' | 'b' | 'r' | 'q', number>>> = { white: {}, black: {} };
-  const m = /\[([^\]]*)\]/.exec(fen.split(' ')[0]);
+  const m = /\[([^\]]*)\]/.exec(field(fen, 0));
   for (const c of m?.[1] ?? '') {
     const side: Side = c === c.toUpperCase() ? 'white' : 'black', r = c.toLowerCase() as 'p';
     if ('pnbrq'.includes(r)) out[side][r] = (out[side][r] ?? 0) + 1;

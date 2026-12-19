@@ -43,7 +43,7 @@
   const white = $derived(s.rules.turn(s.node.fen) === 'white');
   const bestMove = $derived(lead?.lines[0]?.pv[0]);
   const check = $derived(bestMove ? s.verdicts[bestMove] : undefined);
-  const failed = $derived(!!check && !!lead && refuted(lead.lines[0].score, check.score, white));
+  const failed = $derived(!!check && !!lead?.lines[0] && refuted(lead.lines[0].score, check.score, white));
   // Double check: wait until the first choice settles for a moment, then test it once.
   $effect(() => {
     const m = bestMove;
@@ -113,6 +113,8 @@
   ];
   const bookPath = $derived(s.hasBook ? pathTo(s.node) : []);
   const book = $derived(s.hasBook ? openingOfLine(bookPath.map(n => n.fen)) : null);
+  /** the first move out of the book, if the line left it */
+  const leftAt = $derived(book && book.left >= 0 ? bookPath[book.left] : undefined);
   function key(e: KeyboardEvent) {
     if (!s.game || s.managing || setup || typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
     // No help during a game: only moving through the moves and flipping the board remain.
@@ -252,12 +254,12 @@
           {#if s.variant === '960' && !s.match}<button class="bare link" onclick={() => (fr = !fr)} aria-expanded={fr}>{t('CHOOSE_NUMBER')}</button>{/if}</p>
       {/if}
       {#if s.games.length}
-        <select class="games" aria-label={t('GAME')} onchange={e => s.games[Number(e.currentTarget.value)].load()}>
+        <select class="games" aria-label={t('GAME')} onchange={e => s.games[Number(e.currentTarget.value)]?.load()}>
           {#each s.games as g, i (i)}<option value={i}>{g.label}</option>{/each}</select>
       {:else if s.tree.headers.get('White') && s.tree.headers.get('White') !== '?'}
         <p class="names">{s.tree.headers.get('White')} – {s.tree.headers.get('Black')} {s.tree.headers.get('Result') ?? ''}</p>
       {/if}
-      {#if book?.opening}<p class="names opening" title={t('ECO_CODE_AND_OPENING_NAME')}><span class="muted">{book.opening.eco}</span> {book.opening.name}{#if book.left >= 0}<span class="muted"> · {t('OUT_OF_THEORY_FROM')} {moveNo(bookPath[book.left].ply, true)}{s.rules.show(bookPath[book.left].san)}</span>{/if}</p>{/if}
+      {#if book?.opening}<p class="names opening" title={t('ECO_CODE_AND_OPENING_NAME')}><span class="muted">{book.opening.eco}</span> {book.opening.name}{#if leftAt}<span class="muted"> · {t('OUT_OF_THEORY_FROM')} {moveNo(leftAt.ply, true)}{s.rules.show(leftAt.san)}</span>{/if}</p>{/if}
       <Moves {glyphs} />
     </section>
     {#if !s.match}

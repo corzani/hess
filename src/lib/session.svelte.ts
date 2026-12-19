@@ -1,8 +1,10 @@
+import { defined, isNonEmpty } from '../../shared/fp.ts';
 import type { WinBar } from './winbar';
 import type { ClientMsg, EngineInfo, EngineStatus, ManagerState, Opponent, ReviewPoint, ServerMsg, Snapshot } from '../../shared/types.ts';
 import { fromForecast } from '../../shared/score.ts';
 import { chess } from '../../shared/games/chess.ts';
 import { gameDef, isGame, rulesFor, variantOf, type GameId } from '../../shared/games/index.ts';
+import type { GameRecord } from '../../shared/games/types.ts';
 import { addMove, mainline, newTree, pathTo, treeFromRecord, writeTree, type GameTree, type TreeNode } from './tree.ts';
 import { lastOwnMove, outcome, pgnDate, resigned, type Match, type Result, type Side } from './play.ts';
 import { getLang, t, tx } from '../../shared/i18n.ts';
@@ -148,10 +150,11 @@ class Session {
         this.connected = true;
         break;
       case 'snap':
-        if (m.job === this.job) this.views = { ...this.views, [m.engine]: { ...this.views[m.engine], snap: this.engines.find(e => e.id === m.engine)?.human ? fromForecast(m.snap) : m.snap } };
+        // A line can arrive before the status: the engine is searching.
+        if (m.job === this.job) this.views = { ...this.views, [m.engine]: { status: 'searching', ...this.views[m.engine], snap: this.engines.find(e => e.id === m.engine)?.human ? fromForecast(m.snap) : m.snap } };
         break;
       case 'status':
-        if (m.job === this.job) this.views = { ...this.views, [m.engine]: { ...this.views[m.engine], status: m.status, caps: m.caps, detail: m.detail } };
+        if (m.job === this.job) { const snap = this.views[m.engine]?.snap; this.views = { ...this.views, [m.engine]: { status: m.status, ...defined({ snap, caps: m.caps, detail: m.detail }) } }; }
         break;
       case 'threat': if (m.job === this.threatJob) this.threat = m; break;
       case 'verify': if (m.job === this.job) this.verdicts = { ...this.verdicts, [m.move]: m }; break;
@@ -300,14 +303,14 @@ class Session {
     // A FEN, but of another game (e.g. chess while playing xiangqi).
     if (/^[\w/]+ [wb]( |$)/.test(body) && !body.includes('\n')) { this.error = t('THIS_IS_NOT_GAME_POSITION', { game: tx(this.def.name) }); return false; }
     const games = r.readGames(body);
-    if (!games.length) { this.error = t('I_RECOGNISE_NEITHER_FEN_NOR'); return false; }
-    const open = (i: number) => {
-      try { this.setTree(treeFromRecord(r, games[i], reactive)); return true; }
+    if (!isNonEmpty(games)) { this.error = t('I_RECOGNISE_NEITHER_FEN_NOR'); return false; }
+    const open = (g: GameRecord) => {
+      try { this.setTree(treeFromRecord(r, g, reactive)); return true; }
       catch { this.error = t('STARTING_POSITION_OF_THIS_GAME'); return false; }
     };
-    const h = (i: number, k: string) => games[i].headers.get(k) ?? '?';
-    this.games = games.length < 2 ? [] : games.map((g, i) => ({ label: `${i + 1}. ${h(i, 'White')} – ${h(i, 'Black')} ${g.headers.get('Result') ?? ''}`, load: () => open(i) }));
-    return open(0);
+    const h = (g: GameRecord, k: string) => g.headers.get(k) ?? '?';
+    this.games = games.length < 2 ? [] : games.map((g, i) => ({ label: `${i + 1}. ${h(g, 'White')} – ${h(g, 'Black')} ${g.headers.get('Result') ?? ''}`, load: () => open(g) }));
+    return open(games[0]);
   }
 
   startReview(nodes: number) {
@@ -336,7 +339,7 @@ class Session {
       localStorage.setItem(LAST, g);
       if (variant) localStorage.setItem(lastKey(g), variant);
       if (from) localStorage.setItem(lastKey(from.family), from.variant);
-    } catch { /* pazienza */ }
+    } catch { /* storage not available: never mind */ }
     this.variant = variant;
     this.active = saved.active ?? ['stockfish']; this.multipv = saved.multipv ?? 3;
     this.movetime = saved.movetime === undefined ? 30000 : saved.movetime;

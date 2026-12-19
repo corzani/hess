@@ -1,20 +1,20 @@
 <script lang="ts">
   import { t, tx, type Key } from '../../shared/i18n';
-  import type { EngineInfo, Line } from '../../shared/types';
+  import type { EngineInfo, EngineStatus, Line } from '../../shared/types';
   import { fmtScore, showScore, winPctFor } from '../../shared/score';
   import { moveNo, nameOf, walkPv } from '../lib/tree';
   import { s, type EngineView } from '../lib/session.svelte';
   import { isTheory } from '../../shared/openings';
   import Book from './Book.svelte';
 
-  let { info, view }: { info: EngineInfo; view?: EngineView } = $props();
+  let { info, view }: { info: EngineInfo; view?: EngineView | undefined } = $props();
   let open = $state<number | null>(null), more = $state(false);
 
   const snap = $derived(view?.snap);
   const white = $derived(s.rules.turn(s.node.fen) === 'white');
   const top = $derived(snap?.lines[0]);
   const big = (n: number) => n >= 1e9 ? (n / 1e9).toFixed(1) + ' G' : n >= 1e6 ? (n / 1e6).toFixed(1) + ' M' : n >= 1e3 ? Math.round(n / 1e3) + ' k' : String(n);
-  const LABEL: Record<string, Key | ''> = { off: '', starting: 'STARTING', searching: 'ENGINE_THINKING', done: 'DONE', crashed: 'CRASHED', missing: 'NOT_FOUND' };
+  const LABEL: Record<EngineStatus, Key | ''> = { off: '', starting: 'STARTING', searching: 'ENGINE_THINKING', done: 'DONE', crashed: 'CRASHED', missing: 'NOT_FOUND' };
   /** how much is lost against the first choice, in winning-chance points */
   const loss = (l: Line) => top && l !== top ? winPctFor(top.score, white) - winPctFor(l.score, white) : 0;
 </script>
@@ -57,7 +57,7 @@
             <button class="bare mv" class:first={i === 0}
               onmouseenter={() => (s.preview = { fen: st.fen, uci: st.uci })} onmouseleave={() => (s.preview = null)}
               onfocus={() => (s.preview = { fen: st.fen, uci: st.uci })} onblur={() => (s.preview = null)}
-              onclick={() => s.playLine(l.pv.slice(0, i + 1))}>{#if no}<span class="no num">{no}</span>{/if}{s.rules.show(st.san)}{#if s.hasBook && isTheory(i ? steps[i - 1].fen : s.node.fen, st.uci)}<Book />{/if}</button>
+              onclick={() => s.playLine(l.pv.slice(0, i + 1))}>{#if no}<span class="no num">{no}</span>{/if}{s.rules.show(st.san)}{#if s.hasBook && isTheory(steps[i - 1]?.fen ?? s.node.fen, st.uci)}<Book />{/if}</button>
           {/each}
           {#if l.probe}
             <span class="probe num">{l.probe.move === l.pv[0] ? '' : nameOf(s.rules, s.node.fen, l.probe.move) + ' '}{l.probe.bound === 'lower' ? '≥' : '≤'} {fmtScore(l.probe.score)}?</span>

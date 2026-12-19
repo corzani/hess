@@ -9,7 +9,7 @@ import { ENGINES, cleanVersion, pickAssets, type CpuTarget, type Release } from 
 import { checkNet, download } from '../host/node/download.ts';
 import { Registry } from '../core/registry.ts';
 import { Manager } from '../core/manager.ts';
-import { tmp } from './support/util.ts';
+import { tmp, failure } from './support/util.ts';
 
 const rel = (tag: string, names: string[], prerelease = false): Release =>
   ({ tag_name: tag, prerelease, draft: false, assets: names.map(name => ({ name, size: 1, digest: null, browser_download_url: '' })) });
@@ -55,7 +55,7 @@ test('engine from disk: an lc0 enables the nets, any other program is refused', 
   assert.equal(reg.data.lc0?.path, fake);
   assert.equal(reg.data.lc0?.version, '0.32.1');
   await m.addCustom('/bin/true');
-  assert.match(m.state().tasks[0].error!, /does not look like a UCI/);
+  assert.match(failure(m.state().tasks), /does not look like a UCI/);
   m.remove('lc0');
   assert.equal(reg.data.lc0, undefined);
   assert.ok(existsSync(fake), 'the user\'s files are not touched');

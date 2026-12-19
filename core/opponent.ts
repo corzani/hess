@@ -1,3 +1,4 @@
+import { isNonEmpty, type NonEmpty } from '../shared/fp.ts';
 import type { Dialect } from '../shared/games/dialect.ts';
 import { AuxEngine } from './aux.ts';
 import { ENGINES } from './catalog.ts';
@@ -21,13 +22,13 @@ export const MOVE_MS = 1000;
  */
 export function pickHuman(probs: Record<string, number>, rnd = Math.random): string {
   const all = Object.entries(probs).sort((a, b) => b[1] - a[1]);
-  if (!all.length) throw new Error(t('MAIA_PROPOSED_NO_MOVES'));
+  if (!isNonEmpty(all)) throw new Error(t('MAIA_PROPOSED_NO_MOVES'));
   const keep = all.filter(([, p]) => p >= 5);
-  const pool = keep.length ? keep : all.slice(0, 1);
+  const pool: NonEmpty<[string, number]> = isNonEmpty(keep) ? keep : [all[0]];
   const total = pool.reduce((t, [, p]) => t + p, 0);
   let x = rnd() * total;
   for (const [m, p] of pool) { x -= p; if (x < 0) return m; }
-  return pool[pool.length - 1][0];
+  return (pool.at(-1) ?? pool[0])[0];
 }
 
 /** An engine playing against the user: its own process, so analysis and quick queries do not mix. */
@@ -35,7 +36,7 @@ export class EngineOpponent {
   private aux: AuxEngine;
   private set = new WeakSet<UciProcess>();
   private options: Record<string, string>;
-  constructor(path: string, args: string[], threads: number, options: Record<string, string>, dialect?: Dialect) {
+  constructor(path: string, args: readonly string[], threads: number, options: Record<string, string>, dialect?: Dialect) {
     this.aux = new AuxEngine(path, args, threads, dialect);
     // The user's chosen options apply here too (e.g. Leela's net); the game decides the strength.
     this.options = Object.fromEntries(Object.entries(options).filter(([k]) => !['UCI_LimitStrength', 'UCI_Elo', 'Threads', 'MultiPV'].includes(k)));

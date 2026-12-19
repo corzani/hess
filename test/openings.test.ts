@@ -64,6 +64,6 @@ test('copied PGN: ECO and opening name of the main line; not when saving, and no
   const out = exportTree(t);
   assert.match(out, /\[ECO "C50"\]/); assert.match(out, /\[Opening "Italian Game"\]/);
   assert.doesNotMatch(writeTree(t), /Opening/);
-  t.headers.set('Opening', 'Mia'); assert.doesNotMatch(exportTree(t), /Italian/);
+  t.headers.set('Opening', 'Mine'); assert.doesNotMatch(exportTree(t), /Italian/);
   assert.equal(t.headers.has('ECO'), false, 'the tree does not change');
 });

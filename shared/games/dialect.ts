@@ -1,6 +1,7 @@
 import { fenAfter, is960, movesFor960, movesFrom960, posOf } from './chess.ts';
 import { fromHub, toHub, type HubState } from './hub.ts';
 import { fenToSfen, moveFromUsi, moveToUsi } from './usi.ts';
+import { attempt, orElse } from '../fp.ts';
 
 /**
  * How an engine talks, when not like the app. Applied to the process's incoming and outgoing lines,
@@ -24,11 +25,11 @@ function toChess(l: string, st: ChessState): string {
   if (!l.startsWith('position fen ')) return l;
   const w = l.split(' '), at = w.indexOf('moves'), fen = w.slice(2, at < 0 ? undefined : at).join(' ');
   const moves = at < 0 ? [] : w.slice(at + 1);
-  let c960 = false;
-  try { c960 = is960(posOf(fen)); } catch { /* invalid position: let the engine judge it */ }
+  // An invalid position is passed on as it is: the engine judges it.
+  const c960 = orElse(attempt(() => is960(posOf(fen))), false);
   const out: string[] = [];
   if (c960 !== !!st.c960) { out.push(`setoption name UCI_Chess960 value ${c960}`); st.c960 = c960; }
-  if (!c960) { st.at = undefined; out.push(l); return out.join('\n'); }
+  if (!c960) { delete st.at; out.push(l); return out.join('\n'); }
   st.at = fenAfter(fen, moves);
   out.push(`position fen ${fen}${moves.length ? ' moves ' + movesFor960(fen, moves).join(' ') : ''}`);
   return out.join('\n');
@@ -37,7 +38,7 @@ function fromChess(l: string, st: ChessState): string {
   if (!st.c960 || !st.at) return l;
   const w = l.split(' ');
   if (w[0] === 'bestmove') {
-    const [best, ponder] = movesFrom960(st.at, [w[1], ...(w[2] === 'ponder' ? [w[3]] : [])].filter(m => MOVE.test(m)));
+    const [best, ponder] = movesFrom960(st.at, [w[1], ...(w[2] === 'ponder' ? [w[3]] : [])].filter(isMove));
     if (best) w[1] = best;
     if (ponder) w[3] = ponder;
     return w.join(' ');
@@ -48,13 +49,14 @@ function fromChess(l: string, st: ChessState): string {
 }
 
 const MOVE = /^(?:[a-p]\d{1,2}|[A-Z]@)[a-p]\d{1,2}[a-z+]?$/;
+const isMove = (m: string | undefined): m is string => m !== undefined && MOVE.test(m);
 const USI_MOVE = /^(?:[1-9][a-i]|[A-Z]\*)[1-9][a-i]\+?$/;
 const shift = (uci: string, by: number) => uci.replace(/\d+/g, n => String(Number(n) + by));
 /** The moves after a keyword, as long as they are moves. */
 function mapAfter(words: string[], key: string, f: (m: string) => string, is = MOVE) {
-  let i = words.indexOf(key);
-  if (i < 0) return;
-  while (++i < words.length && is.test(words[i])) words[i] = f(words[i]);
+  const from = words.indexOf(key) + 1;
+  if (!from) return;
+  for (let i = from, m = words[i]; m !== undefined && is.test(m); m = words[++i]) words[i] = f(m);
 }
 
 function toUsi(l: string): string {
@@ -70,7 +72,7 @@ function toUsi(l: string): string {
     mapAfter(w, 'searchmoves', moveToUsi);
     // USI has no movetime: the same effect with a "byoyomi" and no time in the bank.
     const i = w.indexOf('movetime');
-    if (i >= 0) w.splice(i, 2, 'btime', '0', 'wtime', '0', 'byoyomi', w[i + 1]);
+    if (i >= 0) w.splice(i, 2, 'btime', '0', 'wtime', '0', 'byoyomi', w[i + 1] ?? '0');
     return w.join(' ');
   }
   return l;

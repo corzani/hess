@@ -1,3 +1,4 @@
+import { defined } from '../shared/fp.ts';
 import { posOf } from '../shared/games/chess.ts';
 import { GAMES, type GameId } from '../shared/games/index.ts';
 import type { ClientMsg, ServerMsg } from '../shared/types.ts';
@@ -46,8 +47,8 @@ export function openSession(reg: Registry, mgr: Manager, emit: (m: ServerMsg) =>
 
   let humans: Humans | null = null, humansPath = '', humanJob = -1;
   const maia = () => reg.data.engines.flatMap(e => {
-    const elo = Number(/^maia-(\d+)$/.exec(e.net ?? '')?.[1]);
-    return elo && reg.available(e) ? [{ elo, e }] : [];
+    const elo = Number(/^maia-(\d+)$/.exec(e.net ?? '')?.[1]), weights = e.options?.WeightsFile;
+    return elo && weights && reg.available(e) ? [{ elo, e, weights: reg.abs(weights) }] : [];
   }).sort((a, b) => a.elo - b.elo);
   const getHumans = (e: Entry) => {
     const path = auxRevOf(e);
@@ -56,14 +57,13 @@ export function openSession(reg: Registry, mgr: Manager, emit: (m: ServerMsg) =>
     return (humans ??= new Humans(reg.abs(e.path), e.args ?? []));
   };
   const getEngine = (e: Entry) => {
-    let en = engines.get(e.id)?.en;
-    if (!en) {
-      en = new AnalysisEngine(reg.abs(e.path), e.args ?? [], entryOptions(reg, e), {
-        snap: (job, snap) => send({ t: 'snap', job, engine: e.id, snap }),
-        status: (job, status, detail) => send({ t: 'status', job, engine: e.id, status, detail, caps: en!.caps }),
-      }, e.dialect);
-      engines.set(e.id, { rev: revOf(e), en });
-    }
+    const have = engines.get(e.id)?.en;
+    if (have) return have;
+    const en: AnalysisEngine = new AnalysisEngine(reg.abs(e.path), e.args ?? [], entryOptions(reg, e), {
+      snap: (job, snap) => send({ t: 'snap', job, engine: e.id, snap }),
+      status: (job, status, detail) => send({ t: 'status', job, engine: e.id, status, caps: en.caps, ...defined({ detail }) }),
+    }, e.dialect);
+    engines.set(e.id, { rev: revOf(e), en });
     return en;
   };
 
@@ -79,7 +79,7 @@ export function openSession(reg: Registry, mgr: Manager, emit: (m: ServerMsg) =>
     t: 'hello', threads: reg.data.threads, levels: maia().map(l => l.elo), tb: tbMen(reg),
     aux: Object.fromEntries(GAMES.flatMap(g => { const a = auxConf(g.id); return a ? [[g.id, a.id]] : []; })),
     engines: reg.data.engines.map(e => ({ id: e.id, name: e.name, available: reg.available(e), slot: e.slot,
-      rev: JSON.stringify([revOf(e), e.threads ?? reg.data.threads, e.hash ?? reg.data.hash]), human: !!e.nodes, game: e.game ?? 'chess', strength: strengthOf(e) })),
+      rev: JSON.stringify([revOf(e), e.threads ?? reg.data.threads, e.hash ?? reg.data.hash]), human: !!e.nodes, game: e.game ?? 'chess', ...defined({ strength: strengthOf(e) }) })),
   });
   const sendManager = () => { if (managing) send({ t: 'mgr', state: mgr.state() }); };
   /** Engines added, updated or removed: those running an old version must be closed. */
@@ -107,7 +107,7 @@ export function openSession(reg: Registry, mgr: Manager, emit: (m: ServerMsg) =>
         const threads = Math.max(1, Math.floor(reg.data.threads / Math.max(1, active.length)));
         for (const e of active) getEngine(e).analyse({
           id: m.job, fen: start, moves: m.moves, black,
-          threads: e.threads ?? Math.min(threads, e.maxThreads ?? threads), hash: e.hash ?? reg.data.hash, nodes: e.nodes,
+          threads: e.threads ?? Math.min(threads, e.maxThreads ?? threads), hash: e.hash ?? reg.data.hash, ...defined({ nodes: e.nodes }),
           multipv: Math.min(8, Math.max(1, Math.trunc(m.multipv) || 1)),
           movetime: m.movetime === null ? null : Math.max(100, Math.trunc(m.movetime) || 1000),
         });
@@ -142,9 +142,9 @@ export function openSession(reg: Registry, mgr: Manager, emit: (m: ServerMsg) =>
             if (humanJob !== m.job) return; // already moved on to another position
             // The net is looked up at every attempt: if lc0 is updated while answering, it retries with the new one.
             const moves = await retry(() => {
-              const e = maia().find(l => l.elo === elo)?.e;
-              if (!e) throw new Error(t('MAIA_ELO_NET_HAS_BEEN', { elo }));
-              return getHumans(e).ask(reg.abs(e.options!.WeightsFile), start, m.moves, last);
+              const l = maia().find(x => x.elo === elo);
+              if (!l) throw new Error(t('MAIA_ELO_NET_HAS_BEEN', { elo }));
+              return getHumans(l.e).ask(l.weights, start, m.moves, last);
             });
             levels.push({ elo, moves });
           }
@@ -156,15 +156,16 @@ export function openSession(reg: Registry, mgr: Manager, emit: (m: ServerMsg) =>
         try {
           const game = m.game ?? 'chess', rules = await rulesReady(game), { start, fens: positions } = replay(rules, m.fen, m.moves);
           const nodes = Math.min(5_000_000, Math.max(10_000, Math.trunc(m.nodes) || 0));
-          for (let ply = 0; ply < positions.length && reviewJob === m.job && !closed; ply++) {
-            const end = rules.ending(positions[ply]);
+          for (const [ply, fen] of positions.entries()) {
+            if (reviewJob !== m.job || closed) break;
+            const end = rules.ending(fen);
             if (end) {
               send({ t: 'review', job: m.job, total: positions.length, point: { ply, pv: [], score: end.winner ? { mate: end.winner === 'white' ? 1 : -1 } : { cp: 0 } } });
               continue;
             }
-            const s = await ask(game, a => a.search(start, m.moves.slice(0, ply), rules.turn(positions[ply]) === 'black', nodes, 2));
-            const l = s.lines[0];
-            if (l) send({ t: 'review', job: m.job, total: positions.length, point: { ply, score: l.score, best: l.pv[0], pv: l.pv, second: s.lines[1] && { move: s.lines[1].pv[0], score: s.lines[1].score } } });
+            const s = await ask(game, a => a.search(start, m.moves.slice(0, ply), rules.turn(fen) === 'black', nodes, 2));
+            const [l, two] = s.lines;
+            if (l) send({ t: 'review', job: m.job, total: positions.length, point: { ply, score: l.score, best: l.pv[0], pv: l.pv, ...(two ? { second: { move: two.pv[0], score: two.score } } : {}) } });
           }
           if (reviewJob === m.job) send({ t: 'review-end', job: m.job });
         } catch (e) { send({ t: 'review-end', job: m.job, error: (e as Error).message }); }
@@ -181,12 +182,12 @@ export function openSession(reg: Registry, mgr: Manager, emit: (m: ServerMsg) =>
             ? pickHuman(await retry(() => {
               const l = maia().find(x => x.elo === o.elo);
               if (!l) throw new Error(t('MAIA_ELO_NET_IS_NOT', { elo: o.elo }));
-              return getHumans(l.e).ask(reg.abs(l.e.options!.WeightsFile), start, m.moves, posOf(last));
+              return getHumans(l.e).ask(l.weights, start, m.moves, posOf(last));
             }))
             : await retry(() => {
               const e = reg.data.engines.find(x => x.id === o.id);
               if (!e || !reg.available(e) || gameOf(e) !== game) throw new Error(t('THIS_ENGINE_IS_NO_LONGER'));
-              return getOpponent(e).move(start, m.moves, u => rules.play(last, u)?.uci ?? null, { elo: o.elo, limit: strengthOf(e) });
+              return getOpponent(e).move(start, m.moves, u => rules.play(last, u)?.uci ?? null, defined({ elo: o.elo, limit: strengthOf(e) }));
             });
           send({ t: 'played', job: m.job, move });
         } catch (e) {

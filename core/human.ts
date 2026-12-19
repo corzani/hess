@@ -15,7 +15,7 @@ const STAT = /^info string ([a-h][1-8][a-h][1-8][qrbn]?)\s.*\(P:\s*([\d.]+)%\)/;
  */
 export class Humans {
   private aux: AuxEngine;
-  constructor(path: string, args: string[]) { this.aux = new AuxEngine(path, args, 1); }
+  constructor(path: string, args: readonly string[]) { this.aux = new AuxEngine(path, args, 1); }
   dispose() { this.aux.dispose(); }
 
   ask(weights: string, fen: string, moves: string[], pos: Position): Promise<Record<string, number>> {
@@ -27,8 +27,8 @@ export class Humans {
       p.send(`position fen ${fen}${moves.length ? ' moves ' + moves.join(' ') : ''}`);
       const out: Record<string, number> = {};
       for (const l of await p.request('go nodes 1', x => x.startsWith('bestmove'), 60_000)) {
-        const m = STAT.exec(l), uci = m && legalUci(pos, m[1]);
-        if (uci) out[uci] = Number(m[2]);
+        const [, move, pct] = STAT.exec(l) ?? [], uci = move && legalUci(pos, move);
+        if (uci) out[uci] = Number(pct);
       }
       if (!Object.keys(out).length) throw new Error(t('THIS_VERSION_OF_LEELA_DOES'));
       return out;

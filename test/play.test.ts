@@ -4,7 +4,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pickHuman } from '../core/opponent.ts';
 import { Manager } from '../core/manager.ts';
-import { Registry, type Entry } from '../core/registry.ts';
+import { Registry, type Entry, type NewEntry } from '../core/registry.ts';
 import { openSession } from '../core/session.ts';
 import type { ClientMsg, ServerMsg } from '../shared/types.ts';
 import { lastOwnMove, opponentLabel, outcome, resigned, verdict } from '../src/lib/play.ts';
@@ -69,10 +69,10 @@ test('opponent names', () => {
 });
 
 type Played = Extract<ServerMsg, { t: 'played' }>;
-function setup(...entries: Omit<Entry, 'slot'>[]) {
+function setup(...entries: NewEntry[]) {
   const reg = new Registry(tmp()), got: ServerMsg[] = [];
   for (const e of entries) reg.put(e);
-  reg.data.threads = Math.min(reg.data.threads, 4);
+  reg.update(d => ({ ...d, threads: Math.min(d.threads, 4) }));
   const s = openSession(reg, new Manager(reg), m => got.push(m));
   const play = (job: number, opponent: Extract<ClientMsg, { t: 'play' }>['opponent'], moves: string[] = [], fen = START) => s.receive({ t: 'play', job, fen, moves, opponent });
   const reply = (job: number) => until(() => got.find((m): m is Played => m.t === 'played' && m.job === job), `move ${job}`);

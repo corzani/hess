@@ -14,7 +14,7 @@ function boardSvg(): string {
 }
 
 /** chessgroundx role → kanji. Sente's king is 玉, Gote's 王 (as in real games). */
-const CHARS: Record<string, string> = {
+const CHARS: Partial<Record<string, string>> = {
   p: '歩', l: '香', n: '桂', s: '銀', g: '金', b: '角', r: '飛',
   pp: 'と', pl: '杏', pn: '圭', ps: '全', pb: '馬', pr: '龍',
 };
@@ -63,7 +63,7 @@ export function shogiCss(): string {
     const red = role.length === 2, size = SIZE[role] ?? .9;
     for (const [side, flip] of [['ally', false], ['enemy', true]] as const) {
       for (const color of ['white', 'black'] as const) {
-        const ch = role === 'k' ? (color === 'white' ? '玉' : '王') : CHARS[role];
+        const ch = role === 'k' ? (color === 'white' ? '玉' : '王') : CHARS[role] ?? '';
         rules.push(`.sh piece.${role}-piece.${color}.${side} { background-image: ${pieceSvg(ch, red, flip, size)}; }`);
       }
     }

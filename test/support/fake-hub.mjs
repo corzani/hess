@@ -64,7 +64,7 @@ createInterface({ input: process.stdin }).on('line', line => {
   const [cmd, ...rest] = line.trim().split(/\s+/);
   const arg = k => { const m = new RegExp(`${k}=("([^"]*)"|\\S+)`).exec(rest.join(' ')); return m ? (m[2] ?? m[1]) : null; };
   if (cmd === 'hub') {
-    say(`id name=${val('name', 'Scan')} version=3.0 author="Prove" country=Italia`);
+    say(`id name=${val('name', 'Scan')} version=3.0 author="Tests" country=Nowhere`);
     say('param name=variant value=normal type=enum values="normal killer bt"');
     say('param name=book value=true type=bool');
     say('param name=threads value=1 type=int min=1 max=16');

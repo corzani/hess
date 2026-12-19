@@ -22,7 +22,7 @@ export class AnalysisEngine {
   private searching = false;
   private looping = false;
   private path: string;
-  private args: string[];
+  private readonly args: readonly string[];
   private ev: Events;
   private applied = '';
   private token = 0;
@@ -31,8 +31,8 @@ export class AnalysisEngine {
 
   private options: Record<string, string>;
 
-  private dialect?: Dialect;
-  constructor(path: string, args: string[], options: Record<string, string>, ev: Events, dialect?: Dialect) { this.path = path; this.args = args; this.options = options; this.ev = ev; this.dialect = dialect; }
+  private readonly dialect: Dialect | undefined;
+  constructor(path: string, args: readonly string[], options: Record<string, string>, ev: Events, dialect?: Dialect) { this.path = path; this.args = args; this.options = options; this.ev = ev; this.dialect = dialect; }
 
   analyse(job: Job) {
     this.next = job;

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ENGINES, siblings } from '../core/catalog.ts';
 import { Manager } from '../core/manager.ts';
-import { Registry, type Entry } from '../core/registry.ts';
+import { Registry, type Entry, type NewEntry } from '../core/registry.ts';
 import { openSession } from '../core/session.ts';
 import { chessBoard, gameDef, GAMES, rulesFor, TOP_GAMES, variantOf } from '../shared/games/index.ts';
 import { checksLeft, LICHESS, lichessRules, pocketsOf, type LichessId } from '../shared/games/lichess.ts';
@@ -113,7 +113,7 @@ test('engines: Fairy-Stockfish serves every variant with the same file, and only
   assert.ok(siblings(fairy).length >= 9);
 
   const log = join(tmp(), 'l'), sl = join(tmp(), 's'), reg = new Registry(tmp()), got: ServerMsg[] = [];
-  const fz: Omit<Entry, 'slot'> = { ...fake('fz', 'Fairy-Stockfish 14', '--variants', '--log', log), game: 'crazyhouse', dialect: { variant: 'crazyhouse' } };
+  const fz: NewEntry = { ...fake('fz', 'Fairy-Stockfish 14', '--variants', '--log', log), game: 'crazyhouse', dialect: { variant: 'crazyhouse' } };
   for (const e of [fz, fake('sf', 'Stockfish 19', '--log', sl)]) reg.put(e);
   const s = openSession(reg, new Manager(reg), m => got.push(m));
   const z = rulesFor('crazyhouse'), moves = ['e2e4', 'd7d5', 'e4d5', 'g8f6', 'P@e6'], end = after('crazyhouse', z.start, ...moves);

@@ -1,3 +1,4 @@
+import { field } from './fp.ts';
 import type { Score, Snapshot, Wdl } from './types.ts';
 
 /**
@@ -28,7 +29,7 @@ export const showScore = (s: Score, human: boolean) => (human ? `${Math.round(wi
 
 /** Short name for tables and chart, full when two running engines would have the same name or it is a Maia. */
 export function shortName(e: { id: string; name: string; human: boolean }, all: { id: string; name: string }[]): string {
-  const first = (n: string) => n.split(' ')[0];
+  const first = (n: string) => field(n, 0);
   return e.human || all.some(o => o.id !== e.id && first(o.name) === first(e.name)) ? e.name : first(e.name);
 }
 

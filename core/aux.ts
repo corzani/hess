@@ -1,3 +1,4 @@
+import type { NonEmpty } from '../shared/fp.ts';
 import { Chess } from 'chessops/chess';
 import { makeFen, parseFen } from 'chessops/fen';
 import { makeSquare, opposite, parseSquare } from 'chessops/util';
@@ -28,10 +29,10 @@ export class AuxEngine {
   private proc: UciProcess | null = null;
   private queue: Promise<unknown> = Promise.resolve();
   private path: string;
-  private args: string[];
+  private readonly args: readonly string[];
   private threads: number;
-  private dialect?: Dialect;
-  constructor(path: string, args: string[], threads: number, dialect?: Dialect) { this.path = path; this.args = args; this.threads = threads; this.dialect = dialect; }
+  private readonly dialect: Dialect | undefined;
+  constructor(path: string, args: readonly string[], threads: number, dialect?: Dialect) { this.path = path; this.args = args; this.threads = threads; this.dialect = dialect; }
 
   private disposed = false;
   dispose() { this.disposed = true; this.proc?.kill(); this.proc = null; }
@@ -64,7 +65,7 @@ export class AuxEngine {
   }
 
   /** What the opponent would do if it were their turn (null move). */
-  async threat(r: Rules, fen: string): Promise<{ pv: string[]; before: Score; after: Score } | string> {
+  async threat(r: Rules, fen: string): Promise<{ pv: NonEmpty<string>; before: Score; after: Score } | string> {
     if (r.isCheck(fen)) return 'IN_CHECK_THREAT_IS_ALREADY';
     let flipped: string;
     try { flipped = r.fen(r.passTurn(fen)); if (r.ending(flipped)) throw new Error(); }
@@ -127,7 +128,7 @@ async function pieceValues(p: UciProcess, base: Setup, compare: boolean): Promis
     lifted.epSquare = undefined;
     const bare = legal(lifted), line = bare && await look(bare);
     if (!bare || !line) continue; // pinned piece: removing it exposes the king
-    out.without[name] = { fen: bare, move: line.pv[0], mate: 'mate' in line.score ? Math.abs(line.score.mate) : undefined };
+    out.without[name] = { fen: bare, move: line.pv[0], ...('mate' in line.score ? { mate: Math.abs(line.score.mate) } : {}) };
     // If without the piece there is mate, there is no value in pawns.
     if (!('cp' in line.score)) continue;
     const value = out.values[name] = sign * (now.score.cp - line.score.cp) / 100;

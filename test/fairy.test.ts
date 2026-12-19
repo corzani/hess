@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { ENGINES } from '../core/catalog.ts';
 import { Manager } from '../core/manager.ts';
-import { Registry, type Entry } from '../core/registry.ts';
+import { Registry, type Entry, type NewEntry } from '../core/registry.ts';
 import { openSession } from '../core/session.ts';
 import { loadFfish } from '../host/node/ffish.ts';
 import { ff } from '../shared/games/ffish.ts';
@@ -96,7 +96,7 @@ test('game end: five-check, extinction, three kings, losers, armageddon', () => 
 test('engines: Fairy-Stockfish gets the variant by its name, analyses, threatens and plays Capablanca too', async () => {
   for (const v of FAIRY) assert.deepEqual(((c => [c.game, c.dialect, c.same]))(ENGINES.find(e => e.id === `fairy-${v.id}`)!), [v.id, { variant: v.variant }, 'fairy']);
   const log = join(tmp(), 'l'), sl = join(tmp(), 's'), reg = new Registry(tmp()), got: ServerMsg[] = [];
-  const fz: Omit<Entry, 'slot'> = { ...fake('fz', 'Fairy-Stockfish 14', '--variants', '--log', log), game: 'capablanca', dialect: { variant: 'capablanca' } };
+  const fz: NewEntry = { ...fake('fz', 'Fairy-Stockfish 14', '--variants', '--log', log), game: 'capablanca', dialect: { variant: 'capablanca' } };
   for (const e of [fz, fake('sf', 'Stockfish 19', '--log', sl)]) reg.put(e);
   const s = openSession(reg, new Manager(reg), m => got.push(m));
   const r = rulesFor('capablanca'), moves = ['e2e4', 'e7e5', 'h1i3'], end = after('capablanca', r.start, ...moves);

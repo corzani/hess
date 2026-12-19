@@ -5,12 +5,12 @@ import { winPctFor } from '../../shared/score.ts';
 export interface Arrow { uci: string; color: number | 'threat'; width: number }
 
 /** The lead engine has one arrow per line: the thinner, the more the move costs (over 10 points it is not drawn). The others always have theirs. */
-export function engineArrows(lead: { slot: number; snap?: Snapshot } | undefined, others: { slot: number; move?: string }[], white: boolean): Arrow[] {
-  const lines = lead?.snap?.lines ?? [], out: Arrow[] = [];
-  for (const l of lines) {
-    const d = winPctFor(lines[0].score, white) - winPctFor(l.score, white);
-    if (l !== lines[0] && d > 10) continue;
-    out.push({ uci: l.pv[0], color: lead!.slot, width: l === lines[0] ? .2 : Math.max(.08, .14 - d * .006) });
+export function engineArrows(lead: { slot: number; snap?: Snapshot | undefined } | undefined, others: { slot: number; move?: string | undefined }[], white: boolean): Arrow[] {
+  const lines = lead?.snap?.lines ?? [], out: Arrow[] = [], [head] = lines;
+  if (lead && head) for (const l of lines) {
+    const d = winPctFor(head.score, white) - winPctFor(l.score, white);
+    if (l !== head && d > 10) continue;
+    out.push({ uci: l.pv[0], color: lead.slot, width: l === head ? .2 : Math.max(.08, .14 - d * .006) });
   }
   for (const { slot, move } of others) if (move) out.push({ uci: move, color: slot, width: .14 });
   return out;
@@ -23,7 +23,7 @@ interface Seg { a: Arrow; from: P; dir: P; len: number; shift: number; width: nu
 
 const GAP = .05, MAX = .82;
 /** A move → from and to squares; works for the tenth rank too (a10). */
-export const ends = (uci: string): [string, string] => { const m = /^([a-z]\d+)([a-z]\d+)/.exec(uci); return m ? [m[1], m[2]] : [uci.slice(0, 2), uci.slice(2, 4)]; };
+export const ends = (uci: string): [string, string] => { const [, from, to] = /^([a-z]\d+)([a-z]\d+)/.exec(uci) ?? []; return from && to ? [from, to] : [uci.slice(0, 2), uci.slice(2, 4)]; };
 const cross = (a: P, b: P) => a[0] * b[1] - a[1] * b[0], dot = (a: P, b: P) => a[0] * b[0] + a[1] * b[1];
 /** Same straight line, overlapping by more than half a square: one would cover the other. */
 function clash(a: Seg, b: Seg) {
@@ -56,7 +56,7 @@ export function layoutArrows(arrows: Arrow[], flip = false, files = 8, ranks = 8
     // Order by move and colour, not by rank: lanes do not swap while the engine reconsiders.
     group.sort((x, y) => x.len - y.len || (x.a.uci < y.a.uci ? -1 : x.a.uci > y.a.uci ? 1 : 0) || String(x.a.color).localeCompare(String(y.a.color)));
     const k = Math.min(1, MAX / (group.reduce((s, g) => s + g.width, 0) + GAP * (group.length - 1)));
-    const total = k * (group.reduce((s, g) => s + g.width, 0) + GAP * (group.length - 1)), up = group[0].dir;
+    const total = k * (group.reduce((s, g) => s + g.width, 0) + GAP * (group.length - 1)), up = first.dir;
     let at = -total / 2;
     for (const g of group) {
       g.width *= k; g.lane = true;

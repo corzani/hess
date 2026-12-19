@@ -11,7 +11,7 @@ import { FAIRY_ELO, strengthOf } from '../core/opponent.ts';
 import { Registry } from '../core/registry.ts';
 import { LICHESS } from '../shared/games/lichess.ts';
 import { FAIRY } from '../shared/games/fairy.ts';
-import { fake, logOf, make7z, posix, script, serve, sleep, tmp, until, writeExe } from './support/util.ts';
+import { fake, logOf, make7z, posix, script, serve, sleep, tmp, until, writeExe, failure } from './support/util.ts';
 
 const linux = (...flags: string[]) => ({ platform: 'linux', arch: 'x64', flags: new Set(flags) });
 const sha = (b: Buffer) => 'sha256:' + createHash('sha256').update(b).digest('hex');
@@ -42,10 +42,10 @@ test('unsigned or tampered file: nothing is installed, and it can be retried', {
   const f = files({ 'reckless-linux-generic': script('Reckless 0.9.0') }), s = await serve(byPath(f));
   const tested = { reckless: [release('v0.9.0', s.url, f, () => null)] }, reg = new Registry(tmp()), m = new Manager(reg, linux(), tested);
   await m.install('reckless');
-  assert.match(m.state().tasks[0].error!, /SHA-256 of this file/); assert.equal(s.hits.length, 0, 'not even downloaded');
+  assert.match(failure(m.state().tasks), /SHA-256 of this file/); assert.equal(s.hits.length, 0, 'not even downloaded');
   tested.reckless = [release('v0.9.0', s.url, f, () => 'sha256:' + '0'.repeat(64))];
   await m.install('reckless');
-  assert.match(m.state().tasks[0].error!, /does not match/); assert.equal(reg.data.engines.length, 0);
+  assert.match(failure(m.state().tasks), /does not match/); assert.equal(reg.data.engines.length, 0);
   tested.reckless = [release('v0.9.0', s.url, f)];
   await m.install('reckless');
   assert.deepEqual(m.state().tasks, []); assert.equal(reg.data.engines.length, 1);
@@ -55,7 +55,7 @@ test('cancelling halfway leaves no traces; two clicks make a single download', {
   const f = files({ 'reckless-linux-generic': script('Reckless 0.9.0', '--slow', '400') }), s = await serve(byPath(f));
   const reg = new Registry(tmp()), m = new Manager(reg, linux(), { reckless: [release('v0.9.0', s.url, f)] });
   const p = m.install('reckless'); await m.install('reckless');
-  await until(() => m.state().tasks[0]?.phase === 'TESTING', 'testing'); m.cancel('reckless'); await p;
+  await until(() => (x => x?.state === 'running' && x.phase === 'TESTING')(m.state().tasks[0]), 'testing'); m.cancel('reckless'); await p;
   assert.equal(s.hits.length, 1); assert.deepEqual(m.state().tasks, []); assert.equal(reg.data.engines.length, 0);
   assert.deepEqual(readdirSync(join(reg.dir, 'tmp')), []);
   s.close();
@@ -79,10 +79,10 @@ test('nets: without lc0 it says what is missing; Maia plays on instinct; removin
   const good = gzipSync(Buffer.concat([Buffer.from([0x0d, 0xc0, 1, 0, 0]), Buffer.alloc(100)]));
   const calls = net(t, u => new Response(u.includes('maia') ? good : '<html>error</html>'));
   const reg = new Registry(tmp()), m = new Manager(reg, linux()), log = join(reg.dir, 'log');
-  await m.addNet('maia-1500'); assert.match(m.state().tasks[0].error!, /lc0/); assert.equal(calls.length, 0);
+  await m.addNet('maia-1500'); assert.match(failure(m.state().tasks), /lc0/); assert.equal(calls.length, 0);
   await m.addCustom(writeExe(join(reg.dir, 'lc0'), script('Lc0 v0.32.1', '--weights', '--log', log)));
   await m.addNet('maia-1500'); await m.addNet('t1-256');
-  assert.match(m.state().tasks.find(x => x.id === 't1-256')!.error!, /net/);
+  assert.match(failure(m.state().tasks, 't1-256'), /net/);
   const e = reg.data.engines[0];
   assert.deepEqual([reg.data.engines.length, e.name, e.nodes, e.net], [1, 'Maia 1500', 1, 'maia-1500']);
   assert.ok(logOf(log).some(l => l.startsWith('setoption name WeightsFile value ')), 'tested with its net');
@@ -180,7 +180,7 @@ test('xiangqi test: an engine answering with wrong ranks is not installed', { sk
   const f = { 'Pikafish.2026-09-06.7z': z }, s = await serve(byPath(f));
   const reg = new Registry(tmp()), m = new Manager(reg, linux(), { pikafish: [release('Pikafish-2026-09-06', s.url, f)] });
   await m.install('pikafish');
-  assert.match(m.state().tasks[0].error!, /valid move/); assert.equal(reg.data.engines.length, 0);
+  assert.match(failure(m.state().tasks), /valid move/); assert.equal(reg.data.engines.length, 0);
   s.close();
 });
 test('Pikafish added from disk: recognised by name, it becomes a xiangqi engine', { skip: !posix }, async () => {

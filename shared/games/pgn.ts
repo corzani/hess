@@ -1,4 +1,5 @@
-import type { RecordNode } from './types.ts';
+import type { GameRecord, RecordNode } from './types.ts';
+import { attempt, orElse } from '../fp.ts';
 
 /**
  * PGN reader that does not know the moves: it takes them as words. Used for games other than chess,
@@ -21,7 +22,7 @@ export function parseRawPgn(text: string): RawGame[] {
     headers = new Map(); root = []; started = false; stack = [{ list: root, last: null, before: root }];
   };
   const TOKEN = /\[\s*(\w+)\s+"((?:[^"\\]|\\.)*)"\s*\]|\{[^}]*\}|;[^\n]*|\(|\)|[^\s(){}[\];]+/g;
-  for (const [tok, key, value] of text.matchAll(TOKEN)) {
+  for (const [tok, key, value = ''] of text.matchAll(TOKEN)) {
     if (key !== undefined) {
       if (root.length) finish();
       headers.set(key, value.replace(/\\(.)/g, '$1')); started = true;
@@ -42,3 +43,10 @@ export function parseRawPgn(text: string): RawGame[] {
   if (started) finish();
   return games;
 }
+
+/** Games of a PGN-like file for games with their own rules: the start is the FEN header (or the normal one),
+ *  checked by `valid`; an invalid one gives a null start, so the moves are still shown. */
+export const readRawGames = (text: string, normal: string, valid: (fen: string) => string): GameRecord[] =>
+  parseRawPgn(text).filter(g => g.moves.length || g.headers.has('FEN')).map(g => ({
+    headers: g.headers, start: orElse(attempt(() => valid(g.headers.get('FEN') ?? normal)), null), moves: g.moves,
+  }));

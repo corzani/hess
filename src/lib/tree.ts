@@ -1,3 +1,4 @@
+import type { NonEmpty } from '../../shared/fp.ts';
 import { openingOfLine } from '../../shared/openings.ts';
 import { rulesFor, type GameId, type GameRecord, type RecordNode, type Rules } from '../../shared/games/index.ts';
 import { t } from '../../shared/i18n.ts';
@@ -28,14 +29,16 @@ export function addMove(r: Rules, parent: TreeNode, uci: string): TreeNode | nul
   return parent.children.at(-1)!;
 }
 
-export function pathTo(n: TreeNode): TreeNode[] {
-  const out: TreeNode[] = [];
-  for (let c: TreeNode | null = n; c; c = c.parent) out.unshift(c);
+/** From the root to n: never empty, the first is the root. */
+export function pathTo(n: TreeNode): NonEmpty<TreeNode> {
+  const out: NonEmpty<TreeNode> = [n];
+  for (let c = n.parent; c; c = c.parent) out.unshift(c);
   return out;
 }
-export function mainline(root: TreeNode): TreeNode[] {
-  const out = [root];
-  while (out.at(-1)!.children[0]) out.push(out.at(-1)!.children[0]);
+/** The main line from root: never empty. */
+export function mainline(root: TreeNode): NonEmpty<TreeNode> {
+  const out: NonEmpty<TreeNode> = [root];
+  for (let n = root.children[0]; n; n = n.children[0]) out.push(n);
   return out;
 }
 

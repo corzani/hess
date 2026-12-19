@@ -1,5 +1,6 @@
+import { field } from '../fp.ts';
 import { makePgn, Node as PgnNode, ChildNode, type PgnNodeData } from 'chessops/pgn';
-import { parseRawPgn } from './pgn.ts';
+import { readRawGames } from './pgn.ts';
 import { ff, withBoard } from './ffish.ts';
 import type { Board } from 'ffish-es6';
 import type { Ending, GameRecord, RecordNode, Rules, Side } from './types.ts';
@@ -12,14 +13,14 @@ import { t } from '../i18n.ts';
  */
 const V = 'xiangqi';
 export const XIANGQI_START = 'rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C5C1/9/RNBAKABNR w - - 0 1';
-const MOVE = /^([a-i])(10|[1-9])([a-i])(10|[1-9])$/;
+const MOVE = /^([a-i](?:10|[1-9]))([a-i](?:10|[1-9]))$/;
 const other = (s: Side): Side => (s === 'white' ? 'black' : 'white');
-const turnOf = (fen: string): Side => (fen.split(' ')[1] === 'b' ? 'black' : 'white');
+const turnOf = (fen: string): Side => (field(fen, 1) === 'b' ? 'black' : 'white');
 
 function valid(fen: string): string {
   const f = ff();
   // ffish also accepts boards with a wrong number of ranks: we count them ourselves.
-  if (fen.split(' ')[0].split('/').length !== 10 || f.validateFen(fen, V) !== 1) throw new Error(t('INVALID_XIANGQI_POSITION'));
+  if (field(fen, 0).split('/').length !== 10 || f.validateFen(fen, V) !== 1) throw new Error(t('INVALID_XIANGQI_POSITION'));
   return withBoard(V, fen, b => b.fen());
 }
 const legal = (b: Board) => (b.legalMoves() || '').split(' ').filter(Boolean);
@@ -34,7 +35,7 @@ function positionEnd(b: Board, turn: Side): Ending | null {
 export const xiangqi: Rules = {
   id: 'xiangqi',
   start: XIANGQI_START,
-  isFen: text => /^[\w/]+ [wb]( |$)/.test(text) && !text.includes('\n') && text.split(' ')[0].split('/').length === 10,
+  isFen: text => /^[\w/]+ [wb]( |$)/.test(text) && !text.includes('\n') && field(text, 0).split('/').length === 10,
   fen: valid,
   turn: turnOf,
   ply(fen) {
@@ -53,15 +54,15 @@ export const xiangqi: Rules = {
   dests(fen) {
     const out = new Map<string, string[]>();
     for (const m of withBoard(V, fen, legal)) {
-      const [, ff1, fr, tf, tr] = MOVE.exec(m) ?? [];
-      if (!ff1) continue;
-      const from = ff1 + fr, list = out.get(from) ?? [];
-      list.push(tf + tr); out.set(from, list);
+      const [, from, to] = MOVE.exec(m) ?? [];
+      if (!from || !to) continue;
+      const list = out.get(from) ?? [];
+      list.push(to); out.set(from, list);
     }
     return out;
   },
   promotions: () => [],
-  squares(uci) { const m = MOVE.exec(uci); return m ? [m[1] + m[2], m[3] + m[4]] : null; },
+  squares(uci) { const [, from, to] = MOVE.exec(uci) ?? []; return from && to ? [from, to] : null; },
   isCheck: fen => withBoard(V, fen, b => b.isCheck()),
   ending: fen => withBoard(V, fen, b => positionEnd(b, turnOf(fen))),
   outcome(fens, moves) {
@@ -89,11 +90,7 @@ export const xiangqi: Rules = {
     }
     return null;
   },
-  readGames: text => parseRawPgn(text).filter(g => g.moves.length || g.headers.has('FEN')).map(g => {
-    let start: string | null = null;
-    try { start = valid(g.headers.get('FEN') ?? XIANGQI_START); } catch { /* invalid FEN */ }
-    return { headers: g.headers, start, moves: g.moves };
-  }),
+  readGames: text => readRawGames(text, XIANGQI_START, valid),
   writeGame(g) {
     const moves = new PgnNode<PgnNodeData>();
     const copy = (src: RecordNode[], dst: PgnNode<PgnNodeData>) => {

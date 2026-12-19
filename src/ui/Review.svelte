@@ -12,13 +12,16 @@
   const line = $derived(mainline(s.tree.root));
   const n = $derived(Math.max(2, s.reviewTotal));
   const x = (i: number) => (i / (n - 1)) * W;
-  const y = (i: number) => H - (winPct(values.get(i)!) / 100) * H;
-  const pts = $derived([...values.keys()].sort((a, b) => a - b));
-  const area = $derived(pts.length > 1 ? `M${x(pts[0])},${H}` + pts.map(i => `L${x(i)},${y(i)}`).join('') + `L${x(pts.at(-1)!)},${H}Z` : '');
+  const y = (v: Score) => H - (winPct(v) / 100) * H;
+  const pts = $derived([...values].sort(([a], [b]) => a - b));
+  const area = $derived.by(() => {
+    const first = pts[0], last = pts.at(-1);
+    return first && last && pts.length > 1 ? `M${x(first[0])},${H}` + pts.map(([i, v]) => `L${x(i)},${y(v)}`).join('') + `L${x(last[0])},${H}Z` : '';
+  });
   const stale = $derived(s.reviewLine.some((q, i) => line[i]?.id !== q.id));
   const bad = $derived(judged.filter(j => j.glyph).sort((a, b) => b.loss - a.loss));
   const here = $derived(s.reviewLine.findIndex(q => q.id === s.node.id));
-  const count = (white: boolean, g: Glyph) => judged.filter(j => j.glyph === g && (line[j.ply]?.ply % 2 === 1) === white).length;
+  const count = (white: boolean, g: Glyph) => judged.filter(j => j.glyph === g && ((line[j.ply]?.ply ?? 0) % 2 === 1) === white).length;
   const idx = (e: MouseEvent) => {
     const r = (e.currentTarget as Element).getBoundingClientRect();
     return Math.min(n - 1, Math.max(0, Math.round(((e.clientX - r.left) / r.width) * (n - 1))));
@@ -47,7 +50,7 @@
         <rect width={W} height={H} class="black" /><path d={area} class="white" />
         <line x1="0" x2={W} y1={H / 2} y2={H / 2} class="mid" />
         {#if here >= 0}<line x1={x(here)} x2={x(here)} y1="0" y2={H} class="now" />{/if}
-        {#each bad as j (j.ply)}<circle cx={x(j.ply)} cy={y(j.ply)} r={j.glyph === '??' ? 5 : 4} class={j.glyph === '??' ? 'b' : 'w'} />{/each}
+        {#each bad as j (j.ply)}{@const v = values.get(j.ply)}{#if v}<circle cx={x(j.ply)} cy={y(v)} r={j.glyph === '??' ? 5 : 4} class={j.glyph === '??' ? 'b' : 'w'} />{/if}{/each}
         {#if hover !== null}<line x1={x(hover)} x2={x(hover)} y1="0" y2={H} class="cross" />{/if}
       </svg>
       {#if hover !== null && values.has(hover)}

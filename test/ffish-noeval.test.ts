@@ -19,7 +19,7 @@ function tryWithoutEval(code: string): string {
     const b = new f.Board('xiangqi');
     const out = [b.legalMoves().split(' ').length, b.sanMove('h3e3'), b.push('h3e3'), b.fen(), b.isCheck(), f.validateFen(b.fen(), 'xiangqi')];
     b.delete();
-    try { new f.Board('xiangqi', 'xx').delete(); } catch (e) { out.push('errore'); }
+    try { new f.Board('xiangqi', 'xx').delete(); } catch (e) { out.push('error'); }
     console.log(JSON.stringify(out));`);
   return execFileSync(process.execPath, ['--disallow-code-generation-from-strings', join(dir, 'probe.mjs')], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 }

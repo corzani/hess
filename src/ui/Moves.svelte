@@ -35,7 +35,7 @@
 
 <div class="moves" bind:this={box}>
   {#each line as n, i (n.id)}
-    {@const prevAlt = i > 0 && line[i - 1].parent!.children.length > 1}
+    {@const prevAlt = (line[i - 1]?.parent?.children.length ?? 0) > 1}
     {@render mv(n, i === 0 || prevAlt)}
     {#each n.parent!.children.slice(1) as alt (alt.id)}{@render variation(alt)}{/each}
   {:else}

@@ -24,7 +24,7 @@ export async function recheck(paths = [...known.keys()]): Promise<void> {
   if (!paths.length) return;
   const now = await invoke<boolean[]>('exists', { paths });
   let diff = false;
-  paths.forEach((p, i) => { if (known.get(p) !== now[i]) { known.set(p, now[i]); diff = true; } });
+  paths.forEach((p, i) => { const v = now[i] ?? false; if (known.get(p) !== v) { known.set(p, v); diff = true; } });
   if (diff) changed();
 }
 
@@ -39,7 +39,7 @@ export function writeText(file: string, body: string) {
 export function setAside(file: string) { machine.files[basename(file)] = null; turn = turn.then(() => invoke('set_aside')).catch(() => {}); }
 
 /** Rust's messages are in English; here they get their code, so they show in the user's language. */
-const RUST: Record<string, Key> = {
+const RUST: Partial<Record<string, Key>> = {
   'engine not listed': 'ENGINE_NOT_LISTED', 'shutting down': 'SHUTTING_DOWN', 'engine closed': 'ENGINE_CLOSED', 'killed': 'KILLED',
   'invalid name': 'INVALID_NAME', 'invalid archive': 'INVALID_ARCHIVE', 'address not allowed': 'ADDRESS_NOT_ALLOWED', 'path not allowed': 'PATH_NOT_ALLOWED',
   'cancelled': 'CANCELLED', 'incomplete download': 'INCOMPLETE_DOWNLOAD', 'the connection stalled': 'CONNECTION_STALLED',
@@ -51,8 +51,9 @@ const RUST_WITH: [RegExp, Key][] = [
   [/^exited with code (-?\d+)$/, 'EXITED_WITH_CODE_CODE'], [/^the server answered (\d+)$/, 'SERVER_ANSWERED_STATUS'],
 ];
 export function fromRust(message: string): string {
-  if (Object.hasOwn(RUST, message)) return t(RUST[message]);
-  for (const [re, key] of RUST_WITH) { const m = re.exec(message); if (m) return t(key, { x: m[1], code: m[1], status: m[1] }); }
+  const plain = RUST[message];
+  if (plain) return t(plain);
+  for (const [re, key] of RUST_WITH) { const x = re.exec(message)?.[1]; if (x !== undefined) return t(key, { x, code: x, status: x }); }
   return message;
 }
 /** Rust rejects with a string, the rest of the app expects an Error. */

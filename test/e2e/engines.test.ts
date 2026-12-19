@@ -174,7 +174,10 @@ test('our title bar: maximizes, restores, stays with the manager open too, and c
   await button('Restore').click(); await button('Maximize').waitFor(); await same();
   const full = () => p.evaluate(() => (window as never as { __TAURI_INTERNALS__: { invoke(c: string): Promise<void> } }).__TAURI_INTERNALS__.invoke('fullscreen'));
   await full(); await p.waitForFunction(() => innerHeight === 1400); await full(); await same();
-  await openManager(p, 'Stockfish'); await p.locator('dialog .strip [aria-label="Close the window"]').click(); await x.quit(); assert.deepEqual(alive(x.log), []);
+  await openManager(p, 'Stockfish');
+  // The window may be gone before WebDriver answers the click: only that missing answer is accepted.
+  await p.locator('dialog .strip [aria-label="Close the window"]').click().catch((e: Error) => { if (!/Session terminated without a reply/.test(e.message)) throw e; });
+  await x.quit(); assert.deepEqual(alive(x.log), []);
 });
 test('tablebases: downloaded from the manager, chess engines get them, and removed with their folder', { ...opt, skip: !posix }, async t => {
   const fix = new URL('../fixtures/syzygy/', import.meta.url).pathname, names = ['KRvK.rtbw', 'KRvK.rtbz', 'KQvK.rtbw', 'KQvK.rtbz'];

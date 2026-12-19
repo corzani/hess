@@ -7,7 +7,7 @@
   --e1: #257de0; --e2: #f47230; --e3: #00b894; --e4: #f2a600; --e5: #ee7fac; --e6: #008a17; --e7: #6a4ce2; --e8: #ec4647;
   --good: #0a7d1b; --warn: #8f5b00; --bad: #b92526;
   --w-fill: #ffffff; --d-fill: #b9c2bc; --b-fill: #2a312d;
-  --tb: 46px; /* altezza della barra del titolo nostra */
+  --tb: 46px; /* height of our own title bar */
   font: 14px/1.45 system-ui, "Segoe UI", "Noto Sans", sans-serif;
 }
 @media (prefers-color-scheme: dark) {
@@ -28,7 +28,7 @@ button, select, textarea { font: inherit; color: inherit; }
 button, select {
   background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; cursor: pointer; min-height: 32px;
 }
-/* Disegnata da noi: ogni motore web ha la sua, con altezze e colori diversi. */
+/* Drawn by us: every browser engine has its own, with different heights and colours. */
 select {
   appearance: none; height: 32px; padding: 0 26px 0 10px;
   background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%23808a84' stroke-width='1.6'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E") no-repeat right 9px center;
@@ -54,7 +54,7 @@ h2 { font-size: 13px; font-weight: 600; margin: 0; }
 .key { display: inline-block; width: 12px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
 
 /* chessground */
-/* chessgroundx (xiangqi) ha due livelli di disegno in più, che il CSS di chessground non conosce. */
+/* chessgroundx (xiangqi) has two extra drawing layers that chessground's CSS does not know. */
 .cg-wrap .cg-shapes-below, .cg-wrap .cg-custom-below { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; overflow: hidden; z-index: 0; }
 .cg-wrap { width: 100%; height: 100%; }
 cg-board {

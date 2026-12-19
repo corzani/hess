@@ -1,7 +1,8 @@
+import { attempt, field, orElse } from '../fp.ts';
 import { makePgn, Node as PgnNode, ChildNode, type PgnNodeData } from 'chessops/pgn';
 import type { Board } from 'ffish-es6';
 import { ff, withBoard } from './ffish.ts';
-import { parseRawPgn } from './pgn.ts';
+import { readRawGames } from './pgn.ts';
 import type { Ending, GameRecord, RecordNode, Rules, Side } from './types.ts';
 import { fenToSfen, isSfen, moveFromUsi, sfenFromText, squareFromUsi } from './usi.ts';
 import { t } from '../i18n.ts';
@@ -34,7 +35,7 @@ function legal(b: Board): string[] {
 function valid(text: string): string {
   const raw = text.trim();
   const fen = isSfen(raw) ? sfenFromText(raw) : raw;
-  const board = fen.split(' ')[0].replace(/\[.*$/, '');
+  const board = field(fen, 0).replace(/\[.*$/, '');
   if (board.split('/').length !== 9 || ff().validateFen(fen, V) !== 1) throw new Error(t('INVALID_SHOGI_POSITION'));
   return withBoard(V, fen, b => b.fen());
 }
@@ -56,17 +57,17 @@ function kifMove(text: string, last: string): string | null {
   let rest = text.trim(), to: string;
   if (rest.startsWith('同')) { if (!last) return null; to = last; rest = rest.slice(1).replace(/^[\s　]+/, ''); }
   else {
-    const f = digit(rest[0]), r = KANJI.indexOf(rest[1]) + 1 || digit(rest[1]);
+    const f = digit(rest.charAt(0)), r = KANJI.indexOf(rest.charAt(1)) + 1 || digit(rest.charAt(1));
     if (!f || !r) return null;
-    to = `${f}${'abcdefghi'[r - 1]}`; rest = rest.slice(2);
+    to = `${f}${'abcdefghi'.charAt(r - 1)}`; rest = rest.slice(2);
   }
-  const from = /\((\d)(\d)\)/.exec(rest), body = rest.replace(/\(.*$/, '').trim();
-  if (body.endsWith('打') || !from) {
-    const p = PIECE[body[0] as keyof typeof PIECE];
+  const [, file, rank] = /\((\d)(\d)\)/.exec(rest) ?? [], body = rest.replace(/\(.*$/, '').trim();
+  if (body.endsWith('打') || !file) {
+    const p = PIECE[body.charAt(0) as keyof typeof PIECE];
     return p ? `${p}*${to}` : null;
   }
   const promote = body.endsWith('成') && !body.endsWith('不成');
-  return `${from[1]}${'abcdefghi'[Number(from[2]) - 1]}${to}${promote ? '+' : ''}`;
+  return `${file}${'abcdefghi'.charAt(Number(rank) - 1)}${to}${promote ? '+' : ''}`;
 }
 
 /** KIF: "key：value" headers and numbered moves. Main line only; no handicap or drawn start positions. */
@@ -78,20 +79,20 @@ function readKif(text: string): GameRecord {
     const line = raw.trim();
     if (!line || line.startsWith('*') || line.startsWith('#')) continue;
     if (line.startsWith('変化')) break;
-    const h = /^([^：:]+)[：:](.*)$/.exec(line);
-    if (h && !/^\d/.test(line)) {
-      const [k, v] = [h[1].trim(), h[2].trim()];
+    const [, key, value] = /^([^：:]+)[：:](.*)$/.exec(line) ?? [];
+    if (key !== undefined && value !== undefined && !/^\d/.test(line)) {
+      const [k, v] = [key.trim(), value.trim()];
       if (k === '先手' || k === '下手') headers.set('White', v);
       else if (k === '後手' || k === '上手') headers.set('Black', v);
       else if (k === '棋戦') headers.set('Event', v);
-      else if (k === '開始日時') headers.set('Date', v.split(/\s/)[0].replace(/\//g, '.'));
+      else if (k === '開始日時') headers.set('Date', field(v, 0, /\s/).replace(/\//g, '.'));
       else if (k === '手合割' && v !== '平手') start = null;
       else if (k.endsWith('持駒')) start = null; // drawn position (BOD): not read
       continue;
     }
-    const m = /^(\d+)\s+(\S+(?:\s\S+)?)/.exec(line);
-    if (!m) continue;
-    const word = m[2].replace(/\s*\(\s*\d+:[\d:/ ]*\)\s*$/, ''); // the time "( 0:00/00:00:00)", not the square "(77)"
+    const [, , text] = /^(\d+)\s+(\S+(?:\s\S+)?)/.exec(line) ?? [];
+    if (text === undefined) continue;
+    const word = text.replace(/\s*\(\s*\d+:[\d:/ ]*\)\s*$/, ''); // the time "( 0:00/00:00:00)", not the square "(77)"
     const usi = kifMove(word, last);
     if (!usi) break; // 投了, 中断, 詰み…: end of the game
     last = usi.replace('+', '').slice(-2);
@@ -139,7 +140,7 @@ const chain = (moves: string[]): RecordNode[] => {
 export const shogi: Rules = {
   id: 'shogi',
   start: SHOGI_START,
-  isFen: text => !text.includes('\n') && (isSfen(text) || (/^[\w+/]+\[[A-Za-z+-]*\] [wb]( |$)/.test(text.trim()) && text.split(' ')[0].replace(/\[.*$/, '').split('/').length === 9)),
+  isFen: text => !text.includes('\n') && (isSfen(text) || (/^[\w+/]+\[[A-Za-z+-]*\] [wb]( |$)/.test(text.trim()) && field(text, 0).replace(/\[.*$/, '').split('/').length === 9)),
   fen: valid,
   turn: turnOf,
   ply(fen) {
@@ -158,10 +159,10 @@ export const shogi: Rules = {
   dests(fen) {
     const out = new Map<string, string[]>();
     for (const m of withBoard(V, fen, legal)) {
-      const x = MOVE.exec(m);
-      if (!x) continue;
-      const from = x[1] ?? `${x[2]}@`, list = out.get(from) ?? [];
-      if (!list.includes(x[3])) list.push(x[3]);
+      const [, sq, drop, to] = MOVE.exec(m) ?? [];
+      if (!to) continue;
+      const from = sq ?? `${drop}@`, list = out.get(from) ?? [];
+      if (!list.includes(to)) list.push(to);
       out.set(from, list);
     }
     return out;
@@ -171,7 +172,7 @@ export const shogi: Rules = {
     const all = withBoard(V, fen, legal), plain = all.includes(from + to), up = all.includes(from + to + '+');
     return up ? (plain ? ['+', ''] : ['+']) : [];
   },
-  squares(uci) { const m = MOVE.exec(uci); return m ? [m[1] ?? m[3], m[3]] : null; },
+  squares(uci) { const [, from, , to] = MOVE.exec(uci) ?? []; return to ? [from ?? to, to] : null; },
   isCheck: fen => withBoard(V, fen, b => b.isCheck()),
   ending: fen => withBoard(V, fen, b => positionEnd(b, turnOf(fen))),
   outcome(fens, moves) {
@@ -203,16 +204,11 @@ export const shogi: Rules = {
     if (/^\s*(V2|PI|[+-]\d{4}[A-Z]{2})/m.test(text)) return [readCsa(text)];
     const line = text.trim();
     if (isSfen(line.replace(/\s+moves\s.*$/, ''))) {
-      const [pos, moves = ''] = line.split(/\s+moves\s+/);
-      let start: string | null = null;
-      try { start = valid(pos); } catch { /* invalid */ }
+      const [pos = '', moves = ''] = line.split(/\s+moves\s+/);
+      const start = orElse(attempt(() => valid(pos)), null);
       return [{ headers: new Map(), start, moves: chain(moves.split(/\s+/).filter(Boolean).map(moveFromUsi)) }];
     }
-    return parseRawPgn(text).filter(g => g.moves.length || g.headers.has('FEN')).map(g => {
-      let start: string | null = null;
-      try { start = valid(g.headers.get('FEN') ?? SHOGI_START); } catch { /* invalid FEN */ }
-      return { headers: g.headers, start, moves: g.moves };
-    });
+    return readRawGames(text, SHOGI_START, valid);
   },
   writeGame(g) {
     const moves = new PgnNode<PgnNodeData>();

@@ -1,4 +1,5 @@
 import { t } from '../../shared/i18n.ts';
+import { field } from '../../shared/fp.ts';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { dirname } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -20,10 +21,10 @@ export class UciProcess {
   private listeners = new Set<(line: string) => void>();
   private exitListeners = new Set<() => void>();
 
-  private dialect?: Dialect;
+  private readonly dialect: Dialect | undefined;
   private talk: Talk = {};
   /** dialect: how the engine talks, when not like the app (see shared/games/dialect.ts) */
-  constructor(path: string, args: string[], dialect?: Dialect) {
+  constructor(path: string, args: readonly string[], dialect?: Dialect) {
     this.dialect = dialect;
     this.child = spawn(path, args, { stdio: 'pipe', cwd: dirname(path), windowsHide: true });
     live.add(this);
@@ -40,7 +41,7 @@ export class UciProcess {
     this.child.on('exit', (code, signal) => die(signal ? t('KILLED_BY_SIGNAL', { signal }) : t('EXITED_WITH_CODE_CODE', { code: String(code) })));
     createInterface({ input: this.child.stdout }).on('line', raw => {
       const l = fromEngine(this.dialect, raw, this.talk);
-      if (l.startsWith('option name ')) this.options.add(l.slice(12).split(' type ')[0]);
+      if (l.startsWith('option name ')) this.options.add(field(l.slice(12), 0, ' type '));
       for (const f of [...this.listeners]) f(l);
     });
   }
@@ -63,7 +64,7 @@ export class UciProcess {
       const done = (err?: Error) => { off(); offExit(); clearTimeout(timer); err ? reject(err) : resolve(lines); };
       const off = this.onLine(l => { lines.push(l); if (until(l)) done(); });
       const offExit = this.onExit(() => done(new Error(this.exitReason)));
-      const timer = setTimeout(() => done(new Error(t('NO_ANSWER_TO_CMD', { cmd: cmd.split('\n')[0] }))), timeoutMs);
+      const timer = setTimeout(() => done(new Error(t('NO_ANSWER_TO_CMD', { cmd: field(cmd, 0, '\n') }))), timeoutMs);
       this.send(cmd);
     });
   }

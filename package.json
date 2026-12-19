@@ -13,7 +13,7 @@
     "start": "node host/node/main.ts",
     "dev": "node host/node/main.ts --dev",
     "test": "node --test --test-force-exit --test-timeout=60000 'test/*.test.ts'",
-    "check": "svelte-check --tsconfig ./tsconfig.json && tsc --noEmit",
+    "check": "svelte-check --tsconfig ./tsconfig.json && tsc --noEmit && tsc --noEmit -p test",
     "app": "release/chess-gui",
     "dist": "scripts/build.sh",
     "pin": "node scripts/pin.ts",

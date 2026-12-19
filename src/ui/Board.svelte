@@ -85,12 +85,14 @@
   function choose(r: string) { const p = promo!; promo = null; onmove(p.from + p.to + r); }
   function cancel() { promo = null; place(); }
 
+  /** chessground clears a field only when it gets undefined (an omitted field keeps the old value), but its types do not allow undefined. */
+  const unset = <T,>(v: T | undefined) => v as T;
   function place() {
     const sq = last ? rules.squares(last) : null;
     api?.set({
       fen: boardFen(fen), orientation, turnColor: turn, check: rules.isCheck(fen),
-      lastMove: sq ? sq.map(toKey) : undefined,
-      movable: { free: false, color: frozen || locked ? undefined : turn, dests: frozen || locked ? new Map() : new Map([...rules.dests(fen)].map(([f, t]) => [toKey(f), t.map(toKey)])) },
+      lastMove: unset(sq?.map(toKey)),
+      movable: { free: false, color: unset(frozen || locked ? undefined : turn), dests: frozen || locked ? new Map() : new Map([...rules.dests(fen)].map(([f, t]) => [toKey(f), t.map(toKey)])) },
     });
   }
   $effect(() => {
@@ -129,7 +131,7 @@
   function over(e: PointerEvent) {
     const r = el.getBoundingClientRect(), x = Math.floor((e.clientX - r.left) / r.width * 8), y = Math.floor((e.clientY - r.top) / r.height * 8);
     // With the button pressed a piece is being dragged: the box would only get in the way.
-    hover = e.buttons || x < 0 || x > 7 || y < 0 || y > 7 ? '' : orientation === 'white' ? 'abcdefgh'[x] + (8 - y) : 'abcdefgh'[7 - x] + (y + 1);
+    hover = e.buttons || x < 0 || x > 7 || y < 0 || y > 7 ? '' : orientation === 'white' ? 'abcdefgh'.charAt(x) + (8 - y) : 'abcdefgh'.charAt(7 - x) + (y + 1);
   }
   const at = $derived(badges.find(b => b.sq === hover));
   const why = $derived(at && pos && explain(pos, at, xray!));

@@ -1,4 +1,5 @@
 import type { GameId } from './games/types.ts';
+import type { NonEmpty } from './fp.ts';
 /** Every score leaving the server is from WHITE's point of view. */
 export type Score = { cp: number } | { mate: number };
 export type Bound = 'lower' | 'upper';
@@ -14,7 +15,8 @@ export interface Line {
   seldepth: number;
   score: Score;
   wdl?: Wdl;
-  pv: string[];
+  /** never empty: a line without moves is not reported */
+  pv: NonEmpty<string>;
   /** depth at which the PV was computed: it may be older than the score */
   pvDepth: number;
   /** no exact score has arrived yet: what there is is only a bound */
@@ -44,9 +46,11 @@ export interface EngineInfo { id: string; name: string; available: boolean; slot
   /** if it can play weaker (UCI_Elo), within which values */
   strength?: { min: number; max: number } }
 
-/** Option declared by the engine in the UCI handshake. */
-export interface OptionDef { name: string; type: 'check' | 'spin' | 'combo' | 'string'; def: string; min?: number; max?: number; vars?: string[] }
-export interface ManagerTask { id: string; label: string; phase: string; done: number; total: number; error?: string }
+/** Option declared by the engine in the UCI handshake: each type carries only what belongs to it. */
+export type OptionDef = { name: string; def: string } & ({ type: 'check' | 'string' } | { type: 'spin'; min?: number; max?: number } | { type: 'combo'; vars: string[] });
+export type TaskPhase = 'PREPARING' | 'DOWNLOADING' | 'DOWNLOADING_NET' | 'TESTING';
+/** A job of the engine manager: running (with its progress) or failed (until the user closes the message). */
+export type ManagerTask = { id: string; label: string } & ({ state: 'running'; phase: TaskPhase; done: number; total: number } | { state: 'failed'; error: string });
 export interface ManagerState {
   engines: {
     id: string; name: string; about: string; license: string; home: string; nets: boolean; game: GameId;
@@ -120,7 +124,7 @@ export type ServerMsg =
   | { t: 'hello'; engines: EngineInfo[]; threads: number; aux: Partial<Record<GameId, string>>; /** Maia levels ready */ levels: number[]; /** pieces covered by the installed tablebases (0 = none) */ tb: number }
   | { t: 'snap'; job: number; engine: string; snap: Snapshot }
   | { t: 'status'; job: number; engine: string; status: EngineStatus; caps?: { multipv: boolean; wdl: boolean }; detail?: string }
-  | { t: 'threat'; job: number; threat: { pv: string[]; before: Score; after: Score } | null; reason?: string }
+  | { t: 'threat'; job: number; threat: { pv: NonEmpty<string>; before: Score; after: Score } | null; reason?: string }
   | ({ t: 'xray'; job: number } & (Xray | { values: null; reason: string }))
   | { t: 'verify'; job: number; move: string; score: Score; reply: string[] }
   /** per level, probability in % of each legal move */
