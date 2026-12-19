@@ -317,7 +317,7 @@ test('varianti degli scacchi: si scelgono all\'avvio, crazyhouse coi pezzi in ma
   const fz = { ...fake('fz', 'Fairy-Stockfish 14', '--variants'), game: 'crazyhouse' as const, dialect: { variant: 'crazyhouse' } };
   const { p, log } = await launch(t, { engines: [fz, fake('sf', 'Stockfish 19')], game: false });
   await card(p, 'chess').click(); await p.getByText('Scacchi: quale variante?').waitFor();
-  assert.deepEqual(await p.locator('.picker [data-variant] .name').allInnerTexts(),
+  assert.deepEqual((await p.locator('.picker [data-variant] .name').allInnerTexts()).slice(0, 9),
     ['Classici', 'Fischer Random', 'Crazyhouse', 'Atomica', 'Re della collina', 'Tre scacchi', 'Orda', 'Corsa dei re', 'Antiscacchi']);
   await p.locator('.picker [data-variant="crazyhouse"]').click(); await p.locator('.boardrow').waitFor();
   assert.deepEqual((await p.locator('.chips > button').allInnerTexts()).map(x => x.trim()).filter(Boolean), ['Fairy-Stockfish 14'], 'solo il motore delle varianti');
@@ -349,4 +349,37 @@ test('varianti degli scacchi: si scelgono all\'avvio, crazyhouse coi pezzi in ma
   await p.locator('.picker [data-variant="3check"]').click(); await p.locator('.boardrow').waitFor();
   await p.locator('.names', { hasText: 'Scacchi da dare per vincere: Bianco 3 · Nero 3' }).waitFor();
   await verdict(p).getByText('Nessun motore installato per Tre scacchi').waitFor();
+});
+
+test('scacchi grandi e Seirawan: scacchiera della misura giusta, pezzi composti, pezzo che entra scelto dalla finestra', opt, async t => {
+  const fz = (id: string, variant = id) => ({ ...fake(`fz-${id}`, 'Fairy-Stockfish 14', '--variants'), game: id as 'capablanca', dialect: { variant } });
+  const { p, log } = await launch(t, { engines: [fz('capablanca'), fz('seirawan'), fake('sf', 'Stockfish 19')], game: false });
+  await card(p, 'capablanca').click(); await p.getByText('Scacchi grandi: quale variante?').waitFor();
+  assert.deepEqual((await p.locator('.picker [data-variant] .name').allInnerTexts()).slice(0, 3), ['Capablanca', 'Capahouse', 'Gothic']);
+  await p.locator('.picker [data-variant="capablanca"]').click(); await p.locator('.boardrow').waitFor();
+  assert.equal(await p.locator('cg-board piece').count(), 40);
+  // Ogni pezzo ha il suo disegno, anche l'arcivescovo e il cancelliere.
+  assert.deepEqual(await p.evaluate(() => [...document.querySelectorAll('cg-board piece')].filter(e => getComputedStyle(e).backgroundImage === 'none').length), 0);
+  const ratio = await p.evaluate(() => { const r = document.querySelector('cg-board')!.getBoundingClientRect(); return Math.round(r.width / r.height * 100) / 100; });
+  assert.equal(ratio, 1.25, '10×8');
+  await p.locator('.engine ol > li').first().waitFor();
+  assert.ok(logOf(log).includes('setoption name UCI_Variant value capablanca'));
+  await p.mouse.click(...await square(p, 'i1', 10, 8)); await p.mouse.click(...await square(p, 'h3', 10, 8));
+  await p.waitForFunction(() => document.querySelectorAll('.moves .mv').length === 1);
+  assert.deepEqual(await moves(p), ['1.Nh3']);
+  await p.screenshot('/tmp/claude-1000/s/688423432339/scratchpad/capablanca.png');
+  // Seirawan: muovendo un pezzo dalla prima traversa si sceglie cosa far entrare.
+  await p.getByRole('button', { name: 'Cambia gioco' }).click(); await card(p, 'chess').click();
+  await p.locator('.picker [data-variant="seirawan"]').click(); await p.locator('.boardrow').waitFor();
+  const white = p.getByRole('group', { name: 'Pezzi in mano al Bianco' });
+  await p.locator('.boardrow .pocket piece.h-piece.white').waitFor();
+  await move(p, 'g1', 'f3');
+  const pick = p.getByRole('dialog', { name: 'Scegli il pezzo' });
+  assert.deepEqual(await pick.locator('button').allInnerTexts().then(x => x.length), 4);
+  await p.screenshot('/tmp/claude-1000/s/688423432339/scratchpad/seirawan.png');
+  await pick.getByRole('button', { name: 'Falco' }).click();
+  await p.waitForFunction(() => document.querySelectorAll('.moves .mv').length === 1);
+  assert.deepEqual(await moves(p), ['1.Nf3/H']);
+  await until(() => logOf(log).some(l => / moves g1f3h$/.test(l)), 'il motore riceve la mossa col pezzo che entra');
+  await white.locator('piece.h-piece.white[data-nb="0"]').waitFor();
 });

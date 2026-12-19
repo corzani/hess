@@ -8,6 +8,8 @@
   import { useXiangqiCss } from '../lib/xiangqiArt';
   import { useShogiCss } from '../lib/shogiArt';
   import { useDraughtsCss } from '../lib/draughtsArt';
+  import { useFairyCss } from '../lib/fairyArt';
+  import type { FairyId } from '../../shared/games/fairy';
   import { squareNumber } from '../../shared/games/draughts';
   import { untrack } from 'svelte';
   import type { Xray } from '../../shared/types';
@@ -35,6 +37,9 @@
   if (game === 'xiangqi') useXiangqiCss();
   if (game === 'shogi') useShogiCss();
   if (game === 'draughts') useDraughtsCss();
+  /** Le altre varianti di Fairy-Stockfish: pezzi, nomi e misura loro. */
+  const fy = gameDef(game).fairy;
+  if (fy) useFairyCss(game as FairyId);
   /** La posizione come la legge chessgroundx (la dama ha una FEN sua). */
   const boardFen = (f: string) => rules.boardFen?.(f) ?? f;
   /** Shogi: una riga sopra e una sotto la scacchiera per i pezzi in mano. */
@@ -58,7 +63,7 @@
   /** Rimettere un pezzo: se la mossa non è legale (pedone in prima traversa…) la scacchiera torna com'era. */
   function dropAt(letter: string, k: Key) { drop = null; onmove(`${letter.toUpperCase()}@${k}`); setTimeout(place, 0); }
   let handTop = $state<HTMLDivElement>(), handBottom = $state<HTMLDivElement>();
-  const HAND = ['p', 'l', 'n', 's', 'g', 'b', 'r'].map(r => `${r}-piece`);
+  const HAND = (gameDef(game).hands ?? []).map(r => `${r}-piece`);
   let promo = $state<{ from: string; to: string; color: 'white' | 'black'; choices: string[] } | null>(null);
   const turn = $derived(rules.turn(fen));
 
@@ -97,7 +102,7 @@
     // Shogi: pezzi in mano e coordinate alla giapponese (numeri in alto, lettere a destra: notazione 1 di chessgroundx).
     // chessgroundx legge i pezzi in mano dalla posizione: gliene serve una già all'avvio.
     // Dama: i numeri delle case sono nel disegno della scacchiera, le lettere non servono.
-    const extra = game === 'draughts' ? { fen: untrack(() => boardFen(fen)), coordinates: false } : hands ? { pocketRoles: { white: HAND, black: HAND }, notation: 1, fen: untrack(() => fen), movable: { events: { after: moved, afterNewPiece: dropped } } } : {};
+    const extra = game === 'draughts' ? { fen: untrack(() => boardFen(fen)), coordinates: false } : hands ? { pocketRoles: { white: HAND, black: HAND }, ...(game === 'shogi' ? { notation: 1 } : {}), fen: untrack(() => fen), movable: { events: { after: moved, afterNewPiece: dropped } } } : {};
     api = untrack(() => wide
       ? ChessgroundX(el, { ...config, ...extra, dimensions: { width: size.files, height: size.ranks } } as never, handTop, handBottom) as never as Api
       : Chessground(el, config));
@@ -132,7 +137,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="wrap" class:xq={game === 'xiangqi'} class:sh={game === 'shogi'} class:dr={game === 'draughts'} style:aspect-ratio="{size.files} / {rows}" class:frozen onpointermove={over} onpointerdowncapture={() => (hover = '')} onpointerleave={() => (hover = '')}>
+<div class="wrap {fy ? `fy-${game}` : ''}" class:xq={game === 'xiangqi'} class:sh={game === 'shogi'} class:dr={game === 'draughts'} class:fy={!!fy} style:aspect-ratio="{size.files} / {rows}" class:frozen onpointermove={over} onpointerdowncapture={() => (hover = '')} onpointerleave={() => (hover = '')}>
   <!-- chessgroundx riscrive lo stile dei contenitori dei pezzi in mano: l'altezza la dà il contenitore esterno. -->
   {#if pockets && inHand}
     {#each [['top', orientation === 'white' ? 'black' : 'white'], ['bottom', orientation]] as [where, color] (where)}
@@ -148,7 +153,11 @@
       </div>
     {/each}
   {/if}
-  {#if hands}<div class="hand top" style:height="{100 / rows}%"><div bind:this={handTop}></div></div><div class="hand bottom" style:height="{100 / rows}%"><div bind:this={handBottom}></div></div>{/if}
+  {#if hands}
+    {@const sides = gameDef(game).sides}
+    <div class="hand top" style:height="{100 / rows}%" role="group" aria-label="Pezzi in mano al {sides[orientation === 'white' ? 'black' : 'white']}"><div bind:this={handTop}></div></div>
+    <div class="hand bottom" style:height="{100 / rows}%" role="group" aria-label="Pezzi in mano al {sides[orientation]}"><div bind:this={handBottom}></div></div>
+  {/if}
   <div class="field" style:top="{hands || pockets ? 100 / rows : 0}%" style:bottom="{hands || pockets ? 100 / rows : 0}%">
   <div class="cg" bind:this={el}></div>
   <svg class="arrows" viewBox="0 0 {size.files} {size.ranks}" aria-hidden="true">
@@ -184,6 +193,18 @@
     <div class="promo words" role="dialog" aria-label="Promuovere il pezzo?">
       <button onclick={() => choose('+')}>Promuovi</button>
       <button onclick={() => choose('')}>Non promuovere</button>
+      <button class="x" onclick={cancel}>Annulla</button>
+    </div>
+  {:else if promo && fy}
+    <!-- Promozione o pezzo che entra (Seirawan): i pezzi di questa variante, coi loro nomi; '' = nessuno. -->
+    <div class="promo" role="dialog" aria-label="Scegli il pezzo">
+      {#each promo.choices as c (c)}
+        {#if c}
+          <button class="pick" onclick={() => choose(c)} aria-label={fy.pieces[c]?.[0] ?? c}><piece class="{c}-piece {promo.color}"></piece></button>
+        {:else}
+          <button class="none" onclick={() => choose('')}>Nessuno</button>
+        {/if}
+      {/each}
       <button class="x" onclick={cancel}>Annulla</button>
     </div>
   {:else if promo}
@@ -234,6 +255,9 @@
     background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 30px rgb(0 0 0 / .35);
   }
   .promo button { font-size: 34px; line-height: 1; padding: 6px 10px; }
-  .promo .x { font-size: 13px; }
+  .promo .x, .promo .none { font-size: 13px; }
+  .promo .pick { width: 56px; height: 56px; padding: 2px; }
+  .promo .pick piece { display: block; width: 100%; height: 100%; background-size: 100%; }
+  .fy .hand { background: var(--sunken); }
   .promo.words button { font-size: 15px; padding: 8px 14px; }
 </style>

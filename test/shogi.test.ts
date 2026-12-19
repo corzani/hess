@@ -15,7 +15,7 @@ const line = (fen: string, ...moves: string[]) => moves.reduce((f, m) => { const
 
 test('shogi è disponibile: Sente e Gote, 9×9 con i pezzi in mano', () => {
   assert.equal(rulesFor('shogi'), r);
-  assert.deepEqual([gameDef('shogi').size, gameDef('shogi').sides, gameDef('shogi').hands], [{ files: 9, ranks: 9 }, { white: 'Sente', black: 'Gote' }, true]);
+  assert.deepEqual([gameDef('shogi').size, gameDef('shogi').sides, gameDef('shogi').hands], [{ files: 9, ranks: 9 }, { white: 'Sente', black: 'Gote' }, ['p', 'l', 'n', 's', 'g', 'b', 'r']]);
 });
 
 test('case e mosse fra Fairy-Stockfish e USI, andata e ritorno', () => {

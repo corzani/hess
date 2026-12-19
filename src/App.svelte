@@ -235,7 +235,7 @@
           <p class="muted small">Vuoto: una a caso. L’arrocco si fa portando il re sulla torre.</p>
         </div>
       {/if}
-      {#if s.game === '3check'}
+      {#if s.game === '3check' || s.game === '5check'}
         {@const c = checksLeft(s.node.fen)}
         {#if c}<p class="names">Scacchi da dare per vincere: Bianco {c.white} · Nero {c.black}</p>{/if}
       {/if}

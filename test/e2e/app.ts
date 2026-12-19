@@ -42,9 +42,9 @@ export const loadText = async (p: Page, text: string) => {
   await p.locator('.import textarea').fill(text); await p.getByRole('button', { name: 'Carica', exact: true }).click();
 };
 /** Centro di una casella, col bianco in basso. */
-export async function square(p: Page, sq: string) {
-  const b = (await p.locator('cg-board').boundingBox())!, s = b.width / 8;
-  return [b.x + (sq.charCodeAt(0) - 97 + .5) * s, b.y + (8 - Number(sq[1]) + .5) * s] as const;
+export async function square(p: Page, sq: string, files = 8, ranks = 8) {
+  const b = (await p.locator('cg-board').boundingBox())!, w = b.width / files, h = b.height / ranks;
+  return [b.x + (sq.charCodeAt(0) - 97 + .5) * w, b.y + (ranks - Number(sq.slice(1)) + .5) * h] as const;
 }
 export async function move(p: Page, from: string, to: string) { await p.mouse.click(...await square(p, from)); await p.mouse.click(...await square(p, to)); }
 export const moves = async (p: Page) => (await p.locator('.moves .mv').allInnerTexts()).map(x => x.replace(/\s+/g, ''));

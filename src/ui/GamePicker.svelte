@@ -37,7 +37,7 @@
     {#if picked}
       {@const g = picked}
       {@const lastV = lastVariant(g.id)}
-      <h1>{g.name}: quale variante?</h1>
+      <h1>{g.card?.name ?? g.name}: quale variante?</h1>
       <ul class="variants">
         {#each g.variants ?? [] as v (v.id)}
           <li>
@@ -56,9 +56,9 @@
       {#each TOP_GAMES as g (g.id)}
         <li>
           <button class="game" data-game={g.id} class:last={g.id === last} disabled={!!loading} aria-busy={loading === g.id} onclick={() => open(g)} use:focus={g.id === last}>
-            <span class="icon" aria-hidden="true">{ICON[g.id]}</span>
-            <span class="name">{g.name}</span>
-            <span class="blurb">{g.blurb}</span>
+            <span class="icon" aria-hidden="true">{g.card?.icon ?? ICON[g.id]}</span>
+            <span class="name">{g.card?.name ?? g.name}</span>
+            <span class="blurb">{g.card?.blurb ?? g.blurb}</span>
           </button>
         </li>
       {/each}
