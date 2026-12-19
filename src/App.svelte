@@ -3,7 +3,8 @@
   import { showScore, winPctFor } from '../shared/score';
   import { engineArrows } from './lib/arrows';
   import { insights, judgeGame, refuted, tbVerdict, type Glyph } from './lib/insight';
-  import { nameOf, writeTree } from './lib/tree';
+  import { exportTree, nameOf, pathTo } from './lib/tree';
+  import { openingOfLine } from '../shared/openings';
   import { chess960Number, chess960Start } from '../shared/games/chess';
   import { checksLeft } from '../shared/games/lichess';
   import { s, type Tab } from './lib/session.svelte';
@@ -20,6 +21,7 @@
   import Mistakes from './ui/Mistakes.svelte';
   import Moves from './ui/Moves.svelte';
   import Review from './ui/Review.svelte';
+  import Openings from './ui/Openings.svelte';
   import WinButtons from './ui/WinButtons.svelte';
   import { dragBar } from './lib/winbar';
 
@@ -105,7 +107,9 @@
     ['compare', 'Confronto', 'Quali mosse vuole ogni motore'],
     ['time', 'Nel tempo', 'Come cambia idea ogni motore mentre pensa'],
     ['game', 'Partita', 'Revisione della partita: grafico ed errori'],
+    ['book', 'Aperture', 'Nome dell\'apertura e mosse di teoria'],
   ];
+  const opening = $derived(s.hasBook ? openingOfLine(pathTo(s.node).map(n => n.fen)).opening : null);
   function key(e: KeyboardEvent) {
     if (!s.game || s.managing || setup || typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
     // In partita niente aiuti: restano solo muoversi fra le mosse e girare la scacchiera.
@@ -218,7 +222,7 @@
       <header>
         {#if !s.match}<button class="quiet" onclick={() => (importing = !importing)} aria-expanded={importing}>Importa</button>{/if}
         <!-- La dama scrive le partite in PDN: stesso aspetto del PGN, altro nome. -->
-        <button class="quiet" onclick={() => copy(writeTree(s.tree), s.game === 'draughts' ? 'PDN' : 'PGN')}>{s.game === 'draughts' ? 'Copia PDN' : 'Copia PGN'}</button>
+        <button class="quiet" onclick={() => copy(exportTree(s.tree), s.game === 'draughts' ? 'PDN' : 'PGN')}>{s.game === 'draughts' ? 'Copia PDN' : 'Copia PGN'}</button>
         <button class="quiet" onclick={() => copy(s.rules.shareFen?.(s.node.fen) ?? s.node.fen, s.rules.shareFen ? 'SFEN' : 'FEN')}>{s.rules.shareFen ? 'Copia SFEN' : 'Copia FEN'}</button>
         {#if !s.match}<button class="quiet" onclick={() => s.reset()}>Nuova</button>{/if}
         {#if toast}<span class="muted small" role="status">{toast}</span>{/if}
@@ -250,15 +254,17 @@
       {:else if s.tree.headers.get('White') && s.tree.headers.get('White') !== '?'}
         <p class="names">{s.tree.headers.get('White')} – {s.tree.headers.get('Black')} {s.tree.headers.get('Result') ?? ''}</p>
       {/if}
+      {#if opening}<p class="names opening" title="Codice ECO e nome dell'apertura (elenco di Lichess)"><span class="muted">{opening.eco}</span> {opening.name}</p>{/if}
       <Moves {glyphs} />
     </section>
     {#if !s.match}
     <section class="panel extra">
       <nav class="tabs" aria-label="Approfondimenti">
-        {#each TABS.filter(([id]) => id !== 'human' || s.def.maia) as [id, name, title] (id)}<button aria-pressed={s.shown === id} onclick={() => (s.tab = id)} {title}>{name}</button>{/each}
+        {#each TABS.filter(([id]) => (id !== 'human' || s.def.maia) && (id !== 'book' || s.hasBook)) as [id, name, title] (id)}<button aria-pressed={s.shown === id} onclick={() => (s.tab = id)} {title}>{name}</button>{/each}
       </nav>
       <div class="body">
-        {#if s.shown === 'game'}
+        {#if s.shown === 'book'}<Openings />
+        {:else if s.shown === 'game'}
           {#if s.tree.root.children.length}<Review {judged} values={game.values} /><Mistakes {judged} />
           {:else}<p class="muted">Gioca qualche mossa o importa una partita: qui la puoi far analizzare tutta.</p>{/if}
         {:else if s.ended}<p class="muted">La partita è finita: non c’è più nulla da analizzare.</p>

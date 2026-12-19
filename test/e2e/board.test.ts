@@ -186,3 +186,24 @@ test('Fischer Random si sceglie all\'avvio: partita sua, «Nuova» a caso, numer
   await p.locator('.engine ol .first', { hasText: '1…' }).first().waitFor();
   assert.ok(logOf(log).includes('position fen rk5r/pppppppp/8/8/8/8/PPPPPPPP/RK5R w KQkq - 0 1 moves b1h1'));
 });
+test('aperture: il nome sopra le mosse, la teoria nella sua scheda, una mossa dalla lista, e dove si esce dal libro', opt, async t => {
+  const { p } = await launch(t, { engines: [fake('sf')] });
+  await move(p, 'e2', 'e4'); await move(p, 'c7', 'c5');
+  await p.locator('.names.opening', { hasText: 'B20 Sicilian Defense' }).waitFor();
+  await tab(p, 'Aperture');
+  await p.locator('.book .now', { hasText: 'Sicilian Defense' }).waitFor();
+  const first = p.locator('.book li button').first();
+  await p.locator('.book li button', { hasText: 'Sicilian Defense: Smith-Morra Gambit' }).waitFor();
+  assert.match((await p.locator('.book li button').allInnerTexts())[0], /^2\.♘f3/);
+  await first.click();
+  assert.deepEqual(await moves(p), ['1.e4', 'c5', '2.♘f3']);
+  await move(p, 'h7', 'h5');
+  await p.locator('.book', { hasText: 'Fuori dal libro da 2…h5' }).waitFor();
+  await p.getByRole('button', { name: 'Torna all\'ultima posizione con nome' }).click();
+  await p.waitForFunction(() => document.querySelector('.moves .cur')?.textContent?.includes('♘f3'));
+  await p.locator('.book li button').first().waitFor();
+  // Nel Fischer Random la scheda non c'è.
+  await p.getByRole('button', { name: 'Cambia gioco' }).click(); await pickGame(p, 'chess', '960');
+  assert.equal(await p.locator('.tabs button', { hasText: 'Aperture' }).count(), 0);
+  assert.equal(await p.locator('.names.opening').count(), 0);
+});

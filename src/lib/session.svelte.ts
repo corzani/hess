@@ -31,7 +31,7 @@ export const lastVariant = (g: GameId): string | null => variantOf(g, localStora
 
 const reactive = (t: GameTree) => { const r = $state(t); return r; };
 
-export type Tab = 'human' | 'compare' | 'time' | 'game';
+export type Tab = 'human' | 'compare' | 'time' | 'game' | 'book';
 class Session {
   connected = $state(false);
   managing = $state(false);
@@ -77,7 +77,9 @@ class Session {
   xrayOn = $state(false);
   /** scheda aperta in basso a destra; null = decide l'app */
   tab = $state<Tab | null>(null);
-  shown = $derived<Tab>(this.tab ?? (this.levels.length && this.def.maia ? 'human' : 'time'));
+  /** nomi e teoria delle aperture: scacchi normali (nel Fischer Random le partenze sono altre) */
+  hasBook = $derived(this.game === 'chess' && this.variant !== '960');
+  shown = $derived<Tab>(this.tab && (this.tab !== 'book' || this.hasBook) ? this.tab : this.levels.length && this.def.maia ? 'human' : 'time');
   human = $state.raw<Human | null>(null);
   threat = $state.raw<Threat | null>(null);
   xray = $state.raw<Xray | null>(null);
