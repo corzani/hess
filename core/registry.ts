@@ -25,6 +25,8 @@ interface Data {
   threads: number; hash: number; engines: Entry[]; lc0?: Runtime;
   /** voci del catalogo che l'utente ha tolto pur avendone il file (Fairy-Stockfish per un gioco): non si rimettono da sole */
   declined?: string[];
+  /** tablebase Syzygy installate per intero; next = fin dove è arrivato un download interrotto (si riprende da lì) */
+  tablebase?: { sets: ('345' | '6')[]; next?: { set: '345' | '6'; i: number } };
 }
 
 /** Elenco persistente dei motori dell'utente, nella sua cartella dati. Emette "change". */
@@ -77,7 +79,8 @@ export class Registry extends EventEmitter {
   }
   remove(id: string) { this.data.engines = this.data.engines.filter(e => e.id !== id); this.commit(); }
   commit() { this.save(); this.emit('change'); }
-  private save() {
+  /** Salva senza avvisare nessuno: per i passi intermedi che non cambiano cosa usano i motori. */
+  save() {
     writeText(this.file, JSON.stringify(this.data, null, 2));
   }
 }

@@ -9,7 +9,7 @@ use std::sync::{atomic::{AtomicBool, Ordering}, mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{ipc::Channel, State};
 
-const HOSTS: [&str; 3] = ["api.github.com", "github.com", "storage.lczero.org"];
+const HOSTS: [&str; 4] = ["api.github.com", "github.com", "storage.lczero.org", "tablebase.lichess.ovh"];
 const STALL: Duration = Duration::from_secs(30);
 pub type Cancels = Mutex<HashMap<u32, Arc<AtomicBool>>>;
 
@@ -127,8 +127,8 @@ mod tests {
     }
     #[test]
     fn solo_i_siti_del_catalogo_e_solo_https() {
-        for u in ["https://github.com/a/b", "https://api.github.com/repos/x", "https://storage.lczero.org/files/x"] { assert!(allowed(u, false), "{u}"); assert!(!allowed(u, true), "{u}"); }
-        for u in ["http://github.com/a", "https://github.com.cattivo.it/a", "https://github.com@cattivo.it/", "https://cattivo.it/github.com/", "http://127.0.0.1:80/", "file:///etc/passwd"] { assert!(!allowed(u, false), "{u}"); }
+        for u in ["https://github.com/a/b", "https://api.github.com/repos/x", "https://storage.lczero.org/files/x", "https://tablebase.lichess.ovh/tables/standard/3-4-5-wdl/KRvK.rtbw"] { assert!(allowed(u, false), "{u}"); assert!(!allowed(u, true), "{u}"); }
+        for u in ["http://github.com/a", "https://github.com.cattivo.it/a", "https://github.com@cattivo.it/", "https://cattivo.it/github.com/", "https://tablebase.lichess.ovh.cattivo.it/x", "http://127.0.0.1:80/", "file:///etc/passwd"] { assert!(!allowed(u, false), "{u}"); }
         assert!(allowed("http://127.0.0.1:4000/x", true)); assert!(!allowed("http://127.0.0.1.cattivo.it/", true));
     }
     #[test]

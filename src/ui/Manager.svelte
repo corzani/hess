@@ -28,7 +28,9 @@
     ...m.entries.filter(x => x.custom && x.game === game).map(x => ({ id: x.id, name: x.name, sub: false, state: x.ok ? 'ok' : 'bad' })),
   ]);
   const STATE: Record<string, string> = { ok: 'Installato', update: 'Aggiornabile', bad: 'File mancante', busy: 'In corso…' };
-  const cur = $derived(sel === 'general' || items.some(i => i.id === sel) ? sel : items[0]?.id ?? '');
+  // Le tablebase servono solo agli scacchi.
+  const tbHere = $derived(game === 'chess' && !!m);
+  const cur = $derived(sel === 'general' || (sel === 'tablebase' && tbHere) || items.some(i => i.id === sel) ? sel : items[0]?.id ?? '');
   const eng = $derived(m?.engines.find(e => e.id === cur));
   const entry = $derived(m?.entries.find(e => e.id === cur));
   const build = $derived(eng && (eng.builds.find(b => b.id === (chosen[eng.id] ?? eng.installed?.build)) ?? eng.builds[0]));
@@ -36,7 +38,7 @@
 
   $effect(() => { if (s.managing && entry?.ok && !entry.options) s.mgr({ t: 'mgr-options', id: entry.id }); });
 
-  const size = (mb?: number) => mb === undefined ? '' : mb < 10 ? `${mb.toFixed(1).replace('.', ',')} MB` : `${Math.round(mb)} MB`;
+  const size = (mb?: number) => mb === undefined ? '' : mb >= 1000 ? `${(mb / 1000).toFixed(mb < 10_000 ? 1 : 0).replace('.', ',')} GB` : mb < 10 ? `${mb.toFixed(1).replace('.', ',')} MB` : `${Math.round(mb)} MB`;
   const HASH = [64, 128, 256, 512, 1024, 2048, 4096, 8192];
   const hashes = (v: number | null) => [...new Set([...HASH, ...(v ? [v] : [])])].sort((a, b) => a - b);
 
@@ -56,7 +58,9 @@
   function pick(id: string) { sel = id; sure = ''; }
   function remove(id: string) {
     if (sure !== id) { sure = id; return; }
-    sure = ''; s.mgr({ t: 'mgr-remove', id });
+    sure = '';
+    if (id.startsWith('tb-')) s.mgr({ t: 'mgr-tb-remove', id: id.slice(3) as '345' | '6' });
+    else s.mgr({ t: 'mgr-remove', id });
   }
   function setOpt(id: string, name: string, el: HTMLInputElement | HTMLSelectElement) {
     const value = el instanceof HTMLInputElement && el.type === 'checkbox' ? String(el.checked) : el.value;
@@ -137,6 +141,8 @@
         <div class="foot">
           {#if m.canPick}<button class="item" disabled={!!task('custom') && !task('custom')?.error} onclick={() => s.pickEngine()}>Aggiungi da file…</button>{/if}
           {@render progress('custom')}
+          {#if tbHere}<button class="item" aria-current={cur === 'tablebase'} onclick={() => pick('tablebase')}>
+            <span>Tablebase</span>{#if task('tablebase') && !task('tablebase')?.error}<small class="busy">{STATE.busy}</small>{:else if m.tablebase.men}<small class="ok">Fino a {m.tablebase.men} pezzi</small>{/if}</button>{/if}
           <button class="item" aria-current={cur === 'general'} onclick={() => pick('general')}>Impostazioni comuni</button>
         </div>
       </nav>
@@ -154,6 +160,22 @@
                 {#each hashes(m.hash) as h (h)}<option value={String(h)}>{h} MB</option>{/each}</select></div>
           </section>
           <p class="small muted path">I file scaricati stanno in {m.dir}</p>
+        {:else if cur === 'tablebase'}
+          {@const busy = !!task('tablebase') && !task('tablebase')?.error}
+          <h2>Tablebase</h2>
+          <p>I finali con pochi pezzi, risolti per intero. Con queste i motori di scacchi li giocano alla perfezione, e l'analisi dice se la posizione è vinta o patta. I motori le usano da soli (Maia no: deve sbagliare come una persona).</p>
+          <p class="small muted">Tablebase Syzygy di Ronald de Man, libere · scaricate da Lichess, ogni file controllato con il suo SHA-256 · <a href="https://tablebase.lichess.ovh/tables/standard/" target="_blank" rel="noreferrer">Sito</a></p>
+          {@render progress('tablebase')}
+          {#each m.tablebase.sets as x (x.id)}
+            {@const need = m.tablebase.sets.find(y => y.men < x.men && !y.installed)}
+            <div class="row net"><div><strong>{x.name}</strong><small>{x.about} · {x.files} file, {size(x.bytes / 1e6)}</small>
+              {#if x.installed}<small class="ok">Installate</small>{:else if x.partial}<small>Interrotte: {x.partial} file su {x.files}. Si riprende da lì.</small>{/if}</div>
+              {#if !busy}
+                {#if !x.installed}<button class:primary={!m.tablebase.men && !need} onclick={() => s.mgr({ t: 'mgr-tb', id: x.id })}>{x.partial ? 'Riprendi' : 'Installa'}{need ? ` (con ${need.name.toLowerCase()})` : ''}</button>{/if}
+                {#if x.installed || x.partial}{@render del(`tb-${x.id}`, x.men === Math.min(...m.tablebase.sets.map(y => y.men)) ? 'Rimuovere tutte le tablebase?' : 'Confermi la rimozione?')}{/if}
+              {/if}</div>
+          {/each}
+          <p class="small muted path">Stanno in {m.tablebase.dir}</p>
         {:else if eng}
           <h2>{eng.name}</h2>
           <p>{eng.about}</p>
@@ -231,7 +253,7 @@
   nav { background: var(--sunken); border-right: 1px solid var(--line); padding: 8px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
   .item { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; width: 100%; border: 0; background: none; text-align: left; padding: 7px 10px; }
   .item:hover:not(:disabled) { background: var(--accent-wash); } .item[aria-current="true"] { background: var(--accent); color: var(--accent-ink); font-weight: 600; } .item[aria-current="true"] small { color: inherit; }
-  .item small { font-size: 12px; font-weight: 400; color: var(--ink2); white-space: nowrap; } .item small.bad { color: var(--bad); } .item small.update { color: var(--warn); } .sub { padding-left: 26px; }
+  .item small { font-size: 12px; font-weight: 400; color: var(--ink2); white-space: nowrap; } .item small.bad { color: var(--bad); } .net small.ok { color: var(--good); } .item small.update { color: var(--warn); } .sub { padding-left: 26px; }
   .foot { margin-top: auto; padding-top: 8px; border-top: 1px solid var(--line); }
   .detail { overflow-y: auto; padding: 18px 22px 24px; } h2 { font-size: 22px; margin: 0 0 4px; } h3 { font-size: 15px; margin: 0; } p { margin: 4px 0; max-width: 62ch; }
   .small { font-size: 12px; } a { color: inherit; } .path { overflow-wrap: anywhere; } .err { color: var(--bad); } .note { background: var(--sunken); border-radius: 6px; padding: 9px 11px; margin: 10px 0; }

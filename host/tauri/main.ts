@@ -6,7 +6,7 @@ import type { ClientMsg, ServerMsg } from '../../shared/types.ts';
 import { machine } from './machine.ts';
 import { onFilesChanged, onWriteError, recheck } from './sys.ts';
 
-const reg = new Registry(machine.dir), mgr = new Manager(reg);
+const reg = new Registry(machine.dir), mgr = new Manager(reg, undefined, undefined, machine.tablebase ? JSON.parse(machine.tablebase) : undefined);
 mgr.canPick = true;
 // Un motore cancellato a mano deve risultare mancante: si ricontrolla all'avvio e quando si torna sulla finestra.
 for (const e of reg.data.engines) reg.available(e);

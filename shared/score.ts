@@ -32,8 +32,12 @@ export function shortName(e: { id: string; name: string; human: boolean }, all: 
   return e.human || all.some(o => o.id !== e.id && first(o.name) === first(e.name)) ? e.name : first(e.name);
 }
 
+/** Da qui in su (in centesimi) è una vittoria presa dalle tablebase: Stockfish la scrive 20000 meno le semimosse per arrivarci. */
+export const TB_CP = 19000;
+
 export function fmtScore(s: Score): string {
   if ('mate' in s) return (s.mate < 0 ? '−' : '') + '#' + Math.abs(s.mate);
+  if (Math.abs(s.cp) >= TB_CP) return (s.cp > 0 ? '+' : '−') + 'TB';
   const v = s.cp / 100;
   const a = Math.abs(v);
   if (a < 0.005) return '0.00';

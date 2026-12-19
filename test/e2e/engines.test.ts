@@ -176,3 +176,20 @@ test('barra del titolo nostra: ingrandisce, ripristina, resta anche col gestore 
   await full(); await p.waitForFunction(() => innerHeight === 1400); await full(); await same();
   await openManager(p, 'Stockfish'); await p.locator('dialog .strip [aria-label="Chiudi la finestra"]').click(); await x.quit(); assert.deepEqual(alive(x.log), []);
 });
+test('tablebase: si scaricano dal gestore, i motori di scacchi le ricevono, e si tolgono con la cartella', { ...opt, skip: !posix }, async t => {
+  const fix = new URL('../fixtures/syzygy/', import.meta.url).pathname, names = ['KRvK.rtbw', 'KRvK.rtbz', 'KQvK.rtbw', 'KQvK.rtbz'];
+  const s = await serve(Object.fromEntries(names.map(n => [`/3-4-5-${n.endsWith('w') ? 'wdl' : 'dtz'}/${n}`, readFileSync(join(fix, n))])));
+  t.after(() => s.close());
+  const rows = names.map(n => { const b = readFileSync(join(fix, n)); return [n, b.length, createHash('sha256').update(b).digest('hex')]; });
+  const { p, data, dir, log } = await launch(t, { engines: [fake('stockfish')], files: { 'tablebase-prova.json': JSON.stringify({ tables: { '345': rows, '6': [] }, base: s.url + '/' }) } });
+  await openManager(p, 'Tablebase');
+  await p.getByRole('button', { name: 'Installa', exact: true }).click();
+  await p.locator('.detail .net', { hasText: 'Finali fino a 5 pezzi' }).getByText('Installate').waitFor();
+  await p.locator('nav .item', { hasText: 'Fino a 5 pezzi' }).waitFor();
+  assert.deepEqual(data().tablebase, { sets: ['345'] }); assert.ok(names.every(n => existsSync(join(dir, 'tablebase', n))));
+  await p.keyboard.press('Escape'); await p.locator('.engine ol > li').first().waitFor();
+  await until(() => logOf(log).includes(`setoption name SyzygyPath value ${join(dir, 'tablebase')}`), 'opzione al motore');
+  await openManager(p, 'Tablebase');
+  await p.getByRole('button', { name: 'Rimuovi' }).first().click(); await p.getByRole('button', { name: 'Rimuovere tutte le tablebase?' }).click();
+  await until(() => !existsSync(join(dir, 'tablebase')), 'cartella tolta'); assert.equal(data().tablebase, undefined);
+});
