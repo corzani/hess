@@ -8,7 +8,9 @@ mod net;
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+use std::time::Duration;
 use tauri::{utils::config::BackgroundThrottlingPolicy, window::Color, Manager, RunEvent, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 
@@ -19,6 +21,8 @@ pub struct App {
     pub picked: Mutex<HashSet<PathBuf>>,
     pub writing: Mutex<()>,
     size: Mutex<(f64, f64)>,
+    /// the page has saved everything: the window may really close
+    closing: AtomicBool,
 }
 
 /// The user chooses the path in the system dialog: the page cannot name one. Title and filter come translated from the page.
@@ -73,6 +77,9 @@ fn hide_titlebar(win: &WebviewWindow) -> tauri::Result<()> {
 /// Like the window button: saves the size and stops the engines.
 #[tauri::command(async)]
 fn close(win: WebviewWindow) -> Result<(), String> { win.close().map_err(files::text) }
+/// The page has written its last changes (see CloseRequested below): now it closes for real.
+#[tauri::command]
+fn close_now(win: WebviewWindow, app: State<App>) -> Result<(), String> { app.closing.store(true, Ordering::SeqCst); win.close().map_err(files::text) }
 
 /// Size of the content. On Linux Tauri's includes title bar and shadows: the window would grow at every reopening.
 fn content_size(w: &WebviewWindow) -> Option<(f64, f64)> {
@@ -93,7 +100,8 @@ fn window(handle: &tauri::AppHandle) -> tauri::Result<()> {
         .background_color(Color(17, 20, 18, 255))
         .background_throttling(BackgroundThrottlingPolicy::Disabled) // analysis goes on with the window hidden
         .disable_drag_drop_handler() // dropped PGNs are read by the page
-        .on_navigation(|u| u.scheme() == "tauri" || u.host_str() == Some("tauri.localhost"));
+        .on_navigation(|u| u.scheme() == "tauri" || u.host_str() == Some("tauri.localhost"))
+        .initialization_script(files::page_script(&app.dir));
     #[cfg(target_os = "linux")] { b = b.visible(false); }
     #[cfg(windows)] { b = b.decorations(false).shadow(true); }
     #[cfg(target_os = "macos")] { b = b.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true); }
@@ -107,6 +115,18 @@ fn window(handle: &tauri::AppHandle) -> tauri::Result<()> {
         let note = || if !max() && !w.is_fullscreen().unwrap_or(false) { if let Some(s) = content_size(&w) { *app.size.lock().unwrap() = s; } };
         match e {
             WindowEvent::Resized(_) => note(),
+            // WebKit writes localStorage late: first the page saves its last changes (to page.json), then it calls close_now.
+            // If it does not answer within 3 seconds the window closes anyway.
+            WindowEvent::CloseRequested { api, .. } if !app.closing.load(Ordering::SeqCst) => {
+                api.prevent_close();
+                let _ = w.eval("(window.__beforeClose || (() => window.__TAURI_INTERNALS__.invoke('close_now')))()");
+                let (w, h) = (w.clone(), h.clone());
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_secs(3));
+                    h.state::<App>().closing.store(true, Ordering::SeqCst);
+                    let _ = w.close();
+                });
+            }
             WindowEvent::CloseRequested { .. } => {
                 note();
                 let (width, height) = *app.size.lock().unwrap();
@@ -132,12 +152,12 @@ fn main() {
         .setup(move |app| {
             let dir = match &testing { Some(d) => d.clone(), None => app.path().config_dir()?.join("chess-gui") };
             std::fs::create_dir_all(&dir)?;
-            app.manage(App { dir, testing: testing.is_some(), picked: Default::default(), writing: Default::default(), size: Default::default() });
+            app.manage(App { dir, testing: testing.is_some(), picked: Default::default(), writing: Default::default(), size: Default::default(), closing: AtomicBool::new(false) });
             Ok(window(app.handle())?)
         })
         .invoke_handler(tauri::generate_handler![
             files::boot, files::write_text, files::set_aside, files::exists, files::make_dir, files::move_file, files::remove, files::unpack, files::make_executable, files::check_net,
-            net::get_json, net::download, net::cancel_download, engines::engine_start, engines::engine_write, engines::engine_stop, pick_engine, open_url, fullscreen, close, window_do
+            net::get_json, net::download, net::cancel_download, engines::engine_start, engines::engine_write, engines::engine_stop, pick_engine, open_url, fullscreen, close, close_now, window_do
         ])
         .build(tauri::generate_context!())
         .expect("startup failed")

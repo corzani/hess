@@ -17,3 +17,20 @@ test('a value already under the new name wins, and running it twice changes noth
   migrateStorage(s); migrateStorage(s);
   assert.deepEqual(Object.fromEntries(s.m), { 'chess-gui-game': 'xiangqi' });
 });
+
+test('the app keeps the page data in a file: only our keys, the file wins at startup, once per run', async () => {
+  const { snapshot, restore, restoreOnce, validSaved } = await import('../src/lib/store.ts');
+  const s = store({ 'chess-gui-lang': 'en', 'chess-gui': '{"pgn":"1. e4"}', 'other-site': 'x' });
+  assert.deepEqual(snapshot(s), { 'chess-gui-lang': 'en', 'chess-gui': '{"pgn":"1. e4"}' });
+  restore(s, { 'chess-gui-lang': 'it', 'chess-gui-game': 'shogi' });
+  assert.deepEqual(Object.fromEntries(s.m), { 'chess-gui-lang': 'it', 'chess-gui-game': 'shogi', 'other-site': 'x' }, 'keys missing from the file go, others stay');
+  assert.ok(validSaved({ a: 'b' }));
+  for (const bad of [null, [], 'x', { a: 1 }]) assert.ok(!validSaved(bad));
+  // A reload in the same run (changing language) must not bring back the file read at startup.
+  const once = store({}), page = store({ 'chess-gui-lang': 'en' });
+  restoreOnce(page, { 'chess-gui-lang': 'de' }, once); assert.equal(page.getItem('chess-gui-lang'), 'de');
+  page.setItem('chess-gui-lang', 'it');
+  restoreOnce(page, { 'chess-gui-lang': 'de' }, once); assert.equal(page.getItem('chess-gui-lang'), 'it');
+  const fresh = store({ 'chess-gui-lang': 'it' });
+  restoreOnce(fresh, null, store({})); assert.equal(fresh.getItem('chess-gui-lang'), 'it', 'no file yet: localStorage stays');
+});

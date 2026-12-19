@@ -3,13 +3,14 @@
   import type { Opponent } from '../../shared/types';
   import { SF_LEVELS, opponentLabel, type Side } from '../lib/play';
   import { s } from '../lib/session.svelte';
+  import { store } from '../lib/store';
 
   let { open = $bindable() }: { open: boolean } = $props();
   let dlg: HTMLDialogElement;
   $effect(() => { if (open && !dlg.open) dlg.showModal(); else if (!open && dlg.open) dlg.close(); });
 
   const KEY = 'chess-gui-play';
-  const saved: { who?: string; side?: Side | 'random' } = (() => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { return {}; } })();
+  const saved: { who?: string; side?: Side | 'random' } = (() => { try { return JSON.parse(store.get(KEY) ?? '{}'); } catch { return {}; } })();
 
   /** The possible choices, as text for the drop-down: "maia:1500", "eng:<id>:<elo or empty>". */
   const engines = $derived(s.engines.filter(e => e.available && !e.human));
@@ -34,7 +35,7 @@
   function start() {
     if (!who) return;
     const opponent = parse(who);
-    try { localStorage.setItem(KEY, JSON.stringify({ who, side })); } catch { /* never mind */ }
+    store.set(KEY, JSON.stringify({ who, side }));
     s.startMatch({ opponent, label: opponentLabel(opponent, s.engines), side, ...(from === 'here' ? { fen: s.node.fen } : {}) });
     open = false;
   }

@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { dfake, fake, logOf, sfake, until, xfake } from '../support/util.ts';
 import { launch, loadText, move, moves, pickGame, square, verdict } from './app.ts';
 
@@ -47,8 +49,7 @@ test('changing game stops the engines and, going back, finds the game again', op
 test('reopening the app goes back to the choice, and the chess game is still there', opt, async t => {
   const one = await launch(t, { engines: [fake('sf')] });
   await move(one.p, 'e2', 'e4'); await one.p.locator('.moves .cur', { hasText: 'e4' }).waitFor();
-  // WebKit writes localStorage to disk about a second late: closing sooner loses it (known, see SPEC «To do»).
-  await one.p.waitForTimeout(1500); await one.close();
+  await one.close(); // straight away: WebKit writes localStorage late, page.json does not lose it
   const { p } = await launch(t, { dir: one.dir, game: false });
   await p.getByText('What are you playing?').waitFor();
   assert.equal(await p.evaluate(() => localStorage.getItem('chess-gui-game')), 'chess');
@@ -395,9 +396,17 @@ test('language: English by default, Italian chosen on the start page stays, and 
   await one.p.getByText('A che cosa giochi?').waitFor(); await one.reloaded();
   assert.deepEqual(await one.p.evaluate(() => [document.documentElement.lang, document.title, localStorage.getItem('chess-gui-game'), localStorage.getItem('chess-gui-gioco')]), ['it', 'Scacchiera di analisi', 'shogi', null]);
   assert.ok(await card(one.p, 'shogi').evaluate(e => e === document.activeElement), 'the old key chose the game in focus');
-  // WebKit writes localStorage to disk about a second late: closing sooner loses it (known, see SPEC «To do»).
-  await one.p.waitForTimeout(1500); await one.close();
+  await one.close(); // straight away: WebKit writes localStorage late, page.json does not lose it
   const { p } = await launch(t, { dir: one.dir });
   await p.getByRole('button', { name: 'Gestisci motori' }).waitFor();
   await p.keyboard.press('m'); await p.locator('.hint', { hasText: /Minaccia|Nessuna minaccia seria/ }).waitFor();
+});
+
+test('closing the window right after a move loses nothing: the page data is in page.json before the window goes', opt, async t => {
+  const one = await launch(t, { engines: [fake('sf')] });
+  await move(one.p, 'e2', 'e4'); await one.p.locator('.moves .mv', { hasText: 'e4' }).waitFor();
+  await one.quit(); // at once, no waiting
+  assert.match(readFileSync(join(one.dir, 'page.json'), 'utf8'), /e4/);
+  const { p } = await launch(t, { dir: one.dir });
+  await p.locator('.moves .mv', { hasText: 'e4' }).waitFor();
 });
