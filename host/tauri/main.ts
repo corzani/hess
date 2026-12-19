@@ -5,8 +5,13 @@ import { Registry } from '../../core/registry.ts';
 import { openSession, type Session } from '../../core/session.ts';
 import type { ClientMsg, ServerMsg } from '../../shared/types.ts';
 import { machine } from './machine.ts';
-import { onFilesChanged, onWriteError, recheck } from './sys.ts';
+import { allWritten, onFilesChanged, onWriteError, recheck, writePage } from './sys.ts';
+import { keepIn } from '../../src/lib/store.ts';
 import { t } from '../../shared/i18n.ts';
+
+// Preferences and games go to page.json as they change. When the window is asked to close, Rust waits for this.
+keepIn(writePage);
+(window as { __beforeClose?: () => void }).__beforeClose = () => void allWritten().finally(() => invoke('close_now'));
 
 const reg = new Registry(machine.dir), mgr = new Manager(reg, undefined, undefined, machine.tablebase ? JSON.parse(machine.tablebase) : undefined);
 mgr.canPick = true;

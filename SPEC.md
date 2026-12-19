@@ -87,7 +87,7 @@ A chess analysis GUI better than the existing ones, built by looking at what eng
 
 ## Data
 
-- User folder: on Linux `~/.config/chess-gui` (engines, nets, `engines.json`, `releases.json`, window size). Game and interface preferences in the page's localStorage.
+- User folder: on Linux `~/.config/chess-gui` (engines, nets, `engines.json`, `releases.json`, window size). Game and interface preferences in the page's localStorage; in the app also in `page.json` (December 2026), because WebKit writes localStorage to disk about a second late and closing the window would lose the last change. Every change goes to the file at once, at startup the file counts, and the window waits (at most 3 seconds) for the page to finish writing before it closes.
 - `CHESS_DATA=folder` = test mode: other data, no outside network, no system dialogs.
 
 ## Tests
@@ -106,7 +106,6 @@ A chess analysis GUI better than the existing ones, built by looking at what eng
 
 ## To do
 
-- **Known defect**: WebKit (the Tauri window on Linux) writes localStorage to disk about a second late; what changed in the last second before closing the window (the last move, a language just chosen) is lost. To decide: delay closing until it is written, or keep the game in a file through Rust.
 - Possible additions to play: clock, hint on request, choice of time per move.
 - Proposals still without an answer: rounded corners at the top of the window; tabs under Analysis when there is a single engine; Maia arrows more or less transparent by probability; trying Maia-3; portable mode; Windows build through GitHub; shipping Lc0 in the package. December 2026 proposals: exercises from your own mistakes (the review offers the wrong moves again), opening book, export position as image and game as GIF, a Fairy‑Stockfish fork with automatically built versions (needed for duck chess).
 - Xiangqi and shogi (see «Games»): as for chess, analysis and games against the computer, each with its engines and formats. All three phases done. For shogi still missing: handicap starts and drawn positions in KIF/CSA, KIF variations, copy as KIF, Japanese move notation, *impasse* (jishogi).

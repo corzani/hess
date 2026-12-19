@@ -8,6 +8,7 @@ import type { GameRecord } from '../../shared/games/types.ts';
 import { addMove, mainline, newTree, pathTo, treeFromRecord, writeTree, type GameTree, type TreeNode } from './tree.ts';
 import { lastOwnMove, outcome, pgnDate, resigned, type Match, type Result, type Side } from './play.ts';
 import { getLang, t, tx } from '../../shared/i18n.ts';
+import { store } from './store.ts';
 
 declare global {
   interface Window { engineBridge?: { open(on: (m: ServerMsg) => void): void; send(m: ClientMsg): void; pickEngine(): void; bar?: WinBar } }
@@ -24,13 +25,13 @@ const keyOf = (g: GameId, v: string | null) => {
   const base = g === 'chess' ? 'chess-gui' : `chess-gui-${g}`;
   return v && v !== variantOf(g)!.id ? `${base}-${v}` : base;
 };
-const read = (k: string) => { try { return JSON.parse(localStorage.getItem(k) ?? '{}'); } catch { return {}; } };
+const read = (k: string) => { try { return JSON.parse(store.get(k) ?? '{}'); } catch { return {}; } };
 /** the last game chosen, offered on reopening */
 const LAST = 'chess-gui-game';
-export const lastGame = (): GameId => { const g = localStorage.getItem(LAST); return isGame(g) ? g : 'chess'; };
+export const lastGame = (): GameId => { const g = store.get(LAST); return isGame(g) ? g : 'chess'; };
 /** the last variant chosen for a game */
 const lastKey = (g: GameId) => `chess-gui-variant-${g}`;
-export const lastVariant = (g: GameId): string | null => variantOf(g, localStorage.getItem(lastKey(g)))?.id ?? null;
+export const lastVariant = (g: GameId): string | null => variantOf(g, store.get(lastKey(g)))?.id ?? null;
 
 const reactive = (t: GameTree) => { const r = $state(t); return r; };
 
@@ -327,7 +328,7 @@ class Session {
     const g = this.game;
     if (!g) return;
     const data = { active: this.active, multipv: this.multipv, movetime: this.movetime, threatOn: this.threatOn, tab: this.tab, pgn: writeTree(this.tree), match: this.match };
-    try { localStorage.setItem(keyOf(g, this.variant), JSON.stringify(data)); } catch { /* storage full: never mind */ }
+    store.set(keyOf(g, this.variant), JSON.stringify(data));
   }
   /**
    * Opens a game (and one of its variants) with its preferences and the game left last time.
@@ -335,11 +336,9 @@ class Session {
    */
   choose(g: GameId, v?: string, from?: { family: GameId; variant: string }) {
     const variant = variantOf(g, v)?.id ?? null, saved = read(keyOf(g, variant));
-    try {
-      localStorage.setItem(LAST, g);
-      if (variant) localStorage.setItem(lastKey(g), variant);
-      if (from) localStorage.setItem(lastKey(from.family), from.variant);
-    } catch { /* storage not available: never mind */ }
+    store.set(LAST, g);
+    if (variant) store.set(lastKey(g), variant);
+    if (from) store.set(lastKey(from.family), from.variant);
     this.variant = variant;
     this.active = saved.active ?? ['stockfish']; this.multipv = saved.multipv ?? 3;
     this.movetime = saved.movetime === undefined ? 30000 : saved.movetime;

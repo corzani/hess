@@ -36,6 +36,14 @@ export function writeText(file: string, body: string) {
   const name = basename(file); machine.files[name] = body;
   turn = turn.then(() => invoke('write_text', { name, body })).catch(e => complain(t('SETTINGS_NOT_SAVED_ERROR', { error: fromRust(String(e)) })));
 }
+/** The page's preferences and games (see src/lib/store.ts), in the same queue: done when written. */
+export function writePage(all: Record<string, string>): Promise<void> {
+  const mine = turn.then(() => invoke('write_text', { name: 'page.json', body: JSON.stringify(all) }));
+  turn = mine.catch(e => complain(t('SETTINGS_NOT_SAVED_ERROR', { error: fromRust(String(e)) })));
+  return turn.then(() => {});
+}
+/** Done when everything handed over so far is written. */
+export const allWritten = () => turn.then(() => {});
 export function setAside(file: string) { machine.files[basename(file)] = null; turn = turn.then(() => invoke('set_aside')).catch(() => {}); }
 
 /** Rust's messages are in English; here they get their code, so they show in the user's language. */

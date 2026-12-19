@@ -45,16 +45,26 @@ pub fn may_list(dir: &Path, old: &HashSet<(PathBuf, Vec<String>)>, picked: &Hash
     Ok(())
 }
 
-/// Only the app's two files. Either all the new text or all the old one: never half a file.
+/// Only the app's own files (engines, versions cache, the page's preferences and games). Either all the new text or all the old one: never half a file.
 #[tauri::command(async)]
 pub fn write_text(app: State<App>, name: String, body: String) -> Result<(), String> {
     let _turn = app.writing.lock().unwrap();
     match name.as_str() {
         "engines.json" => may_list(&app.dir, &programs(&app.dir, &saved(&app.dir)), &app.picked.lock().unwrap(), &serde_json::from_str(&body).map_err(text)?)?,
         "releases.json" => {}
+        "page.json" => { page_data(&body).ok_or("invalid page data")?; }
         _ => return Err(format!("file not allowed: {name}")),
     }
     write_whole(&app.dir.join(name), &body).map_err(text)
+}
+/// The page's preferences and games: an object of strings, nothing else.
+pub fn page_data(body: &str) -> Option<serde_json::Map<String, Value>> {
+    match serde_json::from_str::<Value>(body).ok()? { Value::Object(m) if m.values().all(Value::is_string) => Some(m), _ => None }
+}
+/// Run before any script of the page: the saved preferences and games, or null. Re-serialised, so the file can only ever be data.
+pub fn page_script(dir: &Path) -> String {
+    let saved = fs::read_to_string(dir.join("page.json")).ok().and_then(|t| page_data(&t)).map_or(Value::Null, Value::Object);
+    format!("window.__pageFile = {saved};")
 }
 pub fn write_whole(file: &Path, body: &str) -> io::Result<()> {
     if let Some(d) = file.parent() { fs::create_dir_all(d)?; }
@@ -273,6 +283,18 @@ mod tests {
         assert_eq!(saved(t.path())["hash"], 1);
         fs::write(t.path().join("engines.json"), r#"{"hash":2}"#).unwrap();
         assert_eq!(saved(t.path())["hash"], 2);
+    }
+    #[test]
+    fn page_data_is_only_an_object_of_strings_and_reaches_the_page_as_data() {
+        let t = tempfile::tempdir().unwrap();
+        assert_eq!(page_script(t.path()), "window.__pageFile = null;");
+        fs::write(t.path().join("page.json"), r#"{"chess-gui-lang":"it","x":"</script>\u2028"}"#).unwrap();
+        assert_eq!(page_script(t.path()), r#"window.__pageFile = {"chess-gui-lang":"it","x":"</script> "};"#);
+        for bad in [r#"{"a":1}"#, "[]", r#""x""#, "alert(1)", "{"] {
+            assert!(page_data(bad).is_none(), "{bad}");
+            fs::write(t.path().join("page.json"), bad).unwrap();
+            assert_eq!(page_script(t.path()), "window.__pageFile = null;");
+        }
     }
     #[test]
     fn nets() {
