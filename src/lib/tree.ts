@@ -1,3 +1,4 @@
+import { openingOfLine } from '../../shared/openings.ts';
 import { rulesFor, type GameId, type GameRecord, type RecordNode, type Rules } from '../../shared/games/index.ts';
 
 export interface TreeNode {
@@ -79,3 +80,13 @@ export function toRecord(t: GameTree): GameRecord {
   return { headers: t.headers, start: t.root.fen, moves: copy(t.root) };
 }
 export const writeTree = (t: GameTree) => rulesOf(t).writeGame(toRecord(t));
+/** Per copiare: negli scacchi il PGN dice anche l'apertura della linea principale, come su Lichess (se non lo diceva già).
+ *  Non nel salvataggio, altrimenti il nome resterebbe quello vecchio anche cambiando le mosse. */
+export function exportTree(t: GameTree): string {
+  const r = toRecord(t);
+  if (t.game === 'chess' && !t.headers.has('Opening') && !t.headers.has('ECO')) {
+    const o = openingOfLine(mainline(t.root).map(n => n.fen)).opening;
+    if (o) r.headers = new Map([...t.headers, ['ECO', o.eco], ['Opening', o.name]]);
+  }
+  return rulesOf(t).writeGame(r);
+}
