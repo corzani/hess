@@ -91,7 +91,7 @@ test('variant picker: chess variants in three groups, in order; Big chess has on
 
 test('game and variant pictures are plain symbols, not colour emoji', () => {
   const icons = GAMES.flatMap(g => [...(g.card ? [g.card.icon] : []), ...(g.variants ?? []).map(v => v.icon)]);
-  // An emoji-capable symbol is fine only with the text-style selector (U+FE0E) after it.
-  const emoji = icons.filter(i => /\p{Emoji_Presentation}/u.test(i) || /\p{Extended_Pictographic}(?!\uFE0E)/u.test(i));
+  // A symbol that may be drawn as emoji is fine only with the text-style selector (U+FE0E) after it; digits count as Emoji too.
+  const emoji = icons.filter(i => /\p{Emoji_Presentation}/u.test(i) || /(?![\d#*])\p{Emoji}(?!\uFE0E)/u.test(i));
   assert.deepEqual(emoji, []);
 });

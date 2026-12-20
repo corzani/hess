@@ -20,7 +20,7 @@ A chess analysis GUI better than the existing ones, built by looking at what eng
 - **Electron was removed** (December 2026): code, packages, build and tests. It must not come back. The project was then reorganised as a single project (no longer a "main" part and a `tauri/` folder).
 - It also runs in the browser (`npm start`, http://localhost:5180): same code, Node server with WebSocket.
 - The chess code is one, in TypeScript (`src/`, `shared/`, `core/`). Only what talks to the computer changes: `host/node` for the browser, `host/tauri` for the app. Rust does files, downloads, processes and the window; it knows nothing about chess. Do not rewrite the chess libraries in Rust.
-- Linux tested (Fedora). Windows (10 and 11) and macOS: allowed for in the code, never built or tested.
+- Linux tested (Fedora). Windows (10 and 11) and macOS: allowed for in the code, **built by GitHub Actions** (December 2026; macOS universal `.dmg`, Windows `.exe` installer and `.msi`, unsigned), never tried by hand. The same workflow runs all the tests on Linux; a tag `v*` makes a draft release.
 - GPL-3.0 licence (chessground and chessops are GPL).
 
 ## Engines
@@ -107,7 +107,7 @@ A chess analysis GUI better than the existing ones, built by looking at what eng
 ## To do
 
 - Possible additions to play: clock, hint on request, choice of time per move.
-- Proposals still without an answer: rounded corners at the top of the window; tabs under Analysis when there is a single engine; Maia arrows more or less transparent by probability; trying Maia-3; portable mode; Windows build through GitHub; shipping Lc0 in the package. December 2026 proposals: exercises from your own mistakes (the review offers the wrong moves again), opening book, export position as image and game as GIF, a Fairy‑Stockfish fork with automatically built versions (needed for duck chess).
+- Proposals still without an answer: rounded corners at the top of the window; tabs under Analysis when there is a single engine; Maia arrows more or less transparent by probability; trying Maia-3; portable mode; shipping Lc0 in the package. December 2026 proposals: exercises from your own mistakes (the review offers the wrong moves again), opening book, export position as image and game as GIF, a Fairy‑Stockfish fork with automatically built versions (needed for duck chess).
 - Xiangqi and shogi (see «Games»): as for chess, analysis and games against the computer, each with its engines and formats. All three phases done. For shogi still missing: handicap starts and drawn positions in KIF/CSA, KIF variations, copy as KIF, Japanese move notation, *impasse* (jishogi).
 - **Italian and English draughts (8×8)**: there is no reliable engine (the strong ones are closed and for Windows; on GitHub only small, recent projects) and Scan does not adapt (board, rules and 4 million learned weights are for 10×10). Decided: our own rules and our own engine inside the app, with Scan's search ideas (GPL); later a learned evaluation from self-play. In the picker: Draughts → Italian / English / International. Scan could have a strength level (`level handicap` of the lidraughts version).
 - **Cờ úp / jieqi** (xiangqi with hidden pieces): postponed. UCI engines exist (Maskfish, AB-JChess, from Pikafish's `jieqi_old` branch; all with the revealed piece at the end of the move, `a3a4P`), but they are projects a few months old by a single person: too much risk of malicious code to download their programs.
