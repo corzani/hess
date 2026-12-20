@@ -11,7 +11,7 @@ import { launchTauri, type App, type Page } from './tauri.ts';
 export type { Page } from './tauri.ts';
 
 /** The program under test: the one built by scripts/build.sh, or another one given with CHESS_APP. */
-const bin = process.env.CHESS_APP ?? fileURLToPath(new URL('../../release/chess-gui', import.meta.url));
+const bin = process.env.CHESS_APP ?? fileURLToPath(new URL('../../release/hess', import.meta.url));
 
 /** Throwaway profile, invisible window, no access to the outside network. */
 /** `game: false` leaves the game picker open; otherwise that game is chosen (usually chess). */

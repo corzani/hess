@@ -12,5 +12,5 @@ if [ "$1" = cargo ]; then run -w /w/src-tauri chess-tauri-build "$@"; exit; fi
 npx vite build
 run -w /w chess-tauri-build node node_modules/@tauri-apps/cli/tauri.js build --bundles deb,rpm
 rm -rf release; mkdir release
-cp "$cache/target/release/chess-gui" "$cache"/target/release/bundle/deb/*.deb "$cache"/target/release/bundle/rpm/*.rpm release/
+cp "$cache/target/release/hess" "$cache"/target/release/bundle/deb/*.deb "$cache"/target/release/bundle/rpm/*.rpm release/
 ls -l release

@@ -96,7 +96,7 @@ fn window(handle: &tauri::AppHandle) -> tauri::Result<()> {
     let size = (old["width"].as_f64().unwrap_or(1600.).max(700.), old["height"].as_f64().unwrap_or(950.).max(600.));
     *app.size.lock().unwrap() = size;
     let mut b = WebviewWindowBuilder::new(handle, "main", WebviewUrl::default())
-        .title("Analysis Board").inner_size(size.0, size.1).min_inner_size(700., 600.).maximized(old["maximized"] == json!(true))
+        .title("Hess").inner_size(size.0, size.1).min_inner_size(700., 600.).maximized(old["maximized"] == json!(true))
         .background_color(Color(17, 20, 18, 255))
         .background_throttling(BackgroundThrottlingPolicy::Disabled) // analysis goes on with the window hidden
         .disable_drag_drop_handler() // dropped PGNs are read by the page

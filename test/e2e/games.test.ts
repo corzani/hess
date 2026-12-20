@@ -406,7 +406,7 @@ test('language: English by default, Italian chosen on the start page stays, and 
   await one.p.evaluate(() => localStorage.setItem('chess-gui-gioco', 'shogi'));
   await one.p.getByLabel('Language').selectOption('it');
   await one.p.getByText('A che cosa giochi?').waitFor(); await one.reloaded();
-  assert.deepEqual(await one.p.evaluate(() => [document.documentElement.lang, document.title, localStorage.getItem('chess-gui-game'), localStorage.getItem('chess-gui-gioco')]), ['it', 'Scacchiera di analisi', 'shogi', null]);
+  assert.deepEqual(await one.p.evaluate(() => [document.documentElement.lang, document.title, localStorage.getItem('chess-gui-game'), localStorage.getItem('chess-gui-gioco')]), ['it', 'Hess', 'shogi', null]);
   assert.ok(await card(one.p, 'shogi').evaluate(e => e === document.activeElement), 'the old key chose the game in focus');
   await one.close(); // straight away: WebKit writes localStorage late, page.json does not lose it
   const { p } = await launch(t, { dir: one.dir });

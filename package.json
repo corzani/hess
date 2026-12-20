@@ -14,7 +14,7 @@
     "dev": "node host/node/main.ts --dev",
     "test": "node --test --test-force-exit --test-timeout=60000 'test/*.test.ts'",
     "check": "svelte-check --tsconfig ./tsconfig.json && tsc --noEmit && tsc --noEmit -p test",
-    "app": "release/chess-gui",
+    "app": "release/hess",
     "dist": "scripts/build.sh",
     "pin": "node scripts/pin.ts",
     "test:e2e": "node --test --test-force-exit --test-timeout=90000 --test-concurrency=2 'test/e2e/*.test.ts'",
