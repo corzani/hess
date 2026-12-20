@@ -1,6 +1,6 @@
-# Analysis Board
+# Hess
 
-A light desktop app (Tauri: about 3 MB to download, 7 MB installed) that also runs in the browser. What it must do and why: [SPEC.md](SPEC.md).
+A chess analysis board with several engines (also xiangqi, shogi, draughts and many variants): a light desktop app (Tauri: about 3 MB to download, 7 MB installed) that also runs in the browser. What it must do and why: [SPEC.md](SPEC.md).
 
     npm install
     npm run dist                     # builds the app in release/ (needs Podman): program, .deb and .rpm
@@ -40,7 +40,7 @@ A light desktop app (Tauri: about 3 MB to download, 7 MB installed) that also ru
     npm run test:e2e         # the real window, on the app already built in release/ (Linux; needs mutter and WebKitWebDriver)
     npm run test:all         # types + everything
     npm run test:coverage    # which lines stay uncovered
-    CHESS_APP=/path/chess-gui npm run test:e2e   # on another executable
+    CHESS_APP=/path/hess npm run test:e2e   # on another executable
     scripts/build.sh cargo test                  # the Rust part
     scripts/build.sh cargo test -- --ignored     # the only one that goes online: a real download from GitHub
 

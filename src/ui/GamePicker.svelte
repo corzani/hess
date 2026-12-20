@@ -4,7 +4,7 @@
   import { lastGame, lastVariant, s } from '../lib/session.svelte';
   import { dragBar } from '../lib/winbar';
   import WinButtons from './WinButtons.svelte';
-  import { LANGS, getLang, t, tx } from '../../shared/i18n';
+  import { APP_NAME, LANGS, getLang, t, tx } from '../../shared/i18n';
   import { chooseLang } from '../lang';
 
   const titleBar = window.engineBridge?.bar;
@@ -35,7 +35,7 @@
 
 <svelte:window onkeydown={e => { if (e.key === 'Escape' && picked) back(); }} />
 <div class="picker" class:titled={titleBar}>
-  {#if titleBar}<header use:dragBar={titleBar}><span class="app">{t('ANALYSIS_BOARD')}</span><WinButtons /></header>{/if}
+  {#if titleBar}<header use:dragBar={titleBar}><span class="app">{APP_NAME}</span><WinButtons /></header>{/if}
   <main>
     {#if picked}
       {@const g = picked}

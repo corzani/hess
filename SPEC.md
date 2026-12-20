@@ -5,6 +5,8 @@ Update this file when a decision changes.
 
 ## Goal
 
+- The app is called **Hess** (December 2026; before, «Analysis Board»): title, window, packages and program (`hess`). The data folder (`~/.config/chess-gui`) and the saved keys keep their names, so nothing is lost.
+
 A chess analysis GUI better than the existing ones, built by looking at what engines (Stockfish and the others) really write and at what people analysing need.
 
 ## Language
