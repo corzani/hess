@@ -23,6 +23,10 @@ test('at startup the game is chosen: chess, xiangqi, shogi and draughts, and no 
   await p.keyboard.press('Enter');
   await p.getByText('Chess: which variant?').waitFor();
   assert.deepEqual((await p.locator('.picker [data-variant] .name').allInnerTexts()).slice(0, 2), ['Standard', 'Fischer Random']);
+  // The variants are in groups with a heading, and every row has the same size.
+  assert.deepEqual(await p.locator('.picker .variants h2').allInnerTexts(), ['CLASSIC', 'POPULAR VARIANTS', 'MORE VARIANTS']);
+  const sizes = await p.evaluate(() => [...document.querySelectorAll('.picker [data-variant]')].map(e => { const r = e.getBoundingClientRect(); return `${Math.round(r.width)}x${Math.round(r.height)}`; }));
+  assert.deepEqual([...new Set(sizes)].length, 1, `rows of different sizes: ${[...new Set(sizes)].join(', ')}`);
   await p.keyboard.press('Escape'); await p.getByText('What are you playing?').waitFor();
   assert.ok(await card(p, 'chess').evaluate(e => e === document.activeElement), 'going back, the focus is on chess');
   await p.keyboard.press('Enter'); await p.getByText('Chess: which variant?').waitFor();
@@ -351,6 +355,16 @@ test('chess variants: chosen at startup, crazyhouse with pieces in hand dropped 
   await p.locator('.picker [data-variant="3check"]').click(); await p.locator('.boardrow').waitFor();
   await p.locator('.names', { hasText: 'Checks needed to win: White 3 · Black 3' }).waitFor();
   await verdict(p).getByText('No engine installed for Three-check').waitFor();
+});
+
+test('a Fairy-Stockfish variant chosen from the chess card loads its rules first', opt, async t => {
+  // A fresh start: nothing has loaded ffish yet, and chess itself does not need it.
+  const { p } = await launch(t, { game: false });
+  await card(p, 'chess').click(); await p.getByText('Chess: which variant?').waitFor();
+  await p.locator('.picker [data-variant="5check"]').click();
+  await p.locator('.boardrow').waitFor();
+  assert.equal(await p.locator('.picker .bad').count(), 0);
+  assert.equal(await p.locator('cg-board piece').count(), 32);
 });
 
 test('big chess and Seirawan: board of the right size, compound pieces, incoming piece chosen in the dialog', opt, async t => {

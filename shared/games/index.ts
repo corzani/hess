@@ -17,10 +17,24 @@ export interface VariantDef {
   blurb: string;
   /** picture on the card */
   icon: string;
+  /** heading the variant is listed under, when a game has several groups */
+  group: VariantGroup;
   /** position of a new game; absent = the game's own */
   start?: () => string;
   /** the variant is a game of its own (other rules): choosing it opens that game */
   game?: GameId;
+}
+
+export type VariantGroup = 'VARIANTS_CLASSIC' | 'VARIANTS_POPULAR' | 'VARIANTS_MORE';
+
+/** The variants in their groups, in order of first appearance: the picker shows one heading per group. */
+export function variantGroups(vs: readonly VariantDef[]): { group: VariantGroup; variants: VariantDef[] }[] {
+  const out: { group: VariantGroup; variants: VariantDef[] }[] = [];
+  for (const v of vs) {
+    const g = out.find(o => o.group === v.group);
+    if (g) g.variants.push(v); else out.push({ group: v.group, variants: [v] });
+  }
+  return out;
 }
 
 export interface GameDef {
@@ -66,7 +80,7 @@ const LICHESS_DEFS: { id: LichessId; name: string; blurb: string; icon: string; 
 
 /** The Fairy-Stockfish variants of a family, as cards among the variants of its game. */
 const familyOf = (family: FairyDef['family']): VariantDef[] =>
-  FAIRY.filter(v => v.family === family).map(v => ({ id: v.id, name: v.name, blurb: v.blurb, icon: v.icon, game: v.id }));
+  FAIRY.filter(v => v.family === family).map(v => ({ id: v.id, name: v.name, blurb: v.blurb, icon: v.icon, group: 'VARIANTS_MORE', game: v.id }));
 function fairyGame(v: FairyDef): GameDef {
   return {
     id: v.id as GameId, name: v.name, blurb: v.blurb, rules: fairyRules(v), sides: { white: 'WHITE', black: 'BLACK' }, maia: false, worth: false, ffish: true,
@@ -79,9 +93,9 @@ const withoutParent = ({ parent: _, ...g }: GameDef): GameDef => g;
 export const GAMES: GameDef[] = [
   { id: 'chess', name: 'CHESS', blurb: 'ANALYSIS_WITH_SEVERAL_ENGINES_GAMES', rules: chess, sides: { white: 'WHITE', black: 'BLACK' }, maia: true, worth: true, size: { files: 8, ranks: 8 },
     variants: [
-      { id: 'standard', name: 'STANDARD', blurb: 'USUAL_RULES', icon: '♞' },
-      { id: '960', name: 'Fischer Random', blurb: 'CHESS960_PIECES_OF_FIRST_RANK', icon: '🎲', start: () => chess960Start(random960()) },
-      ...LICHESS_DEFS.map(v => ({ id: v.id, name: v.name, blurb: v.blurb, icon: v.icon, game: v.id })),
+      { id: 'standard', name: 'STANDARD', blurb: 'USUAL_RULES', icon: '♞', group: 'VARIANTS_CLASSIC' },
+      { id: '960', name: 'Fischer Random', blurb: 'CHESS960_PIECES_OF_FIRST_RANK', icon: '⚄', group: 'VARIANTS_CLASSIC', start: () => chess960Start(random960()) },
+      ...LICHESS_DEFS.map((v): VariantDef => ({ id: v.id, name: v.name, blurb: v.blurb, icon: v.icon, group: 'VARIANTS_POPULAR', game: v.id })),
       ...familyOf('chess'),
     ] },
   { ...withoutParent(fairyGame(must(FAIRY.find(v => v.id === 'capablanca'), 'capablanca'))), card: { name: 'BIG_CHESS', blurb: 'N10_8_9_9_AND', icon: '♜' },

@@ -56,7 +56,7 @@ A chess analysis GUI better than the existing ones, built by looking at what eng
 ## Games
 
 - At startup a window asks **what are you playing**: Chess, Big chess, Xiangqi, Shogi, Draughts. Last time's game already has the focus (Enter is enough). Before the choice no engine works.
-- **First the game, then the variant**: a game with variants (for now chess: Standard, Fischer Random…) asks «which variant?» in a second step, with «Back» (also Esc); the last variant chosen has the focus. Games without variants open straight away. Each variant has its own saved game (preferences stay per game). Italian draughts will go there too.
+- **First the game, then the variant**: a game with variants (for now chess: Standard, Fischer Random…) asks «which variant?» in a second step, with «Back» (also Esc); the last variant chosen has the focus. Games without variants open straight away. The variants are listed in equal rows under headings: «Classic» (Standard, Fischer Random), «Popular variants» (the seven also played on Lichess; Lichess did not invent them, so its name is not used as a heading) and «More variants»; pictures are plain symbols, not colour emoji. Each variant has its own saved game (preferences stay per game). Italian draughts will go there too.
 - You change game whenever you like with the four-squares button at the top («Change game»): engines stop, and coming back you find your game again.
 - Each game has its own game and preferences (chess keeps the earlier ones).
 - The chess code is behind a common interface (`Rules` in `shared/games/`): rules, notation, game end, format. Xiangqi and shogi get another implementation, not another app.

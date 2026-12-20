@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chess, chess960Number } from '../shared/games/chess.ts';
-import { GAMES, gameDef, isGame, rulesFor, variantOf } from '../shared/games/index.ts';
+import { GAMES, gameDef, isGame, rulesFor, variantGroups, variantOf } from '../shared/games/index.ts';
 import { START } from './support/util.ts';
 
 test('list of games: chess, xiangqi, shogi and draughts, all with their rules', () => {
@@ -78,4 +78,20 @@ test('variants: chess has Standard, Fischer Random (starting from one of the 960
   const fr = variantOf('chess', '960')!;
   for (let i = 0; i < 50; i++) { const n = chess960Number(fr.start!()); assert.ok(n !== null && n !== 518, String(n)); }
   for (const g of ['xiangqi', 'shogi', 'draughts'] as const) assert.equal(variantOf(g, '960'), null);
+});
+
+test('variant picker: chess variants in three groups, in order; Big chess has only one', () => {
+  const groups = variantGroups(gameDef('chess').variants ?? []);
+  assert.deepEqual(groups.map(g => g.group), ['VARIANTS_CLASSIC', 'VARIANTS_POPULAR', 'VARIANTS_MORE']);
+  assert.deepEqual(groups[0]?.variants.map(v => v.id), ['standard', '960']);
+  assert.equal(groups.flatMap(g => g.variants).length, gameDef('chess').variants?.length, 'no variant lost');
+  assert.deepEqual(variantGroups(gameDef('capablanca').variants ?? []).map(g => g.group), ['VARIANTS_MORE']);
+  assert.deepEqual(variantGroups([]), []);
+});
+
+test('game and variant pictures are plain symbols, not colour emoji', () => {
+  const icons = GAMES.flatMap(g => [...(g.card ? [g.card.icon] : []), ...(g.variants ?? []).map(v => v.icon)]);
+  // An emoji-capable symbol is fine only with the text-style selector (U+FE0E) after it.
+  const emoji = icons.filter(i => /\p{Emoji_Presentation}/u.test(i) || /\p{Extended_Pictographic}(?!\uFE0E)/u.test(i));
+  assert.deepEqual(emoji, []);
 });

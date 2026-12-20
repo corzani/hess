@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { gameDef, TOP_GAMES, type GameDef, type GameId, type VariantDef } from '../../shared/games';
+  import { gameDef, TOP_GAMES, variantGroups, type GameDef, type GameId, type VariantDef } from '../../shared/games';
   import { loadFfish } from '../lib/ffish';
   import { lastGame, lastVariant, s } from '../lib/session.svelte';
   import { dragBar } from '../lib/winbar';
@@ -22,11 +22,12 @@
     if (g.variants && !v) { picked = g; return; }
     failed = '';
     try {
-      if (g.ffish) { loading = g.id; await loadFfish(); }
+      // The variant's own game counts: five-check under chess needs ffish even though chess does not.
+      if (g.ffish || (v?.game && gameDef(v.game).ffish)) { loading = g.id; await loadFfish(); }
       // A variant with its own rules is a game of its own; the others (Fischer Random) are just a different start.
       if (v?.game) s.choose(v.game, undefined, { family: g.id, variant: v.id });
       else s.choose(g.id, v?.id);
-    } catch (e) { failed = t('CANNOT_LOAD_RULES_OF_GAME', { game: tx(g.name), error: (e as Error).message }); }
+    } catch (e) { failed = t('CANNOT_LOAD_RULES_OF_GAME', { game: tx(v?.name ?? g.name), error: (e as Error).message }); }
     finally { loading = null; }
   }
   const back = () => { const g = picked; picked = null; queueMicrotask(() => document.querySelector<HTMLElement>(`.picker [data-game="${g?.id}"]`)?.focus()); };
@@ -40,17 +41,25 @@
       {@const g = picked}
       {@const lastV = lastVariant(g.id)}
       <h1>{t('GAME_WHICH_VARIANT', { game: tx(g.card?.name ?? g.name) })}</h1>
-      <ul class="variants">
-        {#each g.variants ?? [] as v (v.id)}
-          <li>
-            <button class="game" data-variant={v.id} class:last={v.id === lastV} disabled={!!loading} onclick={() => open(g, v)} use:focus={v.id === lastV}>
-              <span class="icon" aria-hidden="true">{v.icon}</span>
-              <span class="name">{tx(v.name)}</span>
-              <span class="blurb">{tx(v.blurb)}</span>
-            </button>
-          </li>
+      {@const groups = variantGroups(g.variants ?? [])}
+      <div class="variants">
+        {#each groups as grp (grp.group)}
+          <section aria-label={t(grp.group)}>
+            {#if groups.length > 1}<h2>{t(grp.group)}</h2>{/if}
+            <ul>
+              {#each grp.variants as v (v.id)}
+                <li>
+                  <button class="variant" data-variant={v.id} class:last={v.id === lastV} disabled={!!loading} title={tx(v.blurb)} onclick={() => open(g, v)} use:focus={v.id === lastV}>
+                    <span class="icon" aria-hidden="true">{v.icon}</span>
+                    <span class="name">{tx(v.name)}</span>
+                    <span class="blurb">{tx(v.blurb)}</span>
+                  </button>
+                </li>
+              {/each}
+            </ul>
+          </section>
         {/each}
-      </ul>
+      </div>
       <button class="quiet" onclick={back}>← {t('BACK')}</button>
     {:else}
     <h1>{t('WHAT_ARE_YOU_PLAYING')}</h1>
@@ -85,10 +94,19 @@
   .game.last:not(:disabled) { border-color: var(--accent); }
   .game:disabled { cursor: default; opacity: .6; }
   .icon { font-size: 64px; line-height: 1.1; }
-  /* There are many variants: smaller cards, on several rows. */
-  .variants { max-width: 1000px; }
-  .variants .game { width: 180px; min-height: 160px; padding: 14px 12px; }
-  .variants .icon { font-size: 42px; }
+  /* There are many variants: a grid of equal rows (icon, name, two lines of description), grouped under headings. */
+  .variants { width: min(1080px, 100%); display: grid; gap: 22px; }
+  h2 { margin: 0 0 8px; font-size: 13px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--ink2); }
+  .variants ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 8px; }
+  .variant { width: 100%; height: 76px; display: grid; grid-template-columns: 44px 1fr; grid-template-rows: auto 1fr; column-gap: 12px; align-items: start;
+    padding: 10px 12px; text-align: left; border-radius: 8px; }
+  .variant .icon { grid-row: 1 / 3; align-self: center; justify-self: center; font-size: 30px; line-height: 1; }
+  .variant .name { font-size: 15px; }
+  .variant .blurb { font-size: 12.5px; line-height: 1.3; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+  .variant:not(:disabled):hover { border-color: var(--accent); background: var(--accent-wash); }
+  .variant:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .variant.last:not(:disabled) { border-color: var(--accent); }
+  .variant:disabled { cursor: default; opacity: .6; }
   .name { font-size: 18px; font-weight: 650; }
   .blurb { color: var(--ink2); font-size: 13px; }
   .muted { color: var(--ink2); margin: 0; } .lang select { margin-left: 6px; color: var(--ink); } .bad { color: var(--bad); margin: 0; }
