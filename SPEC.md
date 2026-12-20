@@ -20,7 +20,7 @@ A chess analysis GUI better than the existing ones, built by looking at what eng
 - **Electron was removed** (December 2026): code, packages, build and tests. It must not come back. The project was then reorganised as a single project (no longer a "main" part and a `tauri/` folder).
 - It also runs in the browser (`npm start`, http://localhost:5180): same code, Node server with WebSocket.
 - The chess code is one, in TypeScript (`src/`, `shared/`, `core/`). Only what talks to the computer changes: `host/node` for the browser, `host/tauri` for the app. Rust does files, downloads, processes and the window; it knows nothing about chess. Do not rewrite the chess libraries in Rust.
-- Linux tested (Fedora). Windows (10 and 11) and macOS: allowed for in the code, **built by GitHub Actions** (December 2026; macOS universal `.dmg`, Windows `.exe` installer and `.msi`, unsigned), never tried by hand. The same workflow runs all the tests on Linux; a tag `v*` makes a draft release.
+- Linux tested (Fedora). Windows (10 and 11) and macOS: allowed for in the code, **built by GitHub Actions** (December 2026; macOS universal `.dmg`, Windows `.exe` installer and `.msi`, unsigned), never tried by hand. The same workflow runs all the tests on Linux. **Branches**: on `master` only the tests; on `release` tests, packages and the release itself, with the minor version raised by one at every release (0.1.0 → 0.2.0), committed on `release` with its tag.
 - GPL-3.0 licence (chessground and chessops are GPL).
 
 ## Engines
