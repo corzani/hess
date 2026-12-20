@@ -1,6 +1,6 @@
 import { isNonEmpty, type NonEmpty } from '../shared/fp.ts';
 import type { Dialect } from '../shared/games/dialect.ts';
-import { AuxEngine } from './aux.ts';
+import { AuxEngine } from './auxengine.ts';
 import { ENGINES } from './catalog.ts';
 import type { Entry } from './registry.ts';
 import type { UciProcess } from '#host/process.ts';

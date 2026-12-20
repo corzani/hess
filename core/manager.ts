@@ -3,7 +3,7 @@ import { basename, dirname, join } from 'node:path';
 import type { ClientMsg, ManagerState, ManagerTask, OptionDef, TaskPhase } from '../shared/types.ts';
 import { parseOption } from '../shared/uci.ts';
 import TESTED from './tested.json' with { type: 'json' };
-import { staticEval } from './aux.ts';
+import { staticEval } from './auxengine.ts';
 import type { Dialect } from '../shared/games/dialect.ts';
 import type { GameId } from '../shared/games/types.ts';
 import { rulesReady } from './games.ts';

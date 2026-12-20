@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { AuxEngine, Cancelled } from '../core/aux.ts';
+import { AuxEngine, Cancelled } from '../core/auxengine.ts';
 import { Manager } from '../core/manager.ts';
 import { Registry } from '../core/registry.ts';
 import { openSession } from '../core/session.ts';

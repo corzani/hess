@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { AuxEngine } from '../core/aux.ts';
+import { AuxEngine } from '../core/auxengine.ts';
 import { START } from './support/util.ts';
 import { posOf } from '../shared/games/chess.ts';
 import { explain, vital, worths } from '../src/lib/worth.ts';

@@ -4,7 +4,7 @@ import { GAMES, type GameId } from '../shared/games/index.ts';
 import type { ClientMsg, ServerMsg } from '../shared/types.ts';
 import { replay, rulesReady } from './games.ts';
 import { AnalysisEngine } from './engine.ts';
-import { AuxEngine, Cancelled } from './aux.ts';
+import { AuxEngine, Cancelled } from './auxengine.ts';
 import { Humans } from './human.ts';
 import { entryOptions, type Manager } from './manager.ts';
 import { EngineOpponent, pickHuman, strengthOf } from './opponent.ts';
