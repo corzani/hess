@@ -79,6 +79,9 @@ export const IT: Record<Key, string> = {
   // GamePicker
   CANNOT_LOAD_RULES_OF_GAME: 'Non riesco a caricare le regole di {game}: {error}',
   ANALYSIS_BOARD: 'Scacchiera di analisi',
+  VARIANTS_CLASSIC: 'Classici',
+  VARIANTS_POPULAR: 'Varianti più giocate',
+  VARIANTS_MORE: 'Altre varianti',
   GAME_WHICH_VARIANT: '{game}: quale variante?',
   WHAT_ARE_YOU_PLAYING: 'A che cosa giochi?',
   YOU_CAN_CHANGE_IT_WHENEVER: 'Lo puoi cambiare quando vuoi con il pulsante a quattro quadrati, in alto.',

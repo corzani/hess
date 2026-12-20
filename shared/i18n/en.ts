@@ -77,6 +77,9 @@ export const EN = {
   // GamePicker
   CANNOT_LOAD_RULES_OF_GAME: 'Cannot load the rules of {game}: {error}',
   ANALYSIS_BOARD: 'Analysis Board',
+  VARIANTS_CLASSIC: 'Classic',
+  VARIANTS_POPULAR: 'Popular variants',
+  VARIANTS_MORE: 'More variants',
   GAME_WHICH_VARIANT: '{game}: which variant?',
   WHAT_ARE_YOU_PLAYING: 'What are you playing?',
   YOU_CAN_CHANGE_IT_WHENEVER: 'You can change it whenever you like with the four-squares button at the top.',
