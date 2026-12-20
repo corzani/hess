@@ -13,3 +13,15 @@ test('the app is called Hess everywhere: page, window, packages and program; the
   assert.match(read('src-tauri/src/main.rs'), new RegExp(`\\.title\\("${APP_NAME}"\\)`));
   assert.match(read('src-tauri/src/main.rs'), /config_dir\(\)\?\.join\("chess-gui"\)/, 'renaming it would lose the user\'s engines and games');
 });
+
+test('the icon: every file the packages use exists, PNGs at their stated size, drawn from icon.svg', () => {
+  const conf = JSON.parse(read('src-tauri/tauri.conf.json'));
+  for (const f of conf.bundle.icon as string[]) {
+    const b = readFileSync(new URL('../src-tauri/' + f, import.meta.url));
+    if (f.endsWith('.png')) {
+      const [w, h] = [b.readUInt32BE(16), b.readUInt32BE(20)], m = /(\d+)x(\d+)/.exec(f);
+      assert.deepEqual([w, h], m ? [Number(m[1]), Number(m[2])] : [512, 512], f);
+    } else assert.ok(b.length > 1000, f);
+  }
+  assert.match(read('src-tauri/icons/icon.svg'), /<svg[^>]+viewBox="0 0 1024 1024"/);
+});
