@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Hess
+Comment=Analysis board with several engines: chess, variants, xiangqi, shogi, draughts
+Exec=hess
+Icon=io.github.corzani.Hess
+Terminal=false
+Categories=Game;BoardGame;
+Keywords=chess;stockfish;analysis;xiangqi;shogi;draughts;
