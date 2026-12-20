@@ -1,11 +1,11 @@
-# Tests on every push and pull request; builds for Linux, macOS and Windows.
-# A tag v* (e.g. v0.2.0) also makes a draft release with the packages attached.
+# On main/master and pull requests: only the tests (the Linux program is built for the tests on the real app).
+# On the release branch: the tests, the packages for Linux, macOS and Windows, and then the release itself:
+# the minor version goes up by one (0.1.0 → 0.2.0), committed on release with its tag v0.2.0, and published with the packages.
 name: CI
 
 on:
   push:
-    branches: [main, master]
-    tags: ['v*']
+    branches: [main, master, release]
   pull_request:
   workflow_dispatch:
 
@@ -14,7 +14,8 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # A release half done must not be cut short by the next push.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/release' }}
 
 env:
   NODE_VERSION: '24'
@@ -22,6 +23,32 @@ env:
   LINUX_DEPS: libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libxdo-dev rpm
 
 jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-24.04
+    outputs:
+      release: ${{ steps.plan.outputs.release }}
+      version: ${{ steps.plan.outputs.version }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '${{ env.NODE_VERSION }}' }
+      - id: plan
+        env:
+          LINUX: '{"name":"Linux","os":"ubuntu-22.04","args":"--bundles deb,rpm","out":"src-tauri/target/release/chess-gui\nsrc-tauri/target/release/bundle/deb/*.deb\nsrc-tauri/target/release/bundle/rpm/*.rpm"}'
+          MACOS: '{"name":"macOS","os":"macos-latest","args":"--target universal-apple-darwin --bundles app,dmg","out":"src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg"}'
+          WINDOWS: '{"name":"Windows","os":"windows-latest","args":"--bundles nsis,msi","out":"src-tauri/target/release/bundle/nsis/*.exe\nsrc-tauri/target/release/bundle/msi/*.msi"}'
+        run: |
+          if [ "$GITHUB_REF" = refs/heads/release ] && [ "$GITHUB_EVENT_NAME" = push ]; then
+            echo "release=true" >> "$GITHUB_OUTPUT"
+            echo "version=$(node scripts/version.ts next)" >> "$GITHUB_OUTPUT"
+            echo "matrix={\"include\":[$LINUX,$MACOS,$WINDOWS]}" >> "$GITHUB_OUTPUT"
+          else
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            echo "matrix={\"include\":[$LINUX]}" >> "$GITHUB_OUTPUT"
+          fi
+
   test:
     name: Type check and tests
     runs-on: ubuntu-24.04
@@ -63,27 +90,10 @@ jobs:
 
   build:
     name: Build ${{ matrix.name }}
+    needs: plan
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - name: Linux
-            os: ubuntu-22.04
-            args: --bundles deb,rpm
-            out: |
-              src-tauri/target/release/chess-gui
-              src-tauri/target/release/bundle/deb/*.deb
-              src-tauri/target/release/bundle/rpm/*.rpm
-          - name: macOS
-            os: macos-latest
-            args: --target universal-apple-darwin --bundles app,dmg
-            out: src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
-          - name: Windows
-            os: windows-latest
-            args: --bundles nsis,msi
-            out: |
-              src-tauri/target/release/bundle/nsis/*.exe
-              src-tauri/target/release/bundle/msi/*.msi
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -101,6 +111,10 @@ jobs:
             src-tauri/target
           key: rust-build-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
       - run: npm ci --no-audit --no-fund
+      - name: Version of the release
+        if: needs.plan.outputs.version != ''
+        shell: bash
+        run: node scripts/version.ts set "${{ needs.plan.outputs.version }}"
       - run: npx vite build
       - run: npx tauri build ${{ matrix.args }}
       - uses: actions/upload-artifact@v4
@@ -128,19 +142,33 @@ jobs:
           CHESS_APP="$PWD/app/chess-gui" npm run test:e2e
 
   release:
-    name: Draft release
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [test, rust, build, e2e]
+    name: Release
+    if: needs.plan.outputs.release == 'true'
+    needs: [plan, test, rust, build, e2e]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '${{ env.NODE_VERSION }}' }
+      # A push made with the workflow's own token does not start the workflow again: no loop.
+      - name: Commit the version and tag it
+        run: |
+          node scripts/version.ts set "$VERSION"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -qam "Release v$VERSION"
+          git tag "v$VERSION"
+          git push origin HEAD:refs/heads/release "v$VERSION"
       - uses: actions/download-artifact@v4
         with: { path: out, pattern: chess-gui-*, merge-multiple: true }
-      - name: Draft release with the packages
+      - name: Publish the release with the packages
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
-          chmod +x out/chess-gui && tar czf chess-gui-linux-x86_64.tar.gz -C out chess-gui && rm out/chess-gui
-          # The package names have spaces ("Analysis Board_0.1.0_amd64.deb"): the list goes through -print0.
-          find out -type f -print0 | xargs -0 gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --generate-notes \
-            --title "$GITHUB_REF_NAME" chess-gui-linux-x86_64.tar.gz
+          chmod +x out/chess-gui && tar czf "chess-gui_${VERSION}_linux_x86_64.tar.gz" -C out chess-gui && rm out/chess-gui
+          # The package names have spaces ("Analysis Board_0.2.0_amd64.deb"): the list goes through -print0.
+          find out -type f -print0 | xargs -0 gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --generate-notes \
+            --title "v$VERSION" "chess-gui_${VERSION}_linux_x86_64.tar.gz"
