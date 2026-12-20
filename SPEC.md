@@ -14,7 +14,6 @@ A chess analysis GUI better than the existing ones, built by looking at what eng
 - **English everywhere by default** (December 2026): interface, code, comments, test names, data file names, README and this file. Italian can be chosen on the start page («Language»), and the choice is kept.
 - Texts have **UPPERCASE codes** (`t('MANAGE_ENGINES')`), with one dictionary per language (`shared/i18n/en.ts`, `it.ts`); no keys made of English sentences. A missing translation is a type error.
 - Files and keys that used to have Italian names (`motori.json` → `engines.json`, `versioni.json` → `releases.json`, `*.rotto` → `*.broken`, browser keys `chess-gui-gioco`/`-variante-…`/`-gioca` → `chess-gui-game`/`-variant-…`/`-play`, `pronto/` → `release/`) are read and moved: nothing the user had is lost.
-- Claude replies to the user in Italian (see CLAUDE.md).
 
 ## Platform
 
