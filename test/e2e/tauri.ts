@@ -164,7 +164,7 @@ const display = () => (screen ??= (async () => {
 process.on('exit', () => stop(mutter));
 for (const s of ['SIGTERM', 'SIGINT'] as const) process.once(s, () => process.exit(1));
 
-const procs = (dir: string) => readdirSync('/proc').filter(p => /^\d+$/.test(p)).map(Number).filter(p => { try { return readFileSync(`/proc/${p}/comm`, 'utf8').trim() === 'chess-gui' && readFileSync(`/proc/${p}/environ`, 'utf8').split('\0').includes('CHESS_DATA=' + dir); } catch { return false; } });
+const procs = (dir: string) => readdirSync('/proc').filter(p => /^\d+$/.test(p)).map(Number).filter(p => { try { return readFileSync(`/proc/${p}/comm`, 'utf8').trim() === 'hess' && readFileSync(`/proc/${p}/environ`, 'utf8').split('\0').includes('CHESS_DATA=' + dir); } catch { return false; } });
 
 export interface App {
   p: Page; dir: string; log: string; close(): Promise<void>;
