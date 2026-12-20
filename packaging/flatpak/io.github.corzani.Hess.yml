@@ -1,0 +1,35 @@
+# Flatpak of Hess. The program is the one the CI builds for Linux (Ubuntu 22.04): copied here as ./hess before
+# flatpak-builder runs, it finds its libraries (WebKitGTK 4.1, GTK 3) in the GNOME runtime.
+app-id: io.github.corzani.Hess
+runtime: org.gnome.Platform
+runtime-version: '51'
+sdk: org.gnome.Sdk
+command: hess
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # engines, nets and tablebases are downloaded from GitHub and Lichess
+  - --share=network
+  # «Add from file»: engines the user already has (read only)
+  - --filesystem=home:ro
+  # only one window: tauri-plugin-single-instance owns <identifier>.SingleInstance on the session bus
+  - --own-name=it.chessgui.app.*
+modules:
+  - name: hess
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 hess /app/bin/hess
+      - install -Dm644 io.github.corzani.Hess.desktop /app/share/applications/io.github.corzani.Hess.desktop
+      - install -Dm644 io.github.corzani.Hess.metainfo.xml /app/share/metainfo/io.github.corzani.Hess.metainfo.xml
+      - install -Dm644 icon.png /app/share/icons/hicolor/512x512/apps/io.github.corzani.Hess.png
+    sources:
+      - type: file
+        path: hess
+      - type: file
+        path: io.github.corzani.Hess.desktop
+      - type: file
+        path: io.github.corzani.Hess.metainfo.xml
+      - type: file
+        path: ../../src-tauri/icons/icon.png
