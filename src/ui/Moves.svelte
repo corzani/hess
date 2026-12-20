@@ -44,7 +44,8 @@
 </div>
 
 <style>
-  .moves { overflow-y: auto; flex: 1; min-height: 0; padding: 10px 14px; display: grid; grid-template-columns: 1fr 1fr; gap: 2px 6px; align-content: start; align-items: start; }
+  .moves { overflow-y: auto; flex: 1; min-height: 0; padding: 10px 14px; display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: max-content; gap: 2px 6px; align-content: start; align-items: start; }
+  /* max-content: with a long, scrolling list WebKit squeezes 'auto' rows to a few pixels and the moves overlap. */
   /* White on the left, Black on the right; variations take the whole row. */
   .moves > .mv { grid-column: 1; text-align: left; margin: 0; padding: 3px 6px; } .moves > .mv.black { grid-column: 2; } .moves > .mv .no { display: inline-block; min-width: 26px; }
   .moves > .var { grid-column: 1 / -1; padding: 2px 0 4px 10px; border-left: 2px solid var(--line); margin-left: 6px; line-height: 1.7; } .moves > p { grid-column: 1 / -1; }
