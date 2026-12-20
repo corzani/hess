@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, mkdirSync, readFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FILES, current, nextMinor, setVersion } from '../scripts/version.ts';
@@ -40,4 +40,15 @@ test('a file whose layout changed stops the release instead of being skipped, an
   assert.throws(() => setVersion(d, '9.9.0'), /tauri.conf.json: expected one version, found 0/);
   assert.equal(current(d), current(root), 'package.json kept its version');
   assert.throws(() => setVersion(d, 'nine'), /not a version/);
+});
+
+test('files checked out with Windows line ends (CRLF): the version is found and the line ends stay', () => {
+  const d = copy();
+  for (const f of Object.keys(FILES)) writeFileSync(join(d, f), readFileSync(join(d, f), 'utf8').replace(/\n/g, '\r\n'));
+  setVersion(d, '7.3.0');
+  assert.equal(current(d), '7.3.0');
+  for (const f of Object.keys(FILES)) {
+    const t = readFileSync(join(d, f), 'utf8');
+    assert.ok(t.includes('7.3.0') && !/[^\r]\n/.test(t), f);
+  }
 });

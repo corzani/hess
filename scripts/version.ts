@@ -44,7 +44,12 @@ export const current = (root: string) => (JSON.parse(readFileSync(join(root, 'pa
 export function setVersion(root: string, v: string) {
   if (!SEMVER.test(v)) throw new Error(`not a version: ${v}`);
   // All read and changed first: either every file gets the version or none does.
-  const out = Object.entries(FILES).map(([f, put]) => [f, put(readFileSync(join(root, f), 'utf8'), v)] as const);
+  // On Windows git may check files out with CRLF line ends: the patterns see LF, and the file keeps its own.
+  const out = Object.entries(FILES).map(([f, put]) => {
+    const text = readFileSync(join(root, f), 'utf8'), crlf = text.includes('\r\n');
+    const next = put(crlf ? text.replace(/\r\n/g, '\n') : text, v);
+    return [f, crlf ? next.replace(/\n/g, '\r\n') : next] as const;
+  });
   for (const [f, text] of out) writeFileSync(join(root, f), text);
 }
 
