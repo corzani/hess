@@ -214,6 +214,10 @@ export async function launchTauri(t: TestContext, bin: string, dir: string, log:
       const [iw, ih] = await d.js(() => [innerWidth, innerHeight]), r = await d.call('GET', '/window/rect');
       await d.call('POST', '/window/rect', { width: r.width + w - iw, height: r.height + h - ih });
       await d.until(`window ${w}×${h}`, () => d.js((x: number, y: number) => innerWidth === x && innerHeight === y, w, h));
+      // On a slow machine (no graphics card) the board redraws itself a little later: wait until it fills its frame.
+      await d.until('board redrawn at the new size', () => d.js(() => [...document.querySelectorAll('cg-container')].every(c => {
+        const box = c.parentElement?.getBoundingClientRect(); return !box || Math.abs(c.getBoundingClientRect().width - box.width) <= 1;
+      })));
     },
     async pick(file) { writeFileSync(join(dir, 'picked'), file); },
     data: () => JSON.parse(readFileSync(join(dir, 'engines.json'), 'utf8')),

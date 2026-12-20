@@ -31,7 +31,7 @@ A light desktop app (Tauri: about 3 MB to download, 7 MB installed) that also ru
 - `vite build` makes `dist/app`, the app; `vite build --mode browser` (`npm run build`) makes `dist/web`, the browser page.
 - Rust knows nothing about chess. The page cannot write outside the data folder, download from sites outside the catalogue, or start programs the user has not installed or chosen.
 - The title bar is in the page (`src/lib/winbar.ts`, `src/ui/WinButtons.svelte`). On Linux GTK it keeps shadow and borders (`hide_titlebar` in `main.rs`); on macOS the system buttons stay.
-- On Linux it needs WebKitGTK 4.1. Windows and macOS: the code allows for them, but they must be built on those systems and have never been tested.
+- On Linux it needs WebKitGTK 4.1. Windows and macOS: built by GitHub Actions (below), never tried by hand. The packages are not signed: Windows SmartScreen and macOS Gatekeeper warn the first time (on macOS: right click → Open).
 - The build cache is in `~/.cache/chess-gui-tauri` and can grow to a few GB: it can be deleted.
 
 ## Tests
@@ -48,6 +48,7 @@ A light desktop app (Tauri: about 3 MB to download, 7 MB installed) that also ru
 - Almost all use `test/support/fake-uci.mjs`, a deterministic fake engine that can be made to crash, stay silent or insist.
   `aux.test.ts`, `engine.test.ts` and the last one of `human.test.ts` use the real binaries in `engines/`, and are skipped if they are missing.
 - `test/fixtures/` holds output recorded from real engines.
+- On GitHub (`.github/workflows/ci.yml`), at every push and pull request: type check and `npm test` (with the pinned Stockfish 19, checked against its SHA-256), the Rust tests, the builds for Linux (Ubuntu 22.04: program, `.deb`, `.rpm`), macOS (universal `.dmg`) and Windows (`.exe` installer and `.msi`), then `npm run test:e2e` on the Linux build in Ubuntu 24.04. A tag `v*` (`git tag v0.2.0 && git push --tags`) also makes a draft release with all the packages.
 - The test window lives in an invisible compositor. `CHESS_DATA=folder` starts the app in test mode: other data, no outside network, no system dialogs.
 
 ## Engines

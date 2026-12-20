@@ -11,9 +11,10 @@ export interface Insight { tone: Tone; text: string }
 
 const pts = (n: number) => t(Math.round(n) === 1 ? 'N_POINT' : 'N_POINTS', { n: Math.round(n) });
 
-/** Turns the main engine's numbers into sentences. Only things the data really says. */
+/** Turns the main engine's numbers into sentences. Only things the data really says.
+ *  `decided`: the tablebases already gave the exact result, so moves of the same value changing places is not indecision. */
 export function insights(r: Rules, fen: string, snap: Snapshot | undefined, everyone: { name: string; snap: Snapshot; human?: boolean }[],
-  check?: { score: Score; reply: string[] }): Insight[] {
+  check?: { score: Score; reply: string[] }, decided = false): Insight[] {
   const out: Insight[] = [];
   const [top, second] = snap?.lines ?? [];
   if (!snap || !top) return out;
@@ -56,7 +57,7 @@ export function insights(r: Rules, fen: string, snap: Snapshot | undefined, ever
   const late = snap.history.filter(p => p.t >= Math.max(300, snap.time * 0.1));
   let flips = 0;
   late.forEach((p, i) => { if (i && p.move !== late[i - 1]?.move) flips++; });
-  if (flips >= 3) out.push({ tone: 'warn', text: t('UNDECIDED_IT_CHANGED_MOVE_N', { n: flips }) });
+  if (flips >= 3 && !decided) out.push({ tone: 'warn', text: t('UNDECIDED_IT_CHANGED_MOVE_N', { n: flips }) });
 
   // Maia nets do not say what is best but what a person would do: they do not count as disagreement.
   const others = everyone.filter(o => !o.human);

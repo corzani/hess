@@ -195,7 +195,7 @@ test('shogi: 9×9 board with pieces in hand, optional promotion, drop, pasted KI
   assert.equal(await hand.getAttribute('data-nb'), '1');
   await hand.click(); await p.mouse.click(...await spoint(p, 'e5'));
   await p.locator('.moves .cur', { hasText: 'B*5e' }).waitFor();
-  assert.equal(await hand.getAttribute('data-nb'), '0');
+  await until(async () => await hand.getAttribute('data-nb') === '0', 'the bishop has left the hand'); // the board may redraw a little after the move list
   assert.deepEqual(await moves(p), ['1.P-7f', 'P-3d', '2.Bx2b+', 'Sx2b', '3.B*5e']);
   const saved = () => p.evaluate(() => JSON.parse(localStorage.getItem('chess-gui-shogi') ?? '{}').pgn as string | undefined);
   await until(async () => /Variant "shogi"[\s\S]*B\*5e/.test(await saved() ?? ''), 'game saved');
@@ -383,7 +383,6 @@ test('big chess and Seirawan: board of the right size, compound pieces, incoming
   await p.mouse.click(...await square(p, 'i1', 10, 8)); await p.mouse.click(...await square(p, 'h3', 10, 8));
   await p.waitForFunction(() => document.querySelectorAll('.moves .mv').length === 1);
   assert.deepEqual(await moves(p), ['1.Nh3']);
-  await p.screenshot('/tmp/claude-1000/s/688423432339/scratchpad/capablanca.png');
   // Seirawan: moving a piece off the first rank, you choose what comes in.
   await p.getByRole('button', { name: 'Change game' }).click(); await card(p, 'chess').click();
   await p.locator('.picker [data-variant="seirawan"]').click(); await p.locator('.boardrow').waitFor();
@@ -392,7 +391,6 @@ test('big chess and Seirawan: board of the right size, compound pieces, incoming
   await move(p, 'g1', 'f3');
   const pick = p.getByRole('dialog', { name: 'Choose the piece' });
   assert.deepEqual(await pick.locator('button').allInnerTexts().then(x => x.length), 4);
-  await p.screenshot('/tmp/claude-1000/s/688423432339/scratchpad/seirawan.png');
   await pick.getByRole('button', { name: 'Hawk' }).click();
   await p.waitForFunction(() => document.querySelectorAll('.moves .mv').length === 1);
   assert.deepEqual(await moves(p), ['1.Nf3/H']);

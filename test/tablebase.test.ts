@@ -9,7 +9,8 @@ import { openSession } from '../core/session.ts';
 import { TABLES, TB_SETS, tbUrl, type TbFile, type TbTables } from '../core/tablebase.ts';
 import { TB_CP, fmtScore } from '../shared/score.ts';
 import type { ServerMsg, Snapshot } from '../shared/types.ts';
-import { tbVerdict } from '../src/lib/insight.ts';
+import { insights, tbVerdict } from '../src/lib/insight.ts';
+import { chess } from '../shared/games/chess.ts';
 import { fake, logOf, serve, tmp, until, failure } from './support/util.ts';
 
 const FIX = new URL('./fixtures/syzygy/', import.meta.url).pathname;
@@ -153,4 +154,12 @@ test('with the real Stockfish and three small tablebases: exact win and draw', {
   const draw = await run(2, '8/8/8/8/8/4k3/4P3/4K3 w - - 0 1');
   assert.equal(tbVerdict('8/8/8/8/8/4k3/4P3/4K3 w - - 0 1', draw, 5, SIDES)?.text, 'Tablebase: it is a draw.');
   ses.close();
+});
+
+test('with the tablebase result, moves of the same value changing places is not called indecision', () => {
+  const krk = '8/8/8/4k3/8/8/8/4K2R w - - 0 1', moves = ['e1f2', 'h1h5', 'e1d2', 'h1h4', 'e1f2'];
+  const s: Snapshot = { ...snap({ cp: 20000 }), time: 1000, history: moves.map((move, i) => ({ t: 400 + i * 100, depth: 20 + i, score: { cp: 20000 }, move })) };
+  const undecided = (decided: boolean) => insights(chess, krk, s, [], undefined, decided).some(i => i.text.startsWith('Undecided'));
+  assert.equal(undecided(false), true, 'without tablebases the warning stays');
+  assert.equal(undecided(true), false);
 });

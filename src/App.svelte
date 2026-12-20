@@ -54,7 +54,7 @@
   const tb = $derived(s.game === 'chess' ? tbVerdict(s.node.fen, lead, s.tb, s.def.sides) : null);
   const notes = $derived([...(tb ? [tb] : []), ...insights(s.rules, s.node.fen, lead, on.filter(e => e.id !== s.primary).flatMap(e => {
     const snap = s.views[e.id]?.snap; return snap ? [{ name: e.name, snap, human: e.human }] : [];
-  }), check)]);
+  }), check, !!tb)]);
 
   const threatGain = $derived.by(() => {
     const t = s.threat?.threat;
