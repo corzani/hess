@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.corzani.Hess</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Hess</name>
+  <summary>Analysis board with several engines</summary>
+  <description>
+    <p>Analyse games and positions with several engines at once: Stockfish, Leela, Maia and others, downloaded and checked by the app itself.</p>
+    <p>Chess and its variants, xiangqi, shogi and international draughts, with tablebases, openings and games against the computer.</p>
+  </description>
+  <launchable type="desktop-id">io.github.corzani.Hess.desktop</launchable>
+  <url type="homepage">https://github.com/corzani/hess</url>
+  <content_rating type="oars-1.1"/>
+  <categories>
+    <category>Game</category>
+    <category>BoardGame</category>
+  </categories>
+</component>

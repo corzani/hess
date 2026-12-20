@@ -121,6 +121,8 @@ test('game review: finds the blunder and marks it in the moves', opt, async t =>
 });
 test('layout: nothing cut off, and with a long game only the move list scrolls', opt, async t => {
   const { resize, p } = await launch(t, { engines: [fake('sf'), ...maias(tmp(), [1100, 1300, 1500, 1700, 1900])] });
+  // Stray text in index.html (a broken tag) ends up at the top of the page and pushes everything down.
+  assert.deepEqual(await p.evaluate(() => [...document.body.childNodes].filter(n => n.nodeType === Node.TEXT_NODE && n.textContent?.trim()).map(n => n.textContent)), []);
   const size = async (w: number, h: number) => { await resize(w, h); await p.waitForTimeout(200); };
   const box = (q: string) => p.evaluate(x => { const e = document.querySelector(x)!, r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, h: r.height, over: e.scrollHeight - e.clientHeight, wide: e.scrollWidth - e.clientWidth }; }, q);
   await loadText(p, Array.from({ length: 40 }, (_, i) => `${2 * i + 1}. Nf3 Nf6 ${2 * i + 2}. Ng1 Ng8`).join(' ') + ' *'); await p.keyboard.press('End'); await p.locator('.humans tbody tr').first().waitFor();
@@ -131,6 +133,9 @@ test('layout: nothing cut off, and with a long game only the move list scrolls',
     if (w >= 1366) { assert.ok(bar.h < 60, `bar on one row at ${w}`); assert.ok((await box('.controls')).h < 50, `buttons on one row at ${w}`); }
     const m = await box('.moves'), c = await box('.moves .cur'); assert.ok(c.top >= m.top - 1 && c.bottom <= m.bottom + 1, `current move in view at ${w}`);
     if (w === 1400) assert.ok(m.over > 0, 'the list scrolls');
+    // The rows of a long, scrolling list keep their height: no move drawn over another.
+    const overlap = await p.evaluate(() => { const r = [...document.querySelectorAll('.moves > .mv:not(.black)')].map(e => e.getBoundingClientRect()); return r.slice(1).filter((x, i) => x.top < (r[i]?.bottom ?? 0) - 1).length; });
+    assert.equal(overlap, 0, `moves drawn over each other at ${w}`);
     if (w > 1080) {
       const all = await Promise.all(['.analysis', '.game', '.extra', '.left'].map(box));
       assert.ok(all.every(x => x.bottom <= h), `everything inside the window at ${w}`); assert.ok(all[3].over <= 1, `board and buttons whole at ${w}`);

@@ -1,5 +1,6 @@
 # On main/master and pull requests: only the tests (the Linux program is built for the tests on the real app).
-# On the release branch: the tests, the packages for Linux, macOS and Windows, and then the release itself:
+# The flatpak is built every time (as a test: installed, the program must find its libraries in the GNOME runtime).
+# On the release branch: the tests, the packages for Linux (with the flatpak), macOS and Windows, and then the release itself:
 # the minor version goes up by one (0.1.0 → 0.2.0), committed on release with its tag v0.2.0, and published with the packages.
 name: CI
 
@@ -145,10 +146,40 @@ jobs:
           export XDG_RUNTIME_DIR=$(mktemp -d) && chmod 700 "$XDG_RUNTIME_DIR"
           CHESS_APP="$PWD/app/hess" npm run test:e2e
 
+  flatpak:
+    name: Flatpak
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: hess-Linux, path: app }
+      - run: install -m 755 app/hess packaging/flatpak/hess
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends flatpak flatpak-builder dbus
+      - uses: actions/cache@v4
+        with:
+          path: ~/.local/share/flatpak
+          key: flatpak-gnome-${{ hashFiles('packaging/flatpak/*.yml') }}
+      - name: Build the flatpak
+        run: |
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak-builder --user --install-deps-from=flathub --disable-rofiles-fuse --force-clean --repo=flatpak-repo \
+            flatpak-build packaging/flatpak/io.github.corzani.Hess.yml
+          flatpak build-bundle flatpak-repo hess.flatpak io.github.corzani.Hess --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo
+      # Installed as a user would: inside the sandbox, with the GNOME runtime, the program must find all its libraries.
+      - name: The installed flatpak finds its libraries
+        run: |
+          # flatpak talks to the session bus: a private one, the runner has none of its own
+          dbus-run-session -- sh -c "flatpak install --user -y --noninteractive hess.flatpak && flatpak run --command=sh io.github.corzani.Hess -c 'ldd /app/bin/hess'" | tee ldd.txt
+          ! grep 'not found' ldd.txt
+          grep -q libwebkit2gtk-4.1 ldd.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: hess-Flatpak, path: hess.flatpak, if-no-files-found: error }
+
   release:
     name: Release
     if: needs.plan.outputs.release == 'true'
-    needs: [plan, test, rust, build, e2e]
+    needs: [plan, test, rust, build, e2e, flatpak]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -173,6 +204,7 @@ jobs:
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           chmod +x out/hess && tar czf "hess_${VERSION}_linux_x86_64.tar.gz" -C out hess && rm out/hess
+          mv out/hess.flatpak "out/Hess_${VERSION}_x86_64.flatpak"
           # The list goes through -print0, in case a package name has spaces.
           find out -type f -print0 | xargs -0 gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --generate-notes \
             --title "v$VERSION" "hess_${VERSION}_linux_x86_64.tar.gz"

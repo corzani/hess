@@ -14,7 +14,6 @@ A chess analysis GUI better than the existing ones, built by looking at what eng
 - **English everywhere by default** (December 2026): interface, code, comments, test names, data file names, README and this file. Italian can be chosen on the start page («Language»), and the choice is kept.
 - Texts have **UPPERCASE codes** (`t('MANAGE_ENGINES')`), with one dictionary per language (`shared/i18n/en.ts`, `it.ts`); no keys made of English sentences. A missing translation is a type error.
 - Files and keys that used to have Italian names (`motori.json` → `engines.json`, `versioni.json` → `releases.json`, `*.rotto` → `*.broken`, browser keys `chess-gui-gioco`/`-variante-…`/`-gioca` → `chess-gui-game`/`-variant-…`/`-play`, `pronto/` → `release/`) are read and moved: nothing the user had is lost.
-- Claude replies to the user in Italian (see CLAUDE.md).
 
 ## Platform
 
@@ -22,6 +21,7 @@ A chess analysis GUI better than the existing ones, built by looking at what eng
 - **Electron was removed** (December 2026): code, packages, build and tests. It must not come back. The project was then reorganised as a single project (no longer a "main" part and a `tauri/` folder).
 - It also runs in the browser (`npm start`, http://localhost:5180): same code, Node server with WebSocket.
 - The chess code is one, in TypeScript (`src/`, `shared/`, `core/`). Only what talks to the computer changes: `host/node` for the browser, `host/tauri` for the app. Rust does files, downloads, processes and the window; it knows nothing about chess. Do not rewrite the chess libraries in Rust.
+- **Flatpak** (December 2026): `io.github.corzani.Hess`, GNOME 51 runtime, with the Linux program built by the CI; attached to every release. In the sandbox it has the network (downloads), the home folder read only («Add from file») and its own data folder (`~/.var/app/io.github.corzani.Hess/config/chess-gui`, separate from the normal install's).
 - Linux tested (Fedora). Windows (10 and 11) and macOS: allowed for in the code, **built by GitHub Actions** (December 2026; macOS universal `.dmg`, Windows `.exe` installer and `.msi`, unsigned), never tried by hand. The same workflow runs all the tests on Linux. **Branches**: on `master` only the tests; on `release` tests, packages and the release itself, with the minor version raised by one at every release (0.1.0 → 0.2.0), committed on `release` with its tag.
 - GPL-3.0 licence (chessground and chessops are GPL).
 

@@ -6,3 +6,8 @@ engines/
 data/
 src-tauri/target/
 src-tauri/gen/
+packaging/flatpak/hess
+.flatpak-builder/
+flatpak-build/
+flatpak-repo/
+*.flatpak
