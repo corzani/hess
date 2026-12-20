@@ -1,6 +1,6 @@
 import type { Position } from 'chessops/chess';
 import { legalUci } from '../shared/games/chess.ts';
-import { AuxEngine } from './aux.ts';
+import { AuxEngine } from './auxengine.ts';
 import { t } from '../shared/i18n.ts';
 
 /** "info string e1h1  (177 ) N: 0 (+ 0) (P: 34.39%) …": only present with VerboseMoveStats. */
