@@ -9,6 +9,8 @@ import { EN, type Key } from './i18n/en.ts';
 import { IT } from './i18n/it.ts';
 
 export type { Key };
+/** The app's name: the same in every language. */
+export const APP_NAME = 'Hess';
 export type Lang = 'en' | 'it';
 export const LANGS: { id: Lang; name: string }[] = [{ id: 'en', name: 'English' }, { id: 'it', name: 'Italiano' }];
 const DICTS: Record<Lang, Record<Key, string>> = { en: EN, it: IT };
