@@ -2,6 +2,7 @@
   import { t, tx } from '../../shared/i18n';
   import type { Opponent } from '../../shared/types';
   import { SF_LEVELS, opponentLabel, type Side } from '../lib/play';
+  import { TIME_CONTROLS, hasClock, sameTc, tcName, type TimeControl } from '../lib/clock';
   import { s } from '../lib/session.svelte';
   import { store } from '../lib/store';
 
@@ -10,7 +11,7 @@
   $effect(() => { if (open && !dlg.open) dlg.showModal(); else if (!open && dlg.open) dlg.close(); });
 
   const KEY = 'chess-gui-play';
-  const saved: { who?: string; side?: Side | 'random' } = (() => { try { return JSON.parse(store.get(KEY) ?? '{}'); } catch { return {}; } })();
+  const saved: { who?: string; side?: Side | 'random'; tc?: TimeControl | null } = (() => { try { return JSON.parse(store.get(KEY) ?? '{}'); } catch { return {}; } })();
 
   /** The possible choices, as text for the drop-down: "maia:1500", "eng:<id>:<elo or empty>". */
   const engines = $derived(s.engines.filter(e => e.available && !e.human));
@@ -29,14 +30,17 @@
   const who = $derived(choices.includes(picked) ? picked : fallback ?? '');
   let side = $state<Side | 'random'>(saved.side ?? 'white');
   let from = $state<'start' | 'here'>('start');
+  // the time control: the last one chosen, if it is still among those offered
+  let tc = $state<TimeControl | null>(TIME_CONTROLS.find(x => sameTc(x, saved.tc ?? null)) ?? null);
+  const timed = $derived(s.game !== null && hasClock(s.game));
   // In Fischer Random you can always start from the one on the board, or from a new one.
   const elsewhere = $derived(s.node.fen !== s.rules.start);
 
   function start() {
     if (!who) return;
     const opponent = parse(who);
-    store.set(KEY, JSON.stringify({ who, side }));
-    s.startMatch({ opponent, label: opponentLabel(opponent, s.engines), side, ...(from === 'here' ? { fen: s.node.fen } : {}) });
+    store.set(KEY, JSON.stringify({ who, side, tc }));
+    s.startMatch({ opponent, label: opponentLabel(opponent, s.engines), side, tc: timed ? tc : null, ...(from === 'here' ? { fen: s.node.fen } : {}) });
     open = false;
   }
   const SIDES = $derived<[Side | 'random', string][]>([['white', tx(s.def.sides.white)], ['black', tx(s.def.sides.black)], ['random', t('RANDOM')]]);
@@ -72,6 +76,12 @@
     <div class="row">{t('YOU_PLAY')}
       <div class="seg" role="group" aria-label={t('COLOUR')}>{#each SIDES as [v, name] (v)}<button aria-pressed={side === v} onclick={() => (side = v)}>{name}</button>{/each}</div>
     </div>
+    {#if timed}
+      <div class="row">{t('CLOCK')}
+        <div class="seg" role="group" aria-label={t('CLOCK')}>{#each TIME_CONTROLS as x (x ? tcName(x) : '-')}<button aria-pressed={sameTc(tc, x)} onclick={() => (tc = x)} aria-label={x ? tcName(x) : t('NO_CLOCK')}>{x ? tcName(x) : t('NONE')}</button>{/each}</div>
+      </div>
+      {#if tc}<p class="note">{t('CLOCK_NOTE')}</p>{/if}
+    {/if}
     {#if elsewhere}
       <div class="row">{t('START_FROM')}
         <div class="seg" role="group" aria-label={t('GO_TO_START')}><button aria-pressed={from === 'start'} onclick={() => (from = 'start')}>{t(s.vdef?.start ? 'NEW_RANDOM_ONE' : 'STARTING_POSITION')}</button><button aria-pressed={from === 'here'} onclick={() => (from = 'here')}>{t('THIS_POSITION')}</button></div>
@@ -83,7 +93,7 @@
 </dialog>
 
 <style>
-  dialog { width: min(460px, calc(100vw - 32px)); padding: 18px 20px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); }
+  dialog { width: min(500px, calc(100vw - 32px)); padding: 18px 20px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); }
   dialog::backdrop { background: rgb(0 0 0 / .5); }
   h2 { margin: 0 0 14px; font-size: 17px; }
   .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0 0; color: var(--ink2); }

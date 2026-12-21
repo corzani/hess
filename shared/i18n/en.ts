@@ -417,6 +417,13 @@ export const EN = {
   MOVE_IS_FOUND_BY_P_AT: '{move} is found by {p} at {elo} and {q} at {elo2}.',
   // Match
   YOU_RESIGNED: 'You resigned',
+  WHITE_OUT_OF_TIME: 'White ran out of time',
+  BLACK_OUT_OF_TIME: 'Black ran out of time',
+  TIME_OUT_INSUFFICIENT_MATERIAL: 'Out of time, but the other side could not mate',
+  CLOCK: 'Clock',
+  NO_CLOCK: 'No clock',
+  CLOCK_NOTE: 'Minutes each + seconds added after every move. Out of time loses. Maia takes the time a person would.',
+  CLOCK_OF: 'Clock of {who}',
   // Tree
   INVALID_STARTING_POSITION: 'invalid starting position',
   // Session

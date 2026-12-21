@@ -94,6 +94,9 @@ export interface Xray {
 /** Who you play against: Maia of a level (like a person), or an engine, Stockfish even at limited strength. */
 export type Opponent = { kind: 'maia'; elo: number } | { kind: 'engine'; id: string; elo?: number };
 
+/** The clocks for the engine's "go", in ms: each side's time left and increment. */
+export interface GoTimes { wtime: number; btime: number; winc: number; binc: number }
+
 /** game: the game of the position; absent = chess. */
 export type ClientMsg =
   | { t: 'analyse'; job: number; fen: string; moves: string[]; engines: string[]; multipv: number; movetime: number | null; game?: GameId }
@@ -106,7 +109,7 @@ export type ClientMsg =
   | { t: 'review'; job: number; fen: string; moves: string[]; nodes: number; game?: GameId }
   | { t: 'review-stop' }
   /** the computer's move in the game against it */
-  | { t: 'play'; job: number; fen: string; moves: string[]; opponent: Opponent; game?: GameId }
+  | { t: 'play'; job: number; fen: string; moves: string[]; opponent: Opponent; game?: GameId; clock?: GoTimes }
   | { t: 'mgr-open' } | { t: 'mgr-close' }
   | { t: 'mgr-install'; id: string; build?: string; newer?: boolean }
   | { t: 'mgr-net'; id: string; build?: string }
