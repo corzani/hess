@@ -19,10 +19,14 @@
   import type { Rules } from '../../shared/games';
   import { explain, round, vital, worths } from '../lib/worth';
 
-  let { rules, fen, last, orientation, arrows, xray, frozen, locked = false, onmove }: {
+  let { rules, fen, last, orientation, arrows, xray, frozen, locked = false, premove, premoveReset = 0, onmove }: {
     rules: Rules; fen: string; last: string; orientation: 'white' | 'black'; arrows: Arrow[];
     /** frozen: preview, with the frame; locked: just no moves (in a game, when it is not your turn) */
     xray: Xray | null; frozen: boolean; locked?: boolean;
+    /** while locked, this side may move in advance (a premove): it is played as soon as its turn comes, if still legal */
+    premove?: 'white' | 'black' | undefined;
+    /** changes when the game goes back (take back): a move made in advance is forgotten, never played */
+    premoveReset?: number;
     onmove: (uci: string) => void;
   } = $props();
 
@@ -92,12 +96,20 @@
     api?.set({
       fen: boardFen(fen), orientation, turnColor: turn, check: rules.isCheck(fen),
       lastMove: unset(sq?.map(toKey)),
-      movable: { free: false, color: unset(frozen || locked ? undefined : turn), dests: frozen || locked ? new Map() : new Map([...rules.dests(fen)].map(([f, t]) => [toKey(f), t.map(toKey)])) },
+      movable: { free: false, color: unset(frozen ? undefined : locked ? premoving : turn), dests: frozen || locked ? new Map() : new Map([...rules.dests(fen)].map(([f, t]) => [toKey(f), t.map(toKey)])) },
     });
+    if (premoveReset !== resetSeen) { resetSeen = premoveReset; api?.cancelPremove(); }
+    // The turn has come: a move made in advance is played now (chessground drops it if it is no longer legal).
+    if (!frozen && !locked) api?.playPremove();
+    // Not waiting any more (taken back, game over, back to analysis): a move made in advance is forgotten.
+    else if (!premove) api?.cancelPremove();
   }
+  let resetSeen = untrack(() => premoveReset);
+  /** Premoves only on chess boards (chessground knows how chess pieces move), and only for the side that is waiting. */
+  const premoving = $derived(!wide && premove && premove !== turn ? premove : undefined);
   $effect(() => {
     const config = {
-      animation: { duration: 140 }, premovable: { enabled: false }, highlight: { check: true, lastMove: true },
+      animation: { duration: 140 }, premovable: { enabled: !wide }, highlight: { check: true, lastMove: true },
       drawable: { brushes }, movable: { events: { after: moved, ...(pockets ? { afterNewPiece: (role: string, k: Key) => dropAt(roleLetter(role)!, k) } : {}) } },
       // Piece in hand picked with a click, then the square: it is dropped there.
       events: pockets ? { select: (k: Key) => { if (drop) { const d = drop; drop = null; dropAt(d, k); } } } : {},

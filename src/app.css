@@ -66,5 +66,9 @@ cg-board square.last-move { background: var(--sq-last); }
 cg-board square.selected { background: rgb(47 107 84 / .6); }
 cg-board square.check { background: radial-gradient(circle, #e0393a 0%, rgb(224 57 58 / .55) 45%, transparent 80%); }
 cg-board square.move-dest { background: radial-gradient(rgb(20 50 38 / .45) 20%, transparent 21%); cursor: pointer; }
+/* A move made in advance, while the computer thinks: its squares stay marked until it is played. */
+cg-board square.current-premove { background: rgb(37 110 190 / .55); }
+cg-board square.premove-dest { background: radial-gradient(rgb(37 110 190 / .5) 20%, transparent 21%); }
+cg-board square.oc.premove-dest { background: radial-gradient(transparent 0 78%, rgb(37 110 190 / .5) 79%); }
 cg-board square.oc.move-dest { background: radial-gradient(transparent 0 78%, rgb(20 50 38 / .45) 79%); }
 .cg-wrap coords { font-weight: 600; font-size: 10px; opacity: .75; color: #26332c; }
