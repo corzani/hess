@@ -84,8 +84,13 @@ They are handled from **Manage engines**: downloads, updates, nets for Leela and
 - **Stockfish** at limited strength (`UCI_LimitStrength` and `UCI_Elo`, from 1320 to 3190) or full; the other engines at full strength, with their settings. One second per move without the clock, in a separate process.
 - During the game no analysis, bar, arrows, threat, piece values or tabs; keys only to move through the moves and flip the board. Pasting or dropping a game does nothing.
 - End: mate, stalemate, insufficient material, threefold repetition and 50 moves (applied by themselves), resignation (with confirmation). Then a rematch with colours swapped, or the analysis of the game.
+- Premoves: while the computer thinks, a move of yours is marked and played as soon as it answers, if still legal (chessground's premoves; on chess boards).
 - «Take back» removes your last move and the reply. The game in progress is found again on reopening the app.
 - **Clock** (chess and the Lichess variants): 3+2, 5+0, 10+0, 15+10, 30+0 or none. Out of time loses (a draw if the other side could never mate). Engines get both times and manage their own; Maia takes the time a person would: quick on obvious moves and in the opening, longer when unsure, faster when short of time (`humanDelay` in `core/opponent.ts`). The clocks follow the line (`src/lib/clock.ts`): take back puts them back, and the copied PGN has `TimeControl` and `[%clk …]`.
+
+## Exercises from your own mistakes
+
+After «Analyse game» the mistakes and blunders become exercises (`src/lib/exercises.ts`): the position before, the move played, the better one with its line, and the reply that punished the mistake. «Exercises» at the top gives those due today; a move other than the review's is checked by the engine (`verify`, as the cross-check) and is right if about as good. Spaced repetition: right → 1, 3, 7, 16, 35, 75 days; wrong → tomorrow.
 
 ## Keys
 

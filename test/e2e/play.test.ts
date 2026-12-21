@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fake, logOf, maias, tmp } from '../support/util.ts';
+import { fake, logOf, maias, tmp, xfake } from '../support/util.ts';
 import { launch, loadText, move, moves, verdict, type Page } from './app.ts';
 
 const opt = { timeout: 90_000 };
@@ -221,4 +221,125 @@ test('game with the clock: both clocks run, a move gains the increment, the engi
   await q.locator('.match', { hasText: 'White ran out of time.' }).waitFor();
   assert.equal(await q.getByRole('timer', { name: 'Clock of You' }).locator('.time').innerText(), '0:00.0');
   await q.locator('.names', { hasText: '0-1' }).waitFor();
+});
+
+test('premoves: a move made while the computer thinks is played as soon as it answers; taking back forgets it', opt, async t => {
+  const { p } = await launch(t, { engines: [fake('sf', 'Stockfish 19')] });
+  await start(p, 'eng:sf:1800', 'White');
+  await p.locator('.match', { hasText: 'Your move' }).waitFor();
+  await move(p, 'e2', 'e4');
+  await p.locator('.match', { hasText: 'is thinking' }).waitFor();
+  await move(p, 'd2', 'd4');
+  // chessground draws on the next frame: wait for it.
+  await p.waitForFunction(() => document.querySelectorAll('cg-board square.current-premove').length === 2);
+  assert.equal((await moves(p)).length, 1, 'not played yet');
+  await p.waitForFunction(() => document.querySelectorAll('.moves .mv').length === 3);
+  assert.equal((await moves(p))[2], '2.d4', 'played as soon as the computer answered');
+  await p.waitForFunction(() => !document.querySelector('cg-board square.current-premove'));
+
+  // A move in advance, then «Take back»: it is forgotten, nothing is played by itself.
+  await p.locator('.match', { hasText: 'is thinking' }).waitFor();
+  await move(p, 'g1', 'f3');
+  await p.waitForFunction(() => document.querySelectorAll('cg-board square.current-premove').length === 2);
+  await p.getByRole('button', { name: 'Take back' }).click();
+  await p.locator('.match', { hasText: 'Your move' }).waitFor();
+  await p.waitForFunction(() => !document.querySelector('cg-board square.current-premove'));
+  await p.waitForTimeout(1500);
+  assert.equal((await moves(p)).length, 2, 'nothing played by itself');
+});
+
+test('premoves that capture: a recapture made in advance on the square of your own piece is played once the computer takes', opt, async t => {
+  // White: Ra1, Qd2, Ke1; Black: Ra8, Na5, Ke8. Rxa5, the computer takes back with Rxa5, and Qxa5 was already waiting.
+  const { p } = await launch(t, { engines: [fake('sf', 'Stockfish 19')] });
+  await loadText(p, 'r3k3/8/8/n7/8/8/3Q4/R3K3 w - - 0 1');
+  await start(p, 'eng:sf:', 'White', true);
+  await p.locator('.match', { hasText: 'Your move' }).waitFor();
+  await move(p, 'a1', 'a5');
+  await p.locator('.match', { hasText: 'is thinking' }).waitFor();
+  await move(p, 'd2', 'a5'); // onto your own rook: it will be a capture once the rook is taken
+  await p.waitForFunction(() => document.querySelectorAll('cg-board square.current-premove').length === 2);
+  await p.waitForFunction(() => document.querySelectorAll('.moves .mv').length === 3);
+  assert.deepEqual((await moves(p)).slice(1), ['♖xa5', '2.♕xa5'], 'the computer took, the queen took back at once');
+});
+
+test('clock: the computer runs out of time and you win; the rematch keeps the time control', opt, async t => {
+  // Saved as the app saves it: you have played 1. e4 and the computer, to move, has a fifth of a second left.
+  const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+  const game = {
+    pgn: '[Event "Game against the computer"]\n[White "You"]\n[Black "Stockfish 19"]\n[TimeControl "180+2"]\n\n1. e4 *\n',
+    match: { opponent: { kind: 'engine', id: 'sf' }, label: 'Stockfish 19', side: 'white', start: START, result: null },
+    clock: { tc: { base: 180, inc: 2 }, moves: [{ uci: 'e2e4', left: 178000 }], spent: 179800 },
+  };
+  const { p } = await launch(t, { engines: [fake('sf', 'Stockfish 19')], files: { 'page.json': JSON.stringify({ 'chess-gui': JSON.stringify(game) }) } });
+  await p.locator('.match', { hasText: 'You won!' }).waitFor({ timeout: 10_000 });
+  await p.locator('.match', { hasText: 'Black ran out of time.' }).waitFor();
+  assert.equal((await moves(p)).length, 1, 'its move came too late');
+  assert.equal(await p.getByRole('timer', { name: 'Clock of Stockfish 19' }).locator('.time').innerText(), '0:00.0');
+  await p.locator('.names', { hasText: '1-0' }).waitFor();
+  await p.getByRole('button', { name: 'Rematch' }).click();
+  await p.locator('.match', { hasText: 'you play Black' }).waitFor();
+  await p.waitForFunction(() => document.querySelectorAll('.moves .mv').length === 1);
+  assert.ok(await clockOf(p, 'You') === 180, 'a new game with the same clock');
+});
+
+test('clock in a Lichess variant: crazyhouse with 3+2, and the engine gets the times; xiangqi offers no clock yet', opt, async t => {
+  const fz = { ...fake('fz', 'Fairy-Stockfish 14', '--variants'), game: 'crazyhouse' as const, dialect: { variant: 'crazyhouse' } };
+  const one = await launch(t, { engines: [fz], variant: 'crazyhouse' });
+  const p = one.p;
+  await p.getByRole('button', { name: 'Play', exact: true }).click();
+  const d = p.locator('dialog[open]');
+  await d.getByRole('button', { name: '3+2', exact: true }).click();
+  await d.getByRole('button', { name: 'White', exact: true }).click();
+  await d.getByRole('button', { name: 'Begin', exact: true }).click();
+  await p.locator('.match', { hasText: 'Your move' }).waitFor();
+  assert.equal(await clockOf(p, 'Fairy-Stockfish 14'), 180);
+  await move(p, 'e2', 'e4');
+  await p.waitForFunction(() => document.querySelectorAll('.moves .mv').length === 2);
+  assert.ok(logOf(one.log).some(l => /^go wtime \d+ btime \d+ winc 2000 binc 2000$/.test(l)), "the variant's engine got the clocks");
+  await one.close();
+
+  const { p: q } = await launch(t, { engines: [xfake('pika', 'pikafish')], game: 'xiangqi' });
+  await q.getByRole('button', { name: 'Play', exact: true }).click();
+  await q.locator('dialog[open]').getByRole('button', { name: 'Begin', exact: true }).waitFor();
+  assert.equal(await q.locator('dialog[open]').getByRole('group', { name: 'Clock' }).count(), 0, 'no clock in xiangqi');
+});
+
+test('premoves are forgotten when you resign or go back to analysis', opt, async t => {
+  const { p } = await launch(t, { engines: [fake('sf', 'Stockfish 19')] });
+  for (const leave of ['resign', 'analysis'] as const) {
+    await start(p, 'eng:sf:1800', 'White');
+    await p.locator('.match', { hasText: 'Your move' }).waitFor();
+    await move(p, 'e2', 'e4');
+    await p.locator('.match', { hasText: 'is thinking' }).waitFor();
+    await move(p, 'd2', 'd4');
+    await p.waitForFunction(() => document.querySelectorAll('cg-board square.current-premove').length === 2);
+    if (leave === 'resign') { await p.getByRole('button', { name: 'Resign' }).click(); await p.getByRole('button', { name: 'Sure? Resign' }).click(); }
+    else await p.getByRole('button', { name: 'Back to analysis' }).click();
+    await p.waitForFunction(() => !document.querySelector('cg-board square.current-premove'));
+    await p.waitForTimeout(1500);
+    assert.equal((await moves(p)).length, 1, `${leave}: nothing played by itself`);
+    if (leave === 'resign') await p.getByRole('button', { name: 'Back to analysis' }).click();
+  }
+});
+
+test('no premoves on boards other than chess (xiangqi): a move while the computer thinks does nothing', opt, async t => {
+  const { p } = await launch(t, { engines: [xfake('pika', 'pikafish')], game: 'xiangqi' });
+  const point = async (sq: string) => {
+    const b = (await p.locator('cg-board').boundingBox())!, w = b.width / 9, h = b.height / 10;
+    return [b.x + (sq.charCodeAt(0) - 97 + .5) * w, b.y + (10 - Number(sq.slice(1)) + .5) * h] as const;
+  };
+  const xmove = async (a: string, b: string) => { await p.mouse.click(...await point(a)); await p.mouse.click(...await point(b)); };
+  await p.getByRole('button', { name: 'Play', exact: true }).click();
+  const d = p.locator('dialog[open]');
+  await d.getByRole('button', { name: 'Red', exact: true }).click(); // Red moves first, as White does
+  await d.getByRole('button', { name: 'Begin', exact: true }).click();
+  await p.locator('.match', { hasText: 'Your move' }).waitFor();
+  await xmove('h3', 'e3');
+  await p.locator('.match', { hasText: 'is thinking' }).waitFor();
+  await xmove('h1', 'g3'); // legal whatever the reply: with premoves it would be played
+  await p.waitForFunction(() => document.querySelectorAll('.moves .mv').length === 2);
+  await p.locator('.match', { hasText: 'Your move' }).waitFor();
+  await p.waitForTimeout(500);
+  assert.equal((await moves(p)).length, 2, 'the move made while it thought was not kept');
+  assert.equal(await p.locator('.current-premove, .premove-dest').count(), 0);
 });

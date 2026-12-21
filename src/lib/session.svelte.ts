@@ -1,6 +1,6 @@
 import { defined, isNonEmpty } from '../../shared/fp.ts';
 import type { WinBar } from './winbar';
-import type { ClientMsg, EngineInfo, EngineStatus, ManagerState, Opponent, ReviewPoint, ServerMsg, Snapshot } from '../../shared/types.ts';
+import type { ClientMsg, EngineInfo, EngineStatus, ManagerState, Opponent, ReviewPoint, Score, ServerMsg, Snapshot } from '../../shared/types.ts';
 import { fromForecast } from '../../shared/score.ts';
 import { chess } from '../../shared/games/chess.ts';
 import { gameDef, isGame, rulesFor, variantOf, type GameId } from '../../shared/games/index.ts';
@@ -11,6 +11,8 @@ import { getLang, t, tx } from '../../shared/i18n.ts';
 import { store } from './store.ts';
 import { flagged, goTimes, newClock, onLine, parseClock, remaining, saveClock, tcHeader, timeout, type Clock, type TimeControl } from './clock.ts';
 import { untrack } from 'svelte';
+import { addExercises, allOf, answered, dayOf, dueOf, fromGame, mySide, parseExercises, verdictOf, type Exercise } from './exercises.ts';
+import type { Judged } from './insight.ts';
 
 declare global {
   interface Window { engineBridge?: { open(on: (m: ServerMsg) => void): void; send(m: ClientMsg): void; pickEngine(): void; bar?: WinBar } }
@@ -30,6 +32,16 @@ const keyOf = (g: GameId, v: string | null) => {
 const read = (k: string) => { try { return JSON.parse(store.get(k) ?? '{}'); } catch { return {}; } };
 /** the last game chosen, offered on reopening */
 const LAST = 'chess-gui-game';
+/** the exercises made from one's own mistakes, of every game */
+const EXERCISES = 'chess-gui-exercises';
+
+/** Where an exercise is at: waiting for a move, checking it, answered, or the solution shown. */
+export type PracticeStep =
+  | { k: 'try' } | { k: 'checking'; move: string }
+  | { k: 'right'; move: string; good: boolean } | { k: 'wrong'; move: string; reply: string[] }
+  | { k: 'shown' };
+/** A round of exercises: those due today (or, with none due, all of them: extra). tried: the first answer counted. */
+export interface Practice { queue: Exercise[]; at: number; right: number; extra: boolean; tried: boolean; step: PracticeStep; /** the board's side before, given back at the end */ was: Side }
 export const lastGame = (): GameId => { const g = store.get(LAST); return isGame(g) ? g : 'chess'; };
 /** the last variant chosen for a game */
 const lastKey = (g: GameId) => `chess-gui-variant-${g}`;
@@ -137,6 +149,17 @@ class Session {
   clockRunning = $derived(!!this.match && !this.match.result && !!this.clock && !!this.game);
   /** each side's time, as shown */
   clocks = $derived(this.match && this.clock ? remaining(this.clock, this.line, this.rules.turn(this.tree.root.fen), this.match.result ? this.clockEnd : this.now) : null);
+  /** the exercises from one's own mistakes, of every game */
+  exercises = $state.raw<Exercise[]>(parseExercises(read(EXERCISES)));
+  /** a round of exercises in progress; null = not practising */
+  practice = $state.raw<Practice | null>(null);
+  /** the exercises of this game and variant, and those due today */
+  myExercises = $derived(this.game ? allOf(this.exercises, this.game, this.variant) : []);
+  dueToday = $derived(this.game ? dueOf(this.exercises, this.game, this.variant, dayOf(Date.now())).length : 0);
+  /** Checking a move: negative numbers, so that they never meet the analysis's jobs (which also use "verify"). */
+  private checkJob = 0;
+  /** bumped when the game goes back: the board forgets a move made in advance */
+  premoveReset = $state(0);
   private playJob = 0;
   private playSent = 0;
   private playRetry = $state(0);
@@ -172,7 +195,10 @@ class Session {
         if (m.job === this.job) { const snap = this.views[m.engine]?.snap; this.views = { ...this.views, [m.engine]: { status: m.status, ...defined({ snap, caps: m.caps, detail: m.detail }) } }; }
         break;
       case 'threat': if (m.job === this.threatJob) this.threat = m; break;
-      case 'verify': if (m.job === this.job) this.verdicts = { ...this.verdicts, [m.move]: m }; break;
+      case 'verify':
+        if (m.job === this.job) this.verdicts = { ...this.verdicts, [m.move]: m };
+        else if (m.job === this.checkJob) this.checked(m.move, m.score, m.reply);
+        break;
       case 'human': if (m.job === this.humanJob) this.human = m; break;
       case 'xray': if (m.job === this.xrayJob) this.xray = m; break;
       case 'review':
@@ -206,7 +232,7 @@ class Session {
 
   /** Called from an effect: every dependency read here restarts the analysis. */
   sync() {
-    const { node, active, multipv, movetime, running, connected, ended } = this, playing = !!this.match, closed = !this.game;
+    const { node, active, multipv, movetime, running, connected, ended } = this, playing = !!this.match || !!this.practice, closed = !this.game;
     const revs = this.revs;
     if (!connected) return;
     const job = ++this.job;
@@ -311,6 +337,7 @@ class Session {
     const g = this.match;
     const u = g && lastOwnMove(this.rules, mainline(this.tree.root), g.side);
     if (!g || !u) return;
+    this.premoveReset++;
     this.remove(u); this.node = u.parent!; this.error = '';
     if (g.result) { this.match = { ...g, result: null }; const h = new Map(this.tree.headers); h.delete('Result'); this.tree.headers = h; }
   }
@@ -372,7 +399,9 @@ class Session {
     store.set(LAST, g);
     if (variant) store.set(lastKey(g), variant);
     if (from) store.set(lastKey(from.family), from.variant);
-    this.variant = variant;
+    this.variant = variant; this.practice = null;
+    // Read here, not at startup: in the app the saved data (page.json) is put back only after the page has started.
+    this.exercises = parseExercises(read(EXERCISES));
     this.active = saved.active ?? ['stockfish']; this.multipv = saved.multipv ?? 3;
     this.movetime = saved.movetime === undefined ? 30000 : saved.movetime;
     this.threatOn = saved.threatOn ?? false; this.tab = saved.tab ?? null; this.xrayOn = false;
@@ -385,6 +414,86 @@ class Session {
     this.game = g;
   }
   /** Back to the game picker: the engines stop. */
-  leave() { this.stopReview(); this.game = null; this.thinking = false; }
+  leave() { this.stopReview(); this.leavePractice(); this.game = null; this.thinking = false; }
+
+  private saveExercises(list: Exercise[]) { this.exercises = list; store.set(EXERCISES, JSON.stringify(list)); }
+  /** The side of "You" in this game (a game against the computer), if any. */
+  get mySide() { return mySide(this.tree.headers, [t('YOU'), 'You', 'Tu']); }
+  /** Exercises from one side's mistakes in the reviewed game. How many are new (those already there stay). */
+  makeExercises(judged: Judged[], side: Side): number {
+    // The review's plies are those of the main line: it can only grow afterwards (moves are added, never replaced),
+    // and loading another game clears the review.
+    const g = this.game, line = mainline(this.tree.root);
+    if (!g) return 0;
+    const h = this.tree.headers;
+    const who = [h.get('White'), h.get('Black')].every(x => x && x !== '?') ? `${h.get('White')} – ${h.get('Black')}` : '';
+    const from = [who, h.get('Date')?.replace(/\.\?\?/g, '')].filter(x => x && x !== '????').join(', ');
+    const more = fromGame({ judged, line, points: this.review, side, turn: f => this.rules.turn(f), game: g, variant: this.variant, from, today: dayOf(Date.now()) });
+    const r = addExercises(this.exercises, more);
+    this.saveExercises(r.list);
+    return r.added;
+  }
+  /** Starts a round: the exercises due today, or all of them if none is due. */
+  startPractice() {
+    const g = this.game;
+    if (!g) return;
+    const due = dueOf(this.exercises, g, this.variant, dayOf(Date.now())), queue = due.length ? due : allOf(this.exercises, g, this.variant);
+    if (!queue.length) return;
+    this.stopReview();
+    this.practice = { queue, at: 0, right: 0, extra: !due.length, tried: false, step: { k: 'try' }, was: this.orientation };
+    this.orientation = queue[0]?.side ?? this.orientation;
+  }
+  leavePractice() { const p = this.practice; if (p) this.orientation = p.was; this.practice = null; }
+  /** the exercise on the board */
+  get exercise(): Exercise | undefined { const p = this.practice; return p?.queue[p.at]; }
+  /** The move tried on the board. */
+  tryMove(move: string) {
+    const p = this.practice, e = this.exercise;
+    if (!p || !e || p.step.k !== 'try' || !this.rules.play(e.fen, move)) return;
+    const v = verdictOf(e, move);
+    if (v !== 'ask') return this.conclude(move, v, e.punish);
+    // Another move: the engine plays it and searches after it, as for the cross-check. Without an engine it cannot be checked.
+    if (!this.hasAux) return this.conclude(move, 'wrong', []);
+    this.checkJob = -(Math.abs(this.checkJob) + 1);
+    this.practice = { ...p, step: { k: 'checking', move } };
+    this.send({ t: 'verify', job: this.checkJob, fen: e.fen, move, game: e.game });
+  }
+  private checked(move: string, score: Score, reply: string[]) {
+    const p = this.practice, e = this.exercise;
+    if (!p || !e || p.step.k !== 'checking' || p.step.move !== move) return;
+    const v = verdictOf(e, move, score);
+    this.conclude(move, v === 'ask' ? 'wrong' : v, reply);
+  }
+  /** The first answer to an exercise decides when it comes back; trying again changes nothing. */
+  private conclude(move: string, v: 'right' | 'good' | 'wrong', reply: string[]) {
+    const p = this.practice, e = this.exercise;
+    if (!p || !e) return;
+    const ok = v !== 'wrong';
+    if (!p.tried) this.saveExercises(this.exercises.map(x => x.id === e.id ? answered(x, ok, dayOf(Date.now())) : x));
+    this.practice = { ...p, tried: true, right: p.right + (ok && !p.tried ? 1 : 0), step: ok ? { k: 'right', move, good: v === 'good' } : { k: 'wrong', move, reply } };
+  }
+  /** Showing the solution before answering counts as a wrong answer. */
+  showSolution() {
+    const p = this.practice, e = this.exercise;
+    if (!p || !e) return;
+    if (!p.tried) this.saveExercises(this.exercises.map(x => x.id === e.id ? answered(x, false, dayOf(Date.now())) : x));
+    this.practice = { ...p, tried: true, step: { k: 'shown' } };
+  }
+  retryExercise() { const p = this.practice; if (p) this.practice = { ...p, step: { k: 'try' } }; }
+  nextExercise() {
+    const p = this.practice;
+    if (!p) return;
+    this.practice = { ...p, at: p.at + 1, tried: false, step: { k: 'try' } };
+    this.orientation = p.queue[p.at + 1]?.side ?? this.orientation;
+  }
+  /** A bad exercise goes away for good. */
+  deleteExercise() {
+    const p = this.practice, e = this.exercise;
+    if (!p || !e) return;
+    this.saveExercises(this.exercises.filter(x => x.id !== e.id));
+    const queue = p.queue.filter(x => x.id !== e.id);
+    this.practice = { ...p, queue, tried: false, step: { k: 'try' } };
+    this.orientation = queue[p.at]?.side ?? this.orientation;
+  }
 }
 export const s = new Session();
