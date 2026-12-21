@@ -115,3 +115,16 @@ test('engines: Fairy-Stockfish gets the variant by its name, analyses, threatens
   assert.ok(p.move && r.play(end, p.move), String(p.move));
   s.close();
 });
+
+test('Fairy-Stockfish variants: repetition and the 50-move rule end the game; plies counted from the move number', () => {
+  const nc = rulesFor('nocastle'), dance = ['g1f3', 'g8f6', 'f3g1', 'f6g8'];
+  const fens = (start: string, moves: string[]) => moves.reduce<string[]>((l, u) => { const s = nc.play(l.at(-1)!, u); assert.ok(s, u); return [...l, s.fen]; }, [start]);
+  assert.equal(nc.outcome(fens(nc.start, dance), dance), null, 'twice is not enough');
+  assert.deepEqual(nc.outcome(fens(nc.start, [...dance, ...dance]), [...dance, ...dance]), { winner: null, why: 'THREEFOLD_REPETITION' });
+  const fifty = '4k3/8/8/8/8/8/8/R3K3 w - - 99 80';
+  assert.deepEqual(nc.outcome(fens(fifty, ['a1a2']), ['a1a2']), { winner: null, why: 'N50_MOVE_RULE' });
+  assert.equal(nc.outcome(fens('4k3/8/8/8/8/8/8/R3K3 w - - 40 80', ['a1a2']), ['a1a2']), null);
+  assert.equal(nc.ply(nc.start), 0);
+  assert.equal(nc.ply('4k3/8/8/8/8/8/8/R3K3 b - - 0 12'), 23, 'move 12, Black to move');
+  assert.equal(nc.ply('4k3/8/8/8/8/8/8/R3K3 w - - 0'), 0, 'no move number: the first');
+});

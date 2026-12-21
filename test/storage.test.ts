@@ -34,3 +34,22 @@ test('the app keeps the page data in a file: only our keys, the file wins at sta
   const fresh = store({ 'chess-gui-lang': 'it' });
   restoreOnce(fresh, null, store({})); assert.equal(fresh.getItem('chess-gui-lang'), 'it', 'no file yet: localStorage stays');
 });
+
+test('in the app every change goes to the file: the first time all our keys, then at each change; written() waits for the disk', async () => {
+  const page = store({ 'chess-gui-lang': 'it', 'other-site': 'x' });
+  Object.defineProperty(globalThis, 'localStorage', { value: page, configurable: true });
+  try {
+    const { store: s, keepIn } = await import('../src/lib/store.ts');
+    const saves: Record<string, string>[] = [];
+    let done = 0;
+    keepIn(async all => { saves.push(all); await new Promise(r => setTimeout(r, 30)); done++; });
+    assert.deepEqual(saves, [{ 'chess-gui-lang': 'it' }], 'no file yet: what localStorage had goes, only our keys');
+    s.set('chess-gui-game', 'shogi');
+    assert.deepEqual(saves.at(-1), { 'chess-gui-lang': 'it', 'chess-gui-game': 'shogi' });
+    s.remove('chess-gui-lang');
+    assert.deepEqual(saves.at(-1), { 'chess-gui-game': 'shogi' });
+    await s.written();
+    assert.equal(done, 3, 'written() resolves when the last save is on disk');
+    assert.equal(s.get('chess-gui-game'), 'shogi');
+  } finally { Reflect.deleteProperty(globalThis, 'localStorage'); }
+});

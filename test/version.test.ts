@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -50,5 +51,17 @@ test('files checked out with Windows line ends (CRLF): the version is found and 
   for (const f of Object.keys(FILES)) {
     const t = readFileSync(join(d, f), 'utf8');
     assert.ok(t.includes('7.3.0') && !/[^\r]\n/.test(t), f);
+  }
+});
+
+test('version script from the command line: shows the version, the next one, and refuses anything else', () => {
+  const run = (...args: string[]) => spawnSync(process.execPath, [fileURLToPath(new URL('../scripts/version.ts', import.meta.url)), ...args], { encoding: 'utf8' });
+  const now = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version as string;
+  assert.equal(run().stdout.trim(), now);
+  const [major, minor] = now.split('.').map(Number);
+  assert.equal(run('next').stdout.trim(), `${major}.${(minor ?? 0) + 1}.0`);
+  for (const bad of [['set'], ['jump']]) {
+    const r = run(...bad);
+    assert.equal(r.status, 1, bad.join(' ')); assert.match(r.stderr, /usage: version\.ts/);
   }
 });
