@@ -3,7 +3,8 @@
   import { showScore, winPctFor } from '../shared/score';
   import { engineArrows } from './lib/arrows';
   import { insights, judgeGame, refuted, tbVerdict, type Glyph } from './lib/insight';
-  import { exportTree, moveNo, nameOf, pathTo } from './lib/tree';
+  import { exportTree, mainline, moveNo, nameOf, pathTo } from './lib/tree';
+  import { clkComments } from './lib/clock';
   import { isTheory, openingOfLine } from '../shared/openings';
   import Book from './ui/Book.svelte';
   import { chess960Number, chess960Start } from '../shared/games/chess';
@@ -35,6 +36,8 @@
   $effect(() => s.syncHuman());
   $effect(() => s.syncMatch());
   $effect(() => s.persist());
+  // While the clock runs, the time shown moves on and a fallen flag ends the game.
+  $effect(() => { if (!s.clockRunning) return; const id = setInterval(() => s.tick(), 100); return () => clearInterval(id); });
 
   let importing = $state(false), text = $state(''), toast = $state(''), bar = $state(48), setup = $state(false);
 
@@ -227,7 +230,7 @@
       <header>
         {#if !s.match}<button class="quiet" onclick={() => (importing = !importing)} aria-expanded={importing}>{t('IMPORT')}</button>{/if}
         <!-- Draughts games are written in PDN: looks like PGN, different name. -->
-        <button class="quiet" onclick={() => copy(exportTree(s.tree), s.game === 'draughts' ? 'PDN' : 'PGN')}>{t('COPY_WHAT', { what: s.game === 'draughts' ? 'PDN' : 'PGN' })}</button>
+        <button class="quiet" onclick={() => copy(exportTree(s.tree, s.clock ? clkComments(s.clock, mainline(s.tree.root).slice(1).map(n => n.uci)) : []), s.game === 'draughts' ? 'PDN' : 'PGN')}>{t('COPY_WHAT', { what: s.game === 'draughts' ? 'PDN' : 'PGN' })}</button>
         <button class="quiet" onclick={() => copy(s.rules.shareFen?.(s.node.fen) ?? s.node.fen, s.rules.shareFen ? 'SFEN' : 'FEN')}>{t('COPY_WHAT', { what: s.rules.shareFen ? 'SFEN' : 'FEN' })}</button>
         {#if !s.match}<button class="quiet" onclick={() => s.reset()}>{t('NEW')}</button>{/if}
         {#if toast}<span class="muted small" role="status">{toast}</span>{/if}

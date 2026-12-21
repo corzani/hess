@@ -419,6 +419,13 @@ export const IT: Record<Key, string> = {
   MOVE_IS_FOUND_BY_P_AT: '{move} la trova {p} a {elo} e {q} a {elo2}.',
   // Match
   YOU_RESIGNED: 'Hai abbandonato',
+  WHITE_OUT_OF_TIME: 'Il Bianco ha finito il tempo',
+  BLACK_OUT_OF_TIME: 'Il Nero ha finito il tempo',
+  TIME_OUT_INSUFFICIENT_MATERIAL: "Tempo scaduto, ma l'avversario non poteva dare matto",
+  CLOCK: 'Orologio',
+  NO_CLOCK: 'Senza orologio',
+  CLOCK_NOTE: 'Minuti a testa + secondi aggiunti dopo ogni mossa. Chi finisce il tempo perde. Maia ci mette il tempo di una persona.',
+  CLOCK_OF: 'Orologio di {who}',
   // Tree
   INVALID_STARTING_POSITION: 'posizione iniziale non valida',
   // Session

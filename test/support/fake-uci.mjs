@@ -103,7 +103,7 @@ function go(words) {
   if (crash && (xq ? xq.fen : makeFen(pos.toSetup())).includes(crash)) process.exit(3);
   const num = k => (words.includes(k) ? Number(words[words.indexOf(k) + 1]) : 0);
   const out = m => (xq && ranks0 ? shift(m, -1) : usi ? moveToUsi(m) : m);
-  const moves = (xq ? xRanked() : ranked()).map(m => ({ ...m, uci: out(m.uci), reply: m.reply.map(out) })), t0 = Date.now(), nodes = num('nodes'), time = num('movetime') || num('byoyomi');
+  const moves = (xq ? xRanked() : ranked()).map(m => ({ ...m, uci: out(m.uci), reply: m.reply.map(out) })), t0 = Date.now(), nodes = num('nodes'), time = num('movetime') || num('byoyomi') || (num('wtime') || num('btime') ? 50 : 0);
   const maxDepth = nodes ? (nodes <= 1000 ? 1 : 3) : Infinity;
   let depth = 0;
   if (flag('maia')) {

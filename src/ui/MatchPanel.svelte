@@ -1,6 +1,7 @@
 <script lang="ts">
   import { t, tx } from '../../shared/i18n';
   import { verdict } from '../lib/play';
+  import { showTime } from '../lib/clock';
   import { s } from '../lib/session.svelte';
 
   let { onnew }: { onnew: () => void } = $props();
@@ -9,6 +10,9 @@
   const check = $derived(s.rules.isCheck(s.node.fen));
   const how = $derived(g.result && verdict(g.result, g.side));
   const TITLE = { won: 'YOU_WON', lost: 'YOU_LOST', draw: 'DRAW' } as const;
+  // The clocks: the opponent's above, yours below, as on the board; the one running is lit.
+  const turn = $derived(s.rules.turn(s.lastNode.fen));
+  const rows = $derived(s.clocks ? ([[g.side === 'white' ? 'black' : 'white', g.label], [g.side, t('YOU')]] as const) : []);
 
   // Resigning asks for confirmation with a second click, valid for a few seconds.
   let sure = $state(false);
@@ -16,6 +20,16 @@
 </script>
 
 <section class="panel analysis match" aria-label={t('GAME_AGAINST_COMPUTER')}>
+  {#if s.clocks}
+    <div class="clocks">
+      {#each rows as [side, who] (side)}
+        {@const ms = s.clocks[side]}
+        <div class="clock" class:on={!g.result && turn === side} class:low={ms < 10_000} role="timer" aria-label={t('CLOCK_OF', { who })}>
+          <span class="name">{who}</span><span class="time">{showTime(ms)}</span>
+        </div>
+      {/each}
+    </div>
+  {/if}
   <div class="verdict" aria-live="polite">
     {#if g.result && how}
       <p class="lead {how}">{t(TITLE[how])}</p><p>{tx(g.result.why)}.</p>
@@ -46,6 +60,12 @@
 
 <style>
   .match { display: flex; flex-direction: column; }
+  .clocks { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px 0; }
+  .clock { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink2); }
+  .clock .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .clock .time { font-size: 28px; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .clock.on { border-color: var(--accent); color: var(--ink); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  .clock.low .time { color: var(--bad); }
   .verdict { padding: 14px 16px; } .verdict p { margin: 3px 0; } .verdict .lead { font-size: 26px; font-weight: 650; line-height: 1.2; margin: 0 0 6px; }
   .verdict > button { margin: 4px 0 6px; }
   .who { margin-top: 10px !important; color: var(--ink2); }

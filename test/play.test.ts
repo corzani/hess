@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { pickHuman } from '../core/opponent.ts';
+import { humanDelay, pickHuman } from '../core/opponent.ts';
 import { Manager } from '../core/manager.ts';
 import { Registry, type Entry, type NewEntry } from '../core/registry.ts';
 import { openSession } from '../core/session.ts';
-import type { ClientMsg, ServerMsg } from '../shared/types.ts';
+import type { ClientMsg, GoTimes, ServerMsg } from '../shared/types.ts';
 import { lastOwnMove, opponentLabel, outcome, resigned, verdict } from '../src/lib/play.ts';
 import { addMove, mainline, newTree, pathTo, type TreeNode } from '../src/lib/tree.ts';
 import { chess } from '../shared/games/chess.ts';
@@ -74,7 +74,7 @@ function setup(...entries: NewEntry[]) {
   for (const e of entries) reg.put(e);
   reg.update(d => ({ ...d, threads: Math.min(d.threads, 4) }));
   const s = openSession(reg, new Manager(reg), m => got.push(m));
-  const play = (job: number, opponent: Extract<ClientMsg, { t: 'play' }>['opponent'], moves: string[] = [], fen = START) => s.receive({ t: 'play', job, fen, moves, opponent });
+  const play = (job: number, opponent: Extract<ClientMsg, { t: 'play' }>['opponent'], moves: string[] = [], fen = START, clock?: GoTimes) => s.receive({ t: 'play', job, fen, moves, opponent, ...(clock ? { clock } : {}) });
   const reply = (job: number) => until(() => got.find((m): m is Played => m.t === 'played' && m.job === job), `move ${job}`);
   return { reg, s, got, play, reply };
 }
@@ -141,4 +141,55 @@ test('if the engine is updated while thinking, the new one answers', async () =>
   assert.ok(logOf(l2).includes('go movetime 1000'));
   await until(() => !alive(l1).length, 'the old one is closed');
   t.s.close();
+});
+
+test('with the clock the engine gets both times and manages its own; without, a second per move', async () => {
+  const log = join(tmp(), 'l'), t = setup(fake('sf', 'Stockfish 19', '--log', log));
+  t.play(1, { kind: 'engine', id: 'sf', elo: 1800 }, ['e2e4'], START, { wtime: 177000, btime: 180000, winc: 2000, binc: 2000 });
+  assert.ok((await t.reply(1)).move);
+  assert.ok(logOf(log).includes('go wtime 177000 btime 180000 winc 2000 binc 2000'), logOf(log).join('\n'));
+  assert.ok(!logOf(log).includes('go movetime 1000'));
+  t.s.close();
+});
+
+test('Maia with the clock: takes the time a person would, then answers', async () => {
+  const d = tmp(), t = setup(...maias(d, [1500]));
+  t.play(1, { kind: 'maia', elo: 1500 });
+  const t0 = Date.now(); assert.ok((await t.reply(1)).move); const fast = Date.now() - t0;
+  // 3 minutes on the clock, after the opening moves: at least the 0.4 s minimum, well under a fifth of the time.
+  const moves = ['e2e4', 'e7e5', 'g1f3', 'b8c6', 'f1c4', 'g8f6', 'd2d3', 'f8c5', 'c2c3', 'd7d6', 'b1d2', 'a7a6', 'h2h3', 'h7h6', 'e1g1', 'e8g8'];
+  t.play(2, { kind: 'maia', elo: 1500 }, moves, START, { wtime: 30000, btime: 30000, winc: 0, binc: 0 });
+  const t1 = Date.now(); assert.ok((await t.reply(2)).move); const slow = Date.now() - t1;
+  assert.ok(slow >= 400 && slow < 6000 + fast, `${slow} ms`);
+  t.s.close();
+});
+
+test('human times: quick on obvious moves and in the opening, longer when unsure, quick when short of time', () => {
+  const mid = { elo: 1500, ply: 40, left: 300_000, inc: 0 }, even = () => 0.5;
+  const obvious = humanDelay({ a: 95, b: 5 }, mid, even), unsure = humanDelay({ a: 25, b: 25, c: 25, d: 25 }, mid, even);
+  assert.ok(unsure > obvious * 2, `${obvious} ${unsure}`);
+  assert.ok(humanDelay({ a: 25, b: 25, c: 25, d: 25 }, { ...mid, ply: 4 }, even) < unsure / 2, 'the opening goes quickly');
+  assert.ok(humanDelay({ a: 25, b: 25, c: 25, d: 25 }, { ...mid, elo: 1900 }, even) > humanDelay({ a: 25, b: 25, c: 25, d: 25 }, { ...mid, elo: 1100 }, even), 'stronger levels stop longer');
+  assert.ok(humanDelay({ a: 25, b: 25, c: 25, d: 25 }, { ...mid, inc: 10_000 }, even) > unsure, 'the increment is used');
+  // never more than a fifth of the time left, nor a minute and a half
+  for (const left of [1000, 5000, 20_000, 3_600_000]) for (const r of [0, 0.5, 0.999])
+    assert.ok(humanDelay({ a: 10, b: 10 }, { ...mid, left }, () => r) <= Math.min(left / 5, 90_000), `${left} ${r}`);
+  assert.ok(humanDelay({ a: 25, b: 25 }, { ...mid, left: 3000 }, even) <= 600, 'short of time it plays quickly');
+  // chance changes the time, but within limits (at the extremes about half and twice)
+  const lo = humanDelay({ a: 50, b: 50 }, mid, () => 0), hi = humanDelay({ a: 50, b: 50 }, mid, () => 0.999);
+  assert.ok(lo < hi && hi < lo * 4.5, `${lo} ${hi}`);
+});
+
+test('human times are those of a person: seconds in the opening, tens of seconds only in hard middlegames', () => {
+  const unsure = { a: 30, b: 25, c: 25, d: 20 }, obvious = { a: 90, b: 10 };
+  const between = (ms: number, lo: number, hi: number, what: string) => assert.ok(ms >= lo * 1000 && ms <= hi * 1000, `${what}: ${ms} ms`);
+  for (const r of [0.2, 0.5, 0.8]) {
+    const luck = () => r;
+    // 30+0, move 4 with the net unsure (the 36 seconds seen in a real game were far too many)
+    between(humanDelay(unsure, { elo: 1500, ply: 6, left: 1_790_000, inc: 0 }, luck), 2, 10, '30+0, move 4');
+    between(humanDelay(unsure, { elo: 1500, ply: 50, left: 1_200_000, inc: 0 }, luck), 15, 60, '30+0, hard middlegame');
+    between(humanDelay(obvious, { elo: 1500, ply: 50, left: 1_200_000, inc: 0 }, luck), 5, 20, '30+0, obvious middlegame move');
+    between(humanDelay(unsure, { elo: 1500, ply: 40, left: 120_000, inc: 2000 }, luck), 2, 12, '3+2, middlegame');
+    between(humanDelay(unsure, { elo: 1500, ply: 2, left: 180_000, inc: 2000 }, luck), 0.4, 3, '3+2, first moves');
+  }
 });

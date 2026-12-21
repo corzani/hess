@@ -74,6 +74,7 @@ export function lichessRules(id: LichessId): Rules {
     // A dropped piece (P@e4) highlights only the arrival square.
     squares: uci => (/^[a-h][1-8][a-h][1-8]/.test(uci) ? [uci.slice(0, 2), uci.slice(2, 4)] : /^[PNBRQ]@[a-h][1-8]$/.test(uci) ? [uci.slice(2), uci.slice(2)] : null),
     isCheck: fen => posOf(fen).isCheck(),
+    canMate: (fen, side) => !posOf(fen).hasInsufficientMaterial(side),
     ending: fen => end(posOf(fen)),
     outcome(fens) {
       const last = fens.at(-1)!, pos = posOf(last);
@@ -107,7 +108,7 @@ export function lichessRules(id: LichessId): Rules {
     writeGame(g) {
       const moves = new PgnNode<PgnNodeData>();
       const copy = (src: RecordNode[], dst: PgnNode<PgnNodeData>) => {
-        for (const c of src) { const n = new ChildNode<PgnNodeData>({ san: c.san }); dst.children.push(n); copy(c.children, n); }
+        for (const c of src) { const n = new ChildNode<PgnNodeData>({ san: c.san, ...(c.comment ? { comments: [c.comment] } : {}) }); dst.children.push(n); copy(c.children, n); }
       };
       copy(g.moves, moves);
       const headers = new Map(g.headers);

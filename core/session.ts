@@ -7,12 +7,13 @@ import { AnalysisEngine } from './engine.ts';
 import { AuxEngine, Cancelled } from './auxengine.ts';
 import { Humans } from './human.ts';
 import { entryOptions, type Manager } from './manager.ts';
-import { EngineOpponent, pickHuman, strengthOf } from './opponent.ts';
+import { EngineOpponent, humanDelay, pickHuman, strengthOf } from './opponent.ts';
 import type { Entry, Registry } from './registry.ts';
 import { tbMen } from './tablebase.ts';
 import { t } from '../shared/i18n.ts';
 
 const gameOf = (e: Entry): GameId => e.game ?? 'chess';
+const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
 export interface Session { receive(m: ClientMsg): void; close(): void }
 
 /** A window (or tab) with its engines. It does not know whether messages travel over WebSocket or IPC. */
@@ -175,20 +176,28 @@ export function openSession(reg: Registry, mgr: Manager, emit: (m: ServerMsg) =>
       case 'play': {
         const game = m.game ?? 'chess', rules = await rulesReady(game), { start, last, end } = replay(rules, m.fen, m.moves);
         if (end) return;
-        const o = m.opponent;
+        const o = m.opponent, asked = Date.now(), c = m.clock;
         try {
           // The engine is looked up at every attempt: if it is updated while thinking, it retries with the new one.
-          const move = o.kind === 'maia'
-            ? pickHuman(await retry(() => {
+          let move: string;
+          if (o.kind === 'maia') {
+            const probs = await retry(() => {
               const l = maia().find(x => x.elo === o.elo);
               if (!l) throw new Error(t('MAIA_ELO_NET_IS_NOT', { elo: o.elo }));
               return getHumans(l.e).ask(l.weights, start, m.moves, posOf(last));
-            }))
-            : await retry(() => {
-              const e = reg.data.engines.find(x => x.id === o.id);
-              if (!e || !reg.available(e) || gameOf(e) !== game) throw new Error(t('THIS_ENGINE_IS_NO_LONGER'));
-              return getOpponent(e).move(start, m.moves, u => rules.play(last, u)?.uci ?? null, defined({ elo: o.elo, limit: strengthOf(e) }));
             });
+            move = pickHuman(probs);
+            // With the clock Maia also takes the time a person would.
+            if (c) {
+              const white = rules.turn(last) === 'white';
+              const wait = humanDelay(probs, { elo: o.elo, ply: rules.ply(last), left: white ? c.wtime : c.btime, inc: white ? c.winc : c.binc });
+              await sleep(Math.max(0, wait - (Date.now() - asked)));
+            }
+          } else move = await retry(() => {
+            const e = reg.data.engines.find(x => x.id === o.id);
+            if (!e || !reg.available(e) || gameOf(e) !== game) throw new Error(t('THIS_ENGINE_IS_NO_LONGER'));
+            return getOpponent(e).move(start, m.moves, u => rules.play(last, u)?.uci ?? null, defined({ elo: o.elo, limit: strengthOf(e), clock: c }));
+          });
           send({ t: 'played', job: m.job, move });
         } catch (e) {
           if (e instanceof Cancelled) throw e;

@@ -78,13 +78,14 @@ They are handled from **Manage engines**: downloads, updates, nets for Leela and
 
 ## Playing against the computer
 
-«Play», at the top: you choose the opponent, the colour and whether to start from the beginning or from the position on the board.
+«Play», at the top: you choose the opponent, the colour, the clock and whether to start from the beginning or from the position on the board.
 
 - **Maia** (a level from 1100 to 1900) plays like a person: it draws the move from the net's probabilities, dropping those under 5% (`core/opponent.ts`).
-- **Stockfish** at limited strength (`UCI_LimitStrength` and `UCI_Elo`, from 1320 to 3190) or full; the other engines at full strength, with their settings. One second per move, in a separate process.
+- **Stockfish** at limited strength (`UCI_LimitStrength` and `UCI_Elo`, from 1320 to 3190) or full; the other engines at full strength, with their settings. One second per move without the clock, in a separate process.
 - During the game no analysis, bar, arrows, threat, piece values or tabs; keys only to move through the moves and flip the board. Pasting or dropping a game does nothing.
 - End: mate, stalemate, insufficient material, threefold repetition and 50 moves (applied by themselves), resignation (with confirmation). Then a rematch with colours swapped, or the analysis of the game.
 - «Take back» removes your last move and the reply. The game in progress is found again on reopening the app.
+- **Clock** (chess and the Lichess variants): 3+2, 5+0, 10+0, 15+10, 30+0 or none. Out of time loses (a draw if the other side could never mate). Engines get both times and manage their own; Maia takes the time a person would: quick on obvious moves and in the opening, longer when unsure, faster when short of time (`humanDelay` in `core/opponent.ts`). The clocks follow the line (`src/lib/clock.ts`): take back puts them back, and the copied PGN has `TimeControl` and `[%clk …]`.
 
 ## Keys
 

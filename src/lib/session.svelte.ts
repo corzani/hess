@@ -9,6 +9,8 @@ import { addMove, mainline, newTree, pathTo, treeFromRecord, writeTree, type Gam
 import { lastOwnMove, outcome, pgnDate, resigned, type Match, type Result, type Side } from './play.ts';
 import { getLang, t, tx } from '../../shared/i18n.ts';
 import { store } from './store.ts';
+import { flagged, goTimes, newClock, onLine, parseClock, remaining, saveClock, tcHeader, timeout, type Clock, type TimeControl } from './clock.ts';
+import { untrack } from 'svelte';
 
 declare global {
   interface Window { engineBridge?: { open(on: (m: ServerMsg) => void): void; send(m: ClientMsg): void; pickEngine(): void; bar?: WinBar } }
@@ -123,6 +125,18 @@ class Session {
   lastNode = $derived(mainline(this.tree.root).at(-1)!);
   myTurn = $derived(!!this.match && !this.match.result && !this.thinking && this.node.id === this.lastNode.id && this.rules.turn(this.node.fen) === this.match.side);
   canUndo = $derived(!!this.match && !!lastOwnMove(this.rules, mainline(this.tree.root), this.match.side));
+  /** the clock of the game against the computer; null = played without */
+  clock = $state.raw<Clock | null>(null);
+  /** the time, refreshed while the clock runs */
+  now = $state(Date.now());
+  /** when the game with the clock ended: from then the clocks stand still */
+  private clockEnd = 0;
+  private savedAt = 0;
+  /** the moves of the game, in order */
+  private line = $derived(mainline(this.tree.root).slice(1).map(n => n.uci));
+  clockRunning = $derived(!!this.match && !this.match.result && !!this.clock && !!this.game);
+  /** each side's time, as shown */
+  clocks = $derived(this.match && this.clock ? remaining(this.clock, this.line, this.rules.turn(this.tree.root.fen), this.match.result ? this.clockEnd : this.now) : null);
   private playJob = 0;
   private playSent = 0;
   private playRetry = $state(0);
@@ -245,7 +259,7 @@ class Session {
   private setTree(t: GameTree) {
     this.stopReview();
     this.review = new Map(); this.reviewLine = [];
-    this.tree = t; this.node = this.tree.root; this.error = ''; this.match = null;
+    this.tree = t; this.node = this.tree.root; this.error = ''; this.match = null; this.clock = null;
   }
 
   /** Called from an effect: if it is the computer's turn, asks for its move; if the game is over, records it. */
@@ -254,23 +268,40 @@ class Session {
     void this.playRetry;
     const job = ++this.playJob;
     this.thinking = false;
+    // The clock follows the line: a move more is timed, a move taken back is forgotten.
+    const line = this.line, first = this.rules.turn(this.tree.root.fen);
+    const c = untrack(() => this.clock), timed = g && !g.result && c ? onLine(c, line, first, Date.now()) : c;
+    if (timed !== c) untrack(() => { this.clock = timed; });
     if (!g || g.result || !connected || !this.game || node.id !== last.id) return;
     const path = pathTo(node), r = outcome(this.rules, path);
     if (r) { this.finish(r); return; }
     if (this.rules.turn(node.fen) === g.side) return;
     this.thinking = true; this.playSent = Date.now();
-    this.send({ t: 'play', job, fen: path[0].fen, moves: path.slice(1).map(n => n.uci), opponent: g.opponent, game: this.tree.game });
+    this.send({ t: 'play', job, fen: path[0].fen, moves: path.slice(1).map(n => n.uci), opponent: g.opponent, game: this.tree.game, ...(timed ? { clock: goTimes(timed, line, first, Date.now()) } : {}) });
   }
-  startMatch(o: { opponent: Opponent; label: string; side: Side | 'random'; fen?: string }) {
+  /** Called often while the clock runs: the time shown moves on, and whoever reaches zero loses. */
+  tick() {
+    const g = this.match, c = this.clock;
+    this.now = Date.now();
+    if (!g || g.result || !c) return;
+    const out = flagged(c, this.line, this.rules.turn(this.tree.root.fen), this.now);
+    if (out) this.finish(timeout(this.rules, this.lastNode.fen, out));
+    // The time spent on the move in progress is saved every few seconds, so that closing the app does not lose it.
+    else if (this.now - this.savedAt > 2000) this.persist();
+  }
+  startMatch(o: { opponent: Opponent; label: string; side: Side | 'random'; fen?: string; tc?: TimeControl | null }) {
     const side: Side = o.side === 'random' ? (Math.random() < .5 ? 'white' : 'black') : o.side;
     const headers = new Map([['Event', t('GAME_AGAINST_COMPUTER')], ['Date', pgnDate()], ['White', side === 'white' ? t('YOU') : o.label], ['Black', side === 'black' ? t('YOU') : o.label]]);
+    if (o.tc) headers.set('TimeControl', tcHeader(o.tc));
     this.games = []; this.setTree(newTree(this.rules, o.fen ?? this.fresh(), headers));
+    this.clock = o.tc ? newClock(o.tc, Date.now()) : null;
     this.match = { opponent: o.opponent, label: o.label, side, start: this.tree.root.fen, result: null };
     this.orientation = side;
   }
   /** Rematch: same opponent and same start, colours swapped. */
-  rematch() { const g = this.match; if (g) this.startMatch({ ...g, side: g.side === 'white' ? 'black' : 'white', fen: g.start }); }
+  rematch() { const g = this.match; if (g) this.startMatch({ ...g, side: g.side === 'white' ? 'black' : 'white', fen: g.start, tc: this.clock?.tc ?? null }); }
   private finish(r: Result) {
+    this.clockEnd = Date.now();
     this.match = { ...this.match!, result: r };
     this.tree.headers = new Map(this.tree.headers).set('Result', r.score);
   }
@@ -327,7 +358,9 @@ class Session {
   persist() {
     const g = this.game;
     if (!g) return;
-    const data = { active: this.active, multipv: this.multipv, movetime: this.movetime, threatOn: this.threatOn, tab: this.tab, pgn: writeTree(this.tree), match: this.match };
+    const c = this.clock;
+    this.savedAt = Date.now();
+    const data = { active: this.active, multipv: this.multipv, movetime: this.movetime, threatOn: this.threatOn, tab: this.tab, pgn: writeTree(this.tree), match: this.match, clock: c && saveClock(c, this.match?.result ? this.clockEnd : this.savedAt) };
     store.set(keyOf(g, this.variant), JSON.stringify(data));
   }
   /**
@@ -344,7 +377,7 @@ class Session {
     this.movetime = saved.movetime === undefined ? 30000 : saved.movetime;
     this.threatOn = saved.threatOn ?? false; this.tab = saved.tab ?? null; this.xrayOn = false;
     this.games = []; this.setTree(newTree(rulesFor(g), variantOf(g, variant)?.start?.()));
-    if (saved.pgn && this.load(saved.pgn)) { this.last(); this.match = saved.match ?? null; }
+    if (saved.pgn && this.load(saved.pgn)) { this.last(); this.match = saved.match ?? null; this.clock = parseClock(saved.clock, Date.now()); this.clockEnd = this.now = Date.now(); }
     this.orientation = this.match?.side ?? 'white';
     this.error = '';
     // The first time, with no engine installed, the manager opens.

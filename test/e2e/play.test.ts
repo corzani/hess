@@ -1,10 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fake, logOf, maias, tmp } from '../support/util.ts';
 import { launch, loadText, move, moves, verdict, type Page } from './app.ts';
 
 const opt = { timeout: 90_000 };
 const status = (p: Page) => p.locator('.match .lead').innerText();
+/** The seconds a clock shows. */
+async function clockOf(p: Page, who: string) {
+  const [m, s] = (await p.getByRole('timer', { name: `Clock of ${who}` }).locator('.time').innerText()).split(':').map(Number);
+  return (m ?? 0) * 60 + (s ?? 0);
+}
 async function start(p: Page, who: string, side: 'White' | 'Black', here = false) {
   await p.getByRole('button', { name: 'Play', exact: true }).click();
   const d = p.locator('dialog[open]');
@@ -161,4 +168,57 @@ test('Fischer Random against the computer: it starts from a new random position,
   await p.getByRole('button', { name: 'Rematch' }).click();
   await p.locator('.match', { hasText: 'Your move' }).waitFor();
   assert.equal(await p.locator('.names', { hasText: 'Fischer Random no.' }).innerText(), name);
+});
+
+test('game with the clock: both clocks run, a move gains the increment, the engine gets the times, the PGN carries them, reopening keeps them, out of time loses', opt, async t => {
+  const one = await launch(t, { engines: [fake('sf', 'Stockfish 19')] });
+  const p = one.p, secs = (who: string, page = p) => clockOf(page, who);
+  await p.locator('.engine').first().waitFor();
+  await p.getByRole('button', { name: 'Play', exact: true }).click();
+  const d = p.locator('dialog[open]');
+  await d.getByLabel('Opponent').selectOption('eng:sf:1800');
+  assert.equal(await d.getByRole('button', { name: 'No clock' }).getAttribute('aria-pressed'), 'true', 'no clock unless chosen');
+  await d.getByRole('button', { name: '3+2', exact: true }).click();
+  await d.getByText('Out of time loses').waitFor();
+  await d.getByRole('button', { name: 'White', exact: true }).click();
+  await d.getByRole('button', { name: 'Begin', exact: true }).click();
+  await p.locator('.match', { hasText: 'Your move' }).waitFor();
+  assert.equal(await secs('Stockfish 19 (Elo 1800)'), 180);
+  await p.waitForFunction(() => document.querySelector('[role=timer][aria-label="Clock of You"] .time')?.textContent === '2:58');
+  assert.equal(await secs('Stockfish 19 (Elo 1800)'), 180, 'only the side to move loses time');
+  assert.ok(await p.locator('[role=timer].on', { hasText: 'You' }).count(), 'yours is lit');
+
+  await move(p, 'e2', 'e4');
+  await p.waitForFunction(() => document.querySelectorAll('.moves .mv').length === 2);
+  await p.locator('.match', { hasText: 'Your move' }).waitFor();
+  const mine = await secs('You');
+  assert.ok(mine >= 179 && mine <= 181, `about 3 minutes less what was spent, plus 2 seconds: ${mine}`);
+  // Black's clock starts with the question: by then a few ms may have gone (179 995 instead of 180 000).
+  const go = logOf(one.log).find(l => l.startsWith('go wtime')) ?? '', [, w, b] = /^go wtime (\d+) btime (\d+) winc 2000 binc 2000$/.exec(go) ?? [];
+  assert.ok(Number(w) > 170_000 && Number(w) <= 182_000 && Number(b) > 179_000 && Number(b) <= 180_000, `the engine got the clocks: ${go}`);
+
+  // Copy PGN: the time control and the clock after each move.
+  await p.evaluate(() => { Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (x: string) => { (window as unknown as { copied: string }).copied = x; } } }); });
+  await p.getByRole('button', { name: 'Copy PGN' }).click();
+  const pgn = await p.evaluate(() => (window as unknown as { copied: string }).copied);
+  assert.match(pgn, /\[TimeControl "180\+2"\]/);
+  assert.match(pgn, /1\. e4 \{ \[%clk 0:0[23]:\d\d\] \} \S+ \{ \[%clk 0:0[23]:\d\d\] \}/);
+
+  // Closed and reopened: the clocks are as they were. Then, saved with only a second and a half left: the flag falls.
+  await p.waitForTimeout(2500); await one.quit();
+  const file = join(one.dir, 'page.json'), page = JSON.parse(readFileSync(file, 'utf8'));
+  const saved = JSON.parse(page['chess-gui']);
+  assert.ok(saved.clock.spent >= 2000, `the time spent on the move is saved: ${saved.clock.spent}`);
+  const two = await launch(t, { dir: one.dir });
+  const left = await secs('You', two.p);
+  assert.ok(left >= mine - 6 && left <= mine - 2, `reopened with the time it had (${mine} less what was spent): ${left}`);
+  await two.quit();
+  const mineLeft = saved.clock.moves[0].left;
+  page['chess-gui'] = JSON.stringify({ ...saved, clock: { ...saved.clock, spent: mineLeft - 1500 } });
+  writeFileSync(file, JSON.stringify(page));
+  const { p: q } = await launch(t, { dir: one.dir });
+  await q.locator('.match', { hasText: 'You lost' }).waitFor({ timeout: 10_000 });
+  await q.locator('.match', { hasText: 'White ran out of time.' }).waitFor();
+  assert.equal(await q.getByRole('timer', { name: 'Clock of You' }).locator('.time').innerText(), '0:00.0');
+  await q.locator('.names', { hasText: '0-1' }).waitFor();
 });

@@ -14,7 +14,7 @@ export interface Ending { winner: Side | null; why: string }
 export interface Step { uci: string; san: string; fen: string }
 
 /** A game read from a file: moves are in the game's notation, with variations. */
-export interface RecordNode { san: string; children: RecordNode[] }
+export interface RecordNode { san: string; children: RecordNode[]; /** written after the move (the clock, [%clk …]) */ comment?: string }
 export interface GameRecord {
   headers: Map<string, string>;
   /** starting position; null if the file gives an invalid one */
@@ -54,6 +54,8 @@ export interface Rules {
   fromSan(fen: string, san: string): string | null;
   readGames(text: string): GameRecord[];
   writeGame(g: GameRecord): string;
+  /** Could this side still mate, with the material it has? Absent = always. For a fallen flag: if not, it is a draw. */
+  canMate?(fen: string, side: Side): boolean;
   /** The position as copied for other programs (shogi uses SFEN); absent = the FEN itself. */
   shareFen?(fen: string): string;
   /** The position for the board (chessgroundx), if the game's FEN does not fit as it is (draughts). */
