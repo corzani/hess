@@ -51,7 +51,14 @@ export async function snapshot(wrap: HTMLElement, size: { files: number; ranks: 
       }
     } else await paint(b);
   }
-  for (const sq of wrap.querySelectorAll('cg-board square.last-move, cg-board square.check')) await paint(sq);
+  for (const sq of wrap.querySelectorAll('cg-board square.last-move')) await paint(sq);
+  // Check: the page draws it with a gradient, which a canvas cannot copy; the same ring, drawn here.
+  for (const sq of wrap.querySelectorAll('cg-board square.check')) {
+    const [x, y, w, h] = at(sq), r = Math.min(w, h) / 2, xq = !!sq.closest('.xq');
+    g.beginPath(); g.arc(x + w / 2, y + h / 2, r * (xq ? .95 : .865), 0, 2 * Math.PI);
+    if (!xq) { g.fillStyle = 'rgb(224 57 58 / .28)'; g.fill(); }
+    g.strokeStyle = '#e0393a'; g.lineWidth = r * (xq ? .08 : .13); g.stroke();
+  }
   for (const p of wrap.querySelectorAll('piece')) {
     if (p.closest('.promo')) continue;
     await paint(p);

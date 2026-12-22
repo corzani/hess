@@ -37,7 +37,7 @@ export function shogiCss(): string {
     '.sh cg-board square, .sh .cg-wrap piece { width: calc(100% / 9); height: calc(100% / 9); }',
     '.sh piece { background-size: 96%; background-position: center; background-repeat: no-repeat; }',
     '.sh cg-board square.last-move { background-color: rgb(210 150 40 / .38); }',
-    '.sh cg-board square.check { background: radial-gradient(circle, #e0393a 0 40%, transparent 65%); }',
+    '.sh cg-board square.check { background: radial-gradient(circle closest-side, rgb(224 57 58 / .28) 0 77%, #e0393a 80% 93%, transparent 96%); }',
     '.sh cg-board square.move-dest { background: radial-gradient(rgb(20 85 30 / .5) 19%, transparent 21%); }',
     '.sh cg-board square.oc.move-dest { background: radial-gradient(transparent 0 70%, rgb(20 85 30 / .35) 72%); }',
     // Coordinates: numbers 9 to 1 on top, letters a to i on the right (as in the moves "P-7f").

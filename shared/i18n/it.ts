@@ -784,4 +784,6 @@ export const IT: Record<Key, string> = {
   JAPANESE_NOTATION_TITLE: "Mosse in notazione giapponese (７六歩) invece che occidentale (P-7f)",
   WESTERN_PIECES: "Pezzi occidentali",
   WESTERN_PIECES_TITLE: "Disegna i pezzi come negli scacchi (ferz e met una regina piccola, alfil e khon un alfiere piccolo) invece della serie tradizionale del gioco",
+  PIECE_SET: "Serie di pezzi",
+  CLASSIC_PIECES: "Classici",
 };

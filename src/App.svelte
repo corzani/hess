@@ -10,6 +10,9 @@
   import { chess960Number, chess960Start } from '../shared/games/chess';
   import { checksLeft } from '../shared/games/lichess';
   import { fairyDef, isFairy } from '../shared/games/fairy';
+  import { CHESS_SETS, XIANGQI_SETS } from './lib/pieceSets';
+  import { usePieceCss } from './lib/pieceFiles';
+  import { useFairyCss } from './lib/fairyArt';
   import { s, type Tab } from './lib/session.svelte';
   import GamePicker from './ui/GamePicker.svelte';
   import Board from './ui/Board.svelte';
@@ -123,6 +126,18 @@
   const kif = $derived(s.game === 'shogi' ? writeKif(s.tree.headers, s.tree.root.fen, mainline(s.tree.root).slice(1).map(n => n.uci)) : null);
   /** the traditional set of an old or Asian chess game, which a button swaps for Western pieces */
   const look = $derived(isFairy(s.tree.game) ? fairyDef(s.tree.game).look : undefined);
+  /** which piece sets can be chosen here: xiangqi's, chess's (every game drawn with chess pieces), or none */
+  const setMenu = $derived(s.tree.game === 'xiangqi' ? 'xiangqi' : ['shogi', 'draughts'].includes(s.tree.game) || (look && !s.western) ? null : 'chess');
+  const sets = $derived<readonly { id: string; name: string; credit: string }[]>(setMenu === 'xiangqi' ? XIANGQI_SETS : CHESS_SETS);
+  const setNow = $derived(setMenu === 'xiangqi' ? s.pieces.xiangqi : s.pieces.chess);
+  $effect(() => {
+    usePieceCss(s.pieces.chess, s.pieces.xiangqi);
+    if (isFairy(s.tree.game)) useFairyCss(s.tree.game, s.pieces.chess);
+  });
+  function chooseSet(id: string) {
+    if (setMenu === 'xiangqi') { const x = XIANGQI_SETS.find(o => o.id === id); if (x) s.setPieces({ xiangqi: x.id }); }
+    else { const c = CHESS_SETS.find(o => o.id === id); if (c) s.setPieces({ chess: c.id }); }
+  }
   const boardEl = () => document.querySelector<HTMLElement>('.boardrow .wrap');
   const fileName = (ext: string) => `${(s.tree.headers.get('White') && s.tree.headers.get('White') !== '?' ? `${s.tree.headers.get('White')} - ${s.tree.headers.get('Black')}` : 'Hess').replace(/[^A-Za-z0-9 ._-]/g, '').trim() || 'Hess'} ${new Date().toISOString().slice(0, 10)}.${ext}`;
   async function saved(name: string, bytes: Uint8Array, type: string) {
@@ -207,7 +222,7 @@
 <PlaySetup bind:open={setup} onduel={() => (duel = true)} />
 <Profile bind:open={profile} />
 <DuelSetup bind:open={duel} />
-<main style:--bar="{bar}px" style:--ratio={s.def.size.files / (s.def.size.ranks + (s.def.hands ? 2 : 0))} style:--step="{s.def.size.files}px" class:titled={titleBar} class:mac={titleBar?.native} class:west={s.western}>
+<main style:--bar="{bar}px" style:--ratio={s.def.size.files / (s.def.size.ranks + (s.def.hands ? 2 : 0))} style:--step="{s.def.size.files}px" class="cs-{s.pieces.chess} xs-{s.pieces.xiangqi}" class:titled={titleBar} class:mac={titleBar?.native} class:west={s.western}>
   <section class="panel setup" aria-label={t('ENGINES')} bind:offsetHeight={bar} use:dragBar={titleBar}>
     {#if s.practice}
     <div class="chips"><b class="playing">{t('EXERCISES')}</b></div>
@@ -262,6 +277,9 @@
       {/if}
       <button onclick={() => (s.orientation = s.orientation === 'white' ? 'black' : 'white')} title="F">{t('FLIP')}</button>
       {#if look}<button aria-pressed={s.western} onclick={() => (s.western = !s.western)} title={t('WESTERN_PIECES_TITLE')}>{t('WESTERN_PIECES')}</button>{/if}
+      {#if setMenu}<select class="sets" aria-label={t('PIECE_SET')} title={sets.find(o => o.id === setNow)?.credit ?? ''} value={setNow} onchange={e => chooseSet(e.currentTarget.value)}>
+        {#each sets as o (o.id)}<option value={o.id} title={o.credit}>{o.id === 'cburnett' ? t('CLASSIC_PIECES') : o.name}</option>{/each}
+      </select>{/if}
       <span class="sp"></span>
       {#if !s.match && !s.practice && !s.duel}
       <button aria-pressed={s.threatOn} disabled={!s.hasAux} onclick={() => (s.threatOn = !s.threatOn)} title={t('WHAT_OPPONENT_WOULD_DO_IF')}>{t('THREAT')}</button>

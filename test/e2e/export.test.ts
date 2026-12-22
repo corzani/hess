@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { inflateSync } from 'node:zlib';
 import { fake, sfake } from '../support/util.ts';
 import { launch, loadText, moves } from './app.ts';
 
@@ -41,6 +42,37 @@ test('the position as a picture and the game as an animated GIF, saved where the
   assert.ok(has('e4e9e0', 'b9c4bb') && has('7f9c8d', '587465'), 'light and dark squares');
   assert.ok(has('000000') && has('ffffff'), 'black and white pieces');
   await p.getByRole('button', { name: 'GIF', exact: true }).waitFor();
+});
+
+/** The RGBA pixel at (x, y) of a PNG as the page writes it (8 bits, RGBA, not interlaced). */
+function pixel(png: Buffer, x: number, y: number): number[] {
+  const [w, h] = pngSize(png), idat: Buffer[] = [];
+  for (let i = 8; i < png.length;) { const n = png.readUInt32BE(i), type = png.subarray(i + 4, i + 8).toString(); if (type === 'IDAT') idat.push(png.subarray(i + 8, i + 8 + n)); i += 12 + n; }
+  const raw = inflateSync(Buffer.concat(idat)), stride = w * 4, out = Buffer.alloc(stride * h);
+  for (let r = 0; r < h; r++) {
+    const f = raw[r * (stride + 1)], line = raw.subarray(r * (stride + 1) + 1, (r + 1) * (stride + 1));
+    for (let i = 0; i < stride; i++) {
+      const a = i >= 4 ? out[r * stride + i - 4] : 0, b = r ? out[(r - 1) * stride + i] : 0, c = i >= 4 && r ? out[(r - 1) * stride + i - 4] : 0;
+      const pr = (() => { const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c); return pa <= pb && pa <= pc ? a : pb <= pc ? b : c; })();
+      out[r * stride + i] = (line[i] + [0, a, b, (a + b) >> 1, pr][f]) & 255;
+    }
+  }
+  return [...out.subarray(y * stride + x * 4, y * stride + x * 4 + 4)];
+}
+
+test('check: a red ring round the king, on the board and in the picture', opt, async t => {
+  const { p, dir } = await launch(t, { engines: [fake('sf')] });
+  await loadText(p, '1. e4 f5 2. Qh5+ *'); await p.keyboard.press('End');
+  const check = p.locator('cg-board square.check');
+  await check.waitFor();
+  assert.match(await check.evaluate(e => getComputedStyle(e).backgroundImage), /radial-gradient\(circle closest-side.*rgb\(224, 57, 58\) 80%, rgb\(224, 57, 58\) 93%/);
+  await p.getByRole('button', { name: 'Image', exact: true }).click();
+  const png = await waitFile(dir, '.png'), [w] = pngSize(png), sq = w / 8;
+  // On the ring, right of the king on e8; and nothing red far from it.
+  const [r, g, b] = pixel(png, Math.round(4.5 * sq + .865 * sq / 2), Math.round(.5 * sq));
+  assert.ok(r > 180 && g < 120 && b < 120, `red ring: ${r},${g},${b}`);
+  const [r2, g2] = pixel(png, Math.round(4.5 * sq), Math.round(4.5 * sq));
+  assert.ok(!(r2 > 180 && g2 < 120), 'no ring elsewhere');
 });
 
 test('a shogi position with pieces in hand as a picture', opt, async t => {

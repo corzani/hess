@@ -54,6 +54,7 @@ A chess analysis GUI better than the existing ones, built by looking at what eng
 - **Book icon** (December 2026): a small book next to theory moves, both in the game's moves and in the engines' suggested moves (the first move of each line and the verdict).
 - Tabs at the bottom right: **Who finds it?** (probability of each move by Maia level), **Compare**, **Over time**, **Game** (review of the whole game), **Openings**.
 - **Maia** = human moves by Elo (Lichess, 1100–1900). A single node (with search it would stop imitating), temperature 1, `ucinewgame` before every question. Maia arrows are **solid, not dashed**, and **all** of them must be visible.
+- **Arrows** (December 2026): thin, solid, each on a white halo that separates it from the pieces and from the arrows underneath (the user chose it among five drawn styles; the earlier ones were thick with a dark outline).
 - FEN and PGN can be pasted or dropped anywhere; import, copy PGN/FEN, new game, variations.
 - **Pictures** (December 2026), every game: «Image» saves the position on the board as PNG (twice the screen size; board, highlighted last move, pieces and pieces in hand with their counts; no arrows or coordinates); «GIF» saves the main line as an animated GIF (one move a second, longer on the first and last position, at most 300 positions, played round for ever), recorded by playing it through on the board (analysis paused meanwhile, no animation). The GIF encoder is written in the app, no library. In the app the system «Save» dialog chooses where (the page gives only the file name: letters, digits, spaces, dots, dashes, `.png`/`.gif`); in the browser it downloads.
 
@@ -88,6 +89,8 @@ A chess analysis GUI better than the existing ones, built by looking at what eng
 - **Horizontal top bar** with engines, Lines, Time, Pause and "Manage engines".
 - **Custom title bar** (like VS Code): it is in the page, with minimise/maximise/close buttons; it drags, double click maximises. On Linux shadow and resize borders stay; on macOS the system buttons stay.
 - The window reopens at the same size.
+- **Check** (December 2026): a red ring round the king in check, lightly filled (in xiangqi just outside the round piece), also in the saved pictures; before it was a faint glow hidden by the king.
+- **Piece sets** (December 2026): a menu under the board, beside «Flip». Chess pieces (chess, its variants, the Fairy‑Stockfish variants with compound pieces made from the same set, and the old games with «Western pieces»): Classic (cburnett, the default), RhosGFX, MPChess, Totoy. Xiangqi: Hess (the app's own, the default), PlayOK, CCBridge. Chosen by the user from the free sets of Lichess and xiangqi-setup; files in `src/assets/pieces` with their credits (CC0, GPLv3+, CC BY 4.0). One choice for chess pieces and one for xiangqi, the same in every game, kept.
 - Keys: ← → moves · ↑ ↓ start/end · 1–8 play line n · A pause · M threat · V piece values · U «Who finds it?» · F flip.
 - Texts simple; English by default, Italian selectable (see «Language»).
 

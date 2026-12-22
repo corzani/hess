@@ -12,6 +12,12 @@ test('it opens, analyses, and a move on the board restarts the analysis', opt, a
   await p.locator('.engine .state', { hasText: 'Thinking' }).waitFor();
   assert.equal(await p.locator('.engine ol > li').count(), 3, 'three lines');
   assert.ok(await p.locator('.arrows polygon').count() >= 1, 'arrows drawn');
+  // Each arrow, body and head, lies on a white halo of its own.
+  assert.deepEqual(await p.evaluate(() => {
+    const all = [...document.querySelectorAll('.arrows polygon')];
+    return all.every((e, i) => e.classList.contains('halo') ? all[i + 1]?.getAttribute('points') === e.getAttribute('points') && !all[i + 1]?.classList.contains('halo') : all[i - 1]?.classList.contains('halo'))
+      && getComputedStyle(all[0] as Element).fill;
+  }), 'rgb(255, 255, 255)');
   await move(p, 'd2', 'd4');
   await p.waitForFunction(() => document.querySelector('.moves .cur')?.textContent?.includes('d4'));
   assert.deepEqual(await moves(p), ['1.d4']);
@@ -219,4 +225,32 @@ test('openings: the name above the moves, theory in its tab, a move from the lis
   await p.getByRole('button', { name: 'Change game' }).click(); await pickGame(p, 'chess', '960');
   assert.equal(await p.locator('.tabs button', { hasText: 'Openings' }).count(), 0);
   assert.equal(await p.locator('.names.opening').count(), 0);
+});
+
+test('piece sets: chosen under the board for chess pieces (variants too) and for xiangqi, kept for every game', opt, async t => {
+  const { p, dir, close } = await launch(t, { engines: [fake('sf')] });
+  const bg = (sel: string) => p.evaluate(q => getComputedStyle(document.querySelector(q) as Element).backgroundImage, sel);
+  const sets = p.locator('select.sets');
+  const classic = await bg('cg-board piece.pawn.white');
+  assert.deepEqual(await sets.locator('option').allInnerTexts(), ['Classic', 'RhosGFX', 'MPChess', 'Totoy']);
+  await sets.selectOption('totoy');
+  await p.waitForFunction(c => getComputedStyle(document.querySelector('cg-board piece.pawn.white') as Element).backgroundImage !== c, classic);
+  // A Fairy-Stockfish variant draws its pieces, compound ones included, from the same set.
+  await p.getByRole('button', { name: 'Change game' }).click(); await pickGame(p, 'capablanca');
+  assert.equal(await sets.inputValue(), 'totoy');
+  assert.match(await bg('cg-board piece.a-piece.white'), /5871/, 'the archbishop drawn with Totoy pieces');
+  // Xiangqi has its own sets.
+  await p.getByRole('button', { name: 'Change game' }).click(); await pickGame(p, 'xiangqi');
+  assert.deepEqual(await sets.locator('option').allInnerTexts(), ['Hess', 'PlayOK', 'CCBridge']);
+  const hess = await bg('cg-board piece.r-piece.white');
+  await sets.selectOption('playok');
+  await p.waitForFunction(c => getComputedStyle(document.querySelector('cg-board piece.r-piece.white') as Element).backgroundImage !== c, hess);
+  // Back to chess: still Totoy.
+  await p.getByRole('button', { name: 'Change game' }).click(); await pickGame(p, 'chess');
+  assert.equal(await sets.inputValue(), 'totoy');
+  assert.notEqual(await bg('cg-board piece.pawn.white'), classic);
+  // Reopened: the same sets.
+  await close();
+  const again = await launch(t, { dir });
+  assert.equal(await again.p.locator('select.sets').inputValue(), 'totoy');
 });

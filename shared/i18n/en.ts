@@ -782,6 +782,8 @@ export const EN = {
   JAPANESE_NOTATION_TITLE: "Moves in Japanese notation (７六歩) instead of Western (P-7f)",
   WESTERN_PIECES: "Western pieces",
   WESTERN_PIECES_TITLE: "Draw the pieces as in chess (ferz and met a small queen, alfil and khon a small bishop) instead of the game's traditional set",
+  PIECE_SET: "Piece set",
+  CLASSIC_PIECES: "Classic",
 } as const;
 
 export type Key = keyof typeof EN;
