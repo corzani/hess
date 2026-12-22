@@ -13,6 +13,7 @@ import { openingOfLine } from '../../shared/openings.ts';
 import { hintView, type HintLevel, type HintView } from './hint.ts';
 import { getLang, t, tx } from '../../shared/i18n.ts';
 import { store } from './store.ts';
+import { DEFAULT_PIECES, parsePieces, type PieceChoice } from './pieceSets.ts';
 import { flagged, goTimes, newClock, onLine, parseClock, remaining, saveClock, tcHeader, timeout, type Clock, type TimeControl } from './clock.ts';
 import { untrack } from 'svelte';
 import { addExercises, addRepertoire, allOf, answered, dayOf, dueOf, fromGame, fromRepertoire, mySide, parseExercises, removeRepertoire, verdictOf, type Exercise } from './exercises.ts';
@@ -34,6 +35,8 @@ const keyOf = (g: GameId, v: string | null) => {
 const read = (k: string) => { try { return JSON.parse(store.get(k) ?? '{}'); } catch { return {}; } };
 /** the last game chosen, offered on reopening */
 const LAST = 'chess-gui-game';
+/** the chosen piece sets, the same for every game */
+const PIECES = 'chess-gui-pieces';
 /** the exercises made from one's own mistakes, of every game */
 const EXERCISES = 'chess-gui-exercises';
 /** The games played against the computer, for the profile. */
@@ -100,6 +103,9 @@ class Session {
   japanese = $state<boolean>(false);
   /** old and Asian chess: Western pieces instead of the game's traditional set */
   western = $state<boolean>(false);
+  /** the piece sets chosen for chess pieces and for xiangqi */
+  pieces = $state<PieceChoice>(DEFAULT_PIECES);
+  setPieces(p: Partial<PieceChoice>) { this.pieces = { ...this.pieces, ...p }; store.set(PIECES, JSON.stringify(this.pieces)); }
   /** A move for people: in shogi, Japanese if chosen (needs the position before and the move before it, for 同). */
   moveText(fenBefore: string, uci: string, san: string, prev = ''): string {
     return this.japanese && this.game === 'shogi' ? moveJa(fenBefore, uci, prev) : this.rules.show(san);
@@ -552,6 +558,7 @@ class Session {
     // Read here, not at startup: in the app the saved data (page.json) is put back only after the page has started.
     this.exercises = parseExercises(read(EXERCISES));
     this.played = parsePlayed(read(PLAYED));
+    this.pieces = parsePieces(store.get(PIECES));
     this.active = saved.active ?? ['stockfish']; this.multipv = saved.multipv ?? 3;
     this.movetime = saved.movetime === undefined ? 30000 : saved.movetime;
     this.threatOn = saved.threatOn ?? false; this.japanese = saved.japanese ?? false; this.western = saved.western ?? false; this.tab = saved.tab ?? null; this.xrayOn = false;

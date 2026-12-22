@@ -37,7 +37,8 @@ export function xiangqiCss(): string {
     '.xq cg-board square, .xq .cg-wrap piece { width: calc(100% / 9); height: 10%; }',
     '.xq .cg-wrap piece { background-size: 92%; background-position: center; background-repeat: no-repeat; }',
     '.xq cg-board square.last-move { background: radial-gradient(circle, rgb(226 178 50 / .65) 0 50%, transparent 52%); }',
-    '.xq cg-board square.check { background: radial-gradient(circle, #e0393a 0 45%, transparent 60%); }',
+    // Check: a red ring just outside the round piece.
+    '.xq cg-board square.check { background: radial-gradient(circle closest-side, transparent 0 89%, #e0393a 91% 99%, transparent 100%); }',
     // chessgroundx coordinates: letters at the bottom, numbers on the right, centred on each file and rank.
     '.xq .cg-wrap coords { position: absolute; display: flex; pointer-events: none; font: 600 9px/1 sans-serif; color: #5b3d1a; opacity: .8; z-index: 1; }',
     '.xq .cg-wrap coords coord { flex: 1 1 0; display: flex; }',

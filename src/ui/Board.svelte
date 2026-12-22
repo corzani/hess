@@ -180,8 +180,9 @@
   <div class="field" style:top="{hands || pockets ? 100 / rows : 0}%" style:bottom="{hands || pockets ? 100 / rows : 0}%">
   <div class="cg" bind:this={el}></div>
   <svg class="arrows" viewBox="0 0 {size.files} {size.ranks}" aria-hidden="true">
-    {#each drawn as a (a.uci + a.color)}<polygon points={path(a.points)} data-move={a.uci} data-color={a.color} fill={ink(a)} />{/each}
-    {#each drawn as a (a.uci + a.color)}<polygon points={path(a.head)} fill={ink(a)} />{/each}
+    <!-- Each arrow on a white halo: it stands out from the pieces and from the arrows underneath. -->
+    {#each drawn as a (a.uci + a.color)}<polygon class="halo" points={path(a.points)} /><polygon points={path(a.points)} data-move={a.uci} data-color={a.color} fill={ink(a)} stroke={ink(a)} />{/each}
+    {#each drawn as a (a.uci + a.color)}<polygon class="halo" points={path(a.head)} /><polygon points={path(a.head)} fill={ink(a)} stroke={ink(a)} />{/each}
     {#if mark}{@const [cx, cy] = centerOf(mark, orientation === 'black', size.files, size.ranks)}<circle class="mark" cx={cx} cy={cy} r=".44" data-square={mark} />{/if}
   </svg>
   {#each badges as b (b.sq)}
@@ -254,7 +255,8 @@
   .frozen { outline: 3px dashed var(--accent); outline-offset: 2px; border-radius: 4px; }
   .arrows { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 4; pointer-events: none; }
   .arrows .mark { fill: none; stroke: var(--e3); stroke-width: .07; stroke-opacity: .9; }
-  .arrows polygon { fill-opacity: .82; stroke: rgb(0 0 0 / .45); stroke-width: .018; stroke-linejoin: round; }
+  .arrows polygon { stroke-width: .02; stroke-linejoin: round; }
+  .arrows polygon.halo { fill: #fff; stroke: #fff; stroke-width: .075; opacity: .92; }
   .badge {
     position: absolute; z-index: 5; pointer-events: none; margin: 2px; padding: 0 4px; border-radius: 4px; font-size: 11px; line-height: 16px; font-weight: 650;
     background: #f4f6f3; color: #2c3430;
