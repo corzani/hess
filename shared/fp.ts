@@ -8,9 +8,6 @@ export const err = <E>(error: E): Result<never, E> => ({ ok: false, error });
 export function attempt<T>(f: () => T): Result<T, Error> {
   try { return ok(f()); } catch (e) { return err(e instanceof Error ? e : new Error(String(e))); }
 }
-export async function attemptAsync<T>(f: () => Promise<T>): Promise<Result<T, Error>> {
-  try { return ok(await f()); } catch (e) { return err(e instanceof Error ? e : new Error(String(e))); }
-}
 /** The value, or the fallback if it failed. */
 export const orElse = <T, U>(r: Result<T, unknown>, fallback: U): T | U => (r.ok ? r.value : fallback);
 

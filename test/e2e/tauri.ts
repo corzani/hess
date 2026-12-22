@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { TestContext } from 'node:test';
 import { alive, sleep } from '../support/util.ts';
 import type { Entry } from '../../core/registry.ts';
@@ -20,7 +21,7 @@ function find(steps: Step[]): Element[] {
   const ok = (s: string, t: Text, exact?: boolean) => typeof t !== 'string' ? new RegExp(t.re, t.flags).test(s) : exact ? s === norm(t) : s.toLowerCase().includes(norm(t).toLowerCase());
   const under = (root: ParentNode, css: string) => [...root.querySelectorAll(css)];
   const label = (e: Element) => norm(e.getAttribute('aria-label')) || norm([...((e as HTMLInputElement).labels ?? [])].map(l => l.textContent).join(' '));
-  const ROLE: Record<string, string> = { button: 'button, [role=button]', heading: 'h1, h2, h3, h4, h5, h6', dialog: 'dialog, [role=dialog]', group: '[role=group], fieldset' };
+  const ROLE: Record<string, string> = { button: 'button, [role=button]', heading: 'h1, h2, h3, h4, h5, h6', dialog: 'dialog, [role=dialog]', group: '[role=group], fieldset', timer: '[role=timer]' };
   const run = (list: Step[], root: ParentNode): Element[] => {
     let cur: ParentNode[] = [root];
     for (const s of list) {
@@ -42,6 +43,9 @@ function find(steps: Step[]): Element[] {
 
 const KEYS: Record<string, string> = { ArrowLeft: '\uE012', ArrowUp: '\uE013', ArrowRight: '\uE014', ArrowDown: '\uE015', Home: '\uE011', End: '\uE010', Escape: '\uE00C', Enter: '\uE007', F11: '\uE03B' };
 
+/** WebKitWebDriver's answers when a script was cut short by the page reloading. */
+export const RELOADING = /no such frame|Callback was not called before the unload event/;
+
 class Driver {
   base = ''; timeout = 8000;
   async call(method: string, path: string, body?: unknown): Promise<any> {
@@ -56,7 +60,11 @@ class Driver {
   }
   async until<T>(what: string, f: () => Promise<T>, ms = this.timeout): Promise<NonNullable<T>> {
     const end = Date.now() + ms;
-    for (;;) { const v = await f(); if (v) return v; if (Date.now() > end) throw new Error(`never happened: ${what}`); await sleep(30); }
+    for (;;) {
+      // While the page reloads itself (changing language) a question can fall into the reload: not ready yet, ask again.
+      const v = await f().catch((e: Error) => { if (RELOADING.test(e.message)) return undefined; throw e; });
+      if (v) return v; if (Date.now() > end) throw new Error(`never happened: ${what}`); await sleep(30);
+    }
   }
   keys(...k: string[]) {
     return this.call('POST', '/actions', { actions: [{ type: 'key', id: 'keys', actions: k.flatMap(x => [{ type: 'keyDown', value: KEYS[x] ?? x }, { type: 'keyUp', value: KEYS[x] ?? x }]) }] });
@@ -181,7 +189,9 @@ export interface App {
 
 export async function launchTauri(t: TestContext, bin: string, dir: string, log: string): Promise<App> {
   if (!existsSync(join(dir, 'window.json'))) writeFileSync(join(dir, 'window.json'), '{"width":1400,"height":880}');
-  const env: NodeJS.ProcessEnv = { ...process.env, WAYLAND_DISPLAY: await display(), GDK_BACKEND: 'wayland', CHESS_DATA: dir, TAURI_AUTOMATION: 'true', TAURI_WEBVIEW_AUTOMATION: 'true' };
+  const env: NodeJS.ProcessEnv = { ...process.env, WAYLAND_DISPLAY: await display(), GDK_BACKEND: 'wayland', CHESS_DATA: dir,
+    // The engines of the tests are scripts run by Node from the project: the cage must let them read those.
+    CHESS_CAGE_ALLOW: [dirname(process.execPath), fileURLToPath(new URL('../..', import.meta.url))].join(':'), TAURI_AUTOMATION: 'true', TAURI_WEBVIEW_AUTOMATION: 'true' };
   delete env.DISPLAY;
   const port = await freePort(), drv = spawn('WebKitWebDriver', [`--port=${port}`], { env, stdio: 'ignore', detached: true }), d = new Driver();
   for (let i = 0; i < 100; i++) { if (await fetch(`http://127.0.0.1:${port}/status`).then(r => r.ok, () => false)) break; await sleep(30); }

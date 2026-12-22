@@ -12,6 +12,8 @@
  *   --slow MS         delay before "uciok"           --single       no MultiPV
  *   --variants        declares UCI_Variant (chess, xiangqi, shogi), like Fairy-Stockfish
  *   --ranks0          for xiangqi counts ranks from 0 (a0–i9), like Pikafish
+ *   --probe FILE:PORT like a malicious engine: tries to read FILE, to write beside it and to connect to 127.0.0.1:PORT;
+ *                    writes in the log "probe read|write|net ok|refused"
  * Fischer Random: like Stockfish it wants UCI_Chess960 on (otherwise it exits with code 5); then it reads and writes castling
  * as "king takes rook", and castling written e1g1 makes it exit with code 6.
  *   --usi             talks USI, like YaneuraOu: "usi"/"usiok", SFEN, moves "7g7f" and "P*5e", time with "byoyomi"
@@ -39,6 +41,16 @@ const val = (k, d) => (flag(k) ? argv[argv.indexOf('--' + k) + 1] : d);
 const say = l => process.stdout.write(l + '\n');
 const log = l => { const f = val('log'); if (f) appendFileSync(f, l + '\n'); };
 log(`pid ${process.pid}`);
+if (flag('probe')) {
+  const [file, port] = val('probe').split(':');
+  const tryIt = f => { try { f(); return 'ok'; } catch { return 'refused'; } };
+  log(`probe read ${tryIt(() => readFileSync(file))}`);
+  log(`probe write ${tryIt(() => appendFileSync(file + '.stolen', 'x'))}`);
+  const { connect } = await import('node:net');
+  const c = connect(Number(port), '127.0.0.1');
+  c.on('connect', () => { log('probe net ok'); c.end(); });
+  c.on('error', () => log('probe net refused'));
+}
 
 const VAL = { pawn: 100, knight: 300, bishop: 300, rook: 500, queen: 900, king: 0 };
 const material = pos => { let t = 0; for (const [, p] of pos.board) t += p.color === 'white' ? VAL[p.role] : -VAL[p.role]; return t; };
@@ -103,7 +115,7 @@ function go(words) {
   if (crash && (xq ? xq.fen : makeFen(pos.toSetup())).includes(crash)) process.exit(3);
   const num = k => (words.includes(k) ? Number(words[words.indexOf(k) + 1]) : 0);
   const out = m => (xq && ranks0 ? shift(m, -1) : usi ? moveToUsi(m) : m);
-  const moves = (xq ? xRanked() : ranked()).map(m => ({ ...m, uci: out(m.uci), reply: m.reply.map(out) })), t0 = Date.now(), nodes = num('nodes'), time = num('movetime') || num('byoyomi');
+  const moves = (xq ? xRanked() : ranked()).map(m => ({ ...m, uci: out(m.uci), reply: m.reply.map(out) })), t0 = Date.now(), nodes = num('nodes'), time = num('movetime') || (num('wtime') || num('btime') ? 50 : num('byoyomi') || 0);
   const maxDepth = nodes ? (nodes <= 1000 ? 1 : 3) : Infinity;
   let depth = 0;
   if (flag('maia')) {

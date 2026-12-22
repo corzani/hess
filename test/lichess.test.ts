@@ -24,7 +24,7 @@ const FAIRY_START: Record<LichessId, string> = {
 const after = (id: LichessId, fen: string, ...moves: string[]) => moves.reduce((f, u) => { const s = rulesFor(id).play(f, u); assert.ok(s, `${u} in ${f}`); return s.fen; }, fen);
 
 test('Lichess variants: child games of chess, with their card among the variants and the chess board', () => {
-  assert.deepEqual(TOP_GAMES.map(g => g.id), ['chess', 'capablanca', 'xiangqi', 'shogi', 'draughts']);
+  assert.deepEqual(TOP_GAMES.map(g => g.id), ['chess', 'capablanca', 'makruk', 'xiangqi', 'shogi', 'draughts']);
   assert.deepEqual(gameDef('chess').variants!.map(v => v.game ?? v.id).slice(0, 2 + LICHESS.length), ['standard', '960', ...LICHESS]);
   for (const id of LICHESS) {
     const g = gameDef(id);
@@ -131,4 +131,18 @@ test('engines: Fairy-Stockfish serves every variant with the same file, and only
   const p = await until(() => got.find((m): m is Extract<ServerMsg, { t: 'played' }> => m.t === 'played'), 'move', 15000);
   assert.ok(p.move && z.play(end, p.move), String(p.move));
   s.close();
+});
+
+test('Lichess variants: threefold repetition and the 50-move rule end the game as a draw; the pieces in hand count', () => {
+  const zh = lichessRules('crazyhouse'), dance = ['g1f3', 'g8f6', 'f3g1', 'f6g8'];
+  const line = (r: typeof zh, start: string, moves: string[]) => moves.reduce<string[]>((fens, u) => { const s = r.play(fens.at(-1)!, u); assert.ok(s, u); return [...fens, s.fen]; }, [start]);
+  assert.equal(zh.outcome(line(zh, zh.start, dance), dance), null, 'twice is not enough');
+  assert.deepEqual(zh.outcome(line(zh, zh.start, [...dance, ...dance]), [...dance, ...dance]), { winner: null, why: 'THREEFOLD_REPETITION' });
+  // Same squares but a different hand: not the same position.
+  const withPawn = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR[P] w KQkq - 0 1', fens = line(zh, withPawn, [...dance, ...dance]);
+  assert.equal(zh.outcome([zh.start, zh.start, ...fens.slice(-1)], []), null, 'a pawn in hand makes it another position');
+  const koth = lichessRules('kingofthehill');
+  const fifty = line(koth, '4k3/8/8/8/8/8/8/R3K3 w - - 99 80', ['a1a2']);
+  assert.deepEqual(koth.outcome(fifty, ['a1a2']), { winner: null, why: 'N50_MOVES_WITHOUT_CAPTURES_OR' });
+  assert.equal(koth.outcome(line(koth, '4k3/8/8/8/8/8/8/R3K3 w - - 40 80', ['a1a2']), ['a1a2']), null);
 });

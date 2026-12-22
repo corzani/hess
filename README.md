@@ -24,7 +24,7 @@ A chess analysis board with several engines (also xiangqi, shogi, draughts and m
 - **Texts**: every text of the interface has an UPPERCASE code (`t('MANAGE_ENGINES')`). `shared/i18n/en.ts` holds the English texts and defines the codes; `shared/i18n/it.ts` must have every code (TypeScript refuses a missing one). English is the default; Italian is chosen on the start page and kept in the browser profile. Game data (names, sides, pieces, reasons) holds codes, or proper names that stay as they are, and is shown with `tx()`. Rust's messages are English and are mapped to codes in `host/tauri/sys.ts` (`fromRust`). `test/i18n.test.ts` checks that every code is used and that both languages have the same `{placeholders}`.
 - Each game (`shared/games/`) has its rules behind the same `Rules` interface: position, moves, notation, game end, game format. The interface does not use chessops directly: it goes through `s.rules`. Chess uses chessops (`shared/games/chess.ts`); xiangqi and shogi use ffish (Fairy‑Stockfish in WebAssembly, `shared/games/xiangqi.ts` and `shogi.ts`), built without `eval` because Tauri's CSP forbids it (`scripts/ffish-noeval.ts`). International draughts has rules written by us (`shared/games/draughts.ts`), checked with perft and compared with Scan; inside the app squares are algebraic (a1–j10) and a capture carries the squares of the captured pieces at its end.
 - The Lichess variants (`shared/games/lichess.ts`) are child games of chess (`parent: 'chess'`): chessops rules, chessground board, and Fairy‑Stockfish as engine (one catalogue entry per variant, all on the same file). Crazyhouse has its pieces in hand drawn by the page (`pockets`), dropped with chessground's `dragNewPiece` or by clicking.
-- The other Fairy‑Stockfish variants (`shared/games/fairy.ts`) are a table: for each one name, sentence, start, pieces (name and drawing) and pieces in hand. The rules come from ffish, the board from chessgroundx; `src/lib/fairyArt.ts` draws the pieces from chessground's (`b+n` = bishop with a small knight, `@G` = token). Each variant has its own Fairy‑Stockfish catalogue entry, on the same file. A family without a card of its own sits among the variants of a game (`family`); «Big chess» is Capablanca's card (`card`).
+- The other Fairy‑Stockfish variants (`shared/games/fairy.ts`) are a table: for each one name, sentence, start, pieces (name and drawing) and pieces in hand. The rules come from ffish, the board from chessgroundx; `src/lib/fairyArt.ts` draws the pieces from chessground's (`b+n` = bishop with a small knight, `-q` = a small queen, `@G` = token). The old and Asian chess games have a traditional set by default (`look`: Thai or Arab, drawn in `src/lib/oldArt.ts`); the «Western pieces» button puts class `west` on the page and the chessground drawings come back. Other piece sets (`src/lib/pieceSets.ts`, files and credits in `src/assets/pieces`) become CSS only when chosen, scoped by a class on the page (`cs-<set>`, `xs-<set>`); Fairy‑Stockfish pieces are composed again from the chosen set. Each variant has its own Fairy‑Stockfish catalogue entry, on the same file. A family without a card of its own sits among the variants of a game (`family`); «Big chess» is Capablanca's card (`card`).
 - A game can have variants (`variants` in `shared/games/index.ts`): they are chosen at startup after the game, and each one has its own saved game. Fischer Random is chess's `960` variant: same rules, start from `chess960Start` (`shared/games/chess.ts`); in 960 positions castling is written «king takes rook». For chess engines the dialect layer turns on `UCI_Chess960` only for those positions and rewrites castling, because a 960 game can reach positions where the app goes back to writing e1c1.
 - An engine that does not speak like the app has a dialect (`shared/games/dialect.ts`): Pikafish counts ranks from 0, Fairy‑Stockfish wants `UCI_Variant`, USI shogi engines speak another protocol (conversions in `shared/games/usi.ts`), and so do Hub draughts engines like Scan (`shared/games/hub.ts`, with a state per process). Scan is built with `scripts/scan-linux.sh`. Translation happens in a single place, the engine process.
 - `core/` takes files and processes from `#host/…`. With Node `package.json` provides them (`host/node`); for the app `vite.config.ts` uses `host/tauri`, and also `node:path` and `node:events` in there.
@@ -57,6 +57,7 @@ They are handled from **Manage engines**: downloads, updates, nets for Leela and
 
 - The catalogue is in `core/catalog.ts`: official releases only, with the files for each system from the fastest to the most compatible.
 - An executable is installed only if it matches the SHA-256 published on GitHub (or pinned in `tested.json` by `npm run pin`, if the project does not publish one) and passes a test (it introduces itself and plays a legal move of its game).
+- **Cage** (Linux app, `src-tauri/src/cage.rs`): each engine starts in a network namespace of its own (no network) and under Landlock: it reads only the system's folders, its own folder, files named in its arguments and the downloaded engines, nets and tablebases; it writes nowhere. Whatever the kernel lacks is skipped, and «Common settings» says what is in force.
 - Archives: zip, tar.gz and 7z (Pikafish). In the app Rust opens them (`sevenz-rust2` for 7z), in the Node server `7z-wasm`.
   Nets have no published checksum: their integrity and format are checked.
 - Lc0 has no official executable for Linux: there you point to an existing `lc0`; the nets are downloaded anyway.
@@ -78,13 +79,30 @@ They are handled from **Manage engines**: downloads, updates, nets for Leela and
 
 ## Playing against the computer
 
-«Play», at the top: you choose the opponent, the colour and whether to start from the beginning or from the position on the board.
+«Play», at the top: you choose the opponent, the colour, the clock and whether to start from the beginning or from the position on the board.
 
 - **Maia** (a level from 1100 to 1900) plays like a person: it draws the move from the net's probabilities, dropping those under 5% (`core/opponent.ts`).
-- **Stockfish** at limited strength (`UCI_LimitStrength` and `UCI_Elo`, from 1320 to 3190) or full; the other engines at full strength, with their settings. One second per move, in a separate process.
+- **Stockfish** at limited strength (`UCI_LimitStrength` and `UCI_Elo`, from 1320 to 3190) or full; the other engines at full strength, with their settings. One second per move without the clock, in a separate process.
 - During the game no analysis, bar, arrows, threat, piece values or tabs; keys only to move through the moves and flip the board. Pasting or dropping a game does nothing.
 - End: mate, stalemate, insufficient material, threefold repetition and 50 moves (applied by themselves), resignation (with confirmation). Then a rematch with colours swapped, or the analysis of the game.
+- Premoves: while the computer thinks, a move of yours is marked and played as soon as it answers, if still legal (chessground's premoves; on chess boards).
 - «Take back» removes your last move and the reply. The game in progress is found again on reopening the app.
+- **Clock** (chess, the Lichess variants, xiangqi, draughts; shogi with byoyomi 5′+10″, 10′+30″, 30′+60″): 3+2, 5+0, 10+0, 15+10, 30+0 or none. USI engines get Sente's time as `btime`; Scan (Hub) a time per move worked out from its clock (`shared/games/hub.ts`). Out of time loses (a draw if the other side could never mate). Engines get both times and manage their own; Maia takes the time a person would: quick on obvious moves and in the opening, longer when unsure, faster when short of time (`humanDelay` in `core/opponent.ts`). The clocks follow the line (`src/lib/clock.ts`): take back puts them back, and the copied PGN has `TimeControl` and `[%clk …]`.
+
+- **Hints** (`src/lib/hint.ts`): one 300,000-node search per position, then the idea, the piece, the move, one step at a time.
+- **Profile** (`src/lib/profile.ts`): finished games are archived (latest 500); results, performance against rated opponents, mistakes by phase, openings.
+
+## Engine matches
+
+From the «Play» window: two engines (or Maia levels), or up to six in a round robin, play on the board one game after the other (`src/lib/duel.ts`, `startDuel` in the session). Each player keeps its own process (`seat` in the `play` message). Pairs of games share an opening (standard chess: a random book line of 4–8 plies) with colours swapped; standings with points and, between two, the Elo difference with its 95% margin.
+
+## Pictures
+
+«Image» draws the board on a canvas from the drawings already on screen (`src/lib/snapshot.ts`) and saves a PNG; «GIF» plays the main line through and encodes the frames with the app's own GIF encoder (`src/lib/gif.ts`: one palette from the most used colours, LZW). The app saves with the system dialog (`save_export` in `src-tauri/src/main.rs`, raw bytes in the request body, only a plain file name from the page).
+
+## Exercises from your own mistakes
+
+After «Analyse game» the mistakes and blunders become exercises (`src/lib/exercises.ts`): the position before, the move played, the better one with its line, and the reply that punished the mistake. «Exercises» at the top gives those due today; a move other than the review's is checked by the engine (`verify`, as the cross-check) and is right if about as good. Spaced repetition: right → 1, 3, 7, 16, 35, 75 days; wrong → tomorrow.
 
 ## Keys
 

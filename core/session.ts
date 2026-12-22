@@ -7,12 +7,15 @@ import { AnalysisEngine } from './engine.ts';
 import { AuxEngine, Cancelled } from './auxengine.ts';
 import { Humans } from './human.ts';
 import { entryOptions, type Manager } from './manager.ts';
-import { EngineOpponent, pickHuman, strengthOf } from './opponent.ts';
+import { EngineOpponent, humanDelay, pickHuman, strengthOf } from './opponent.ts';
 import type { Entry, Registry } from './registry.ts';
 import { tbMen } from './tablebase.ts';
 import { t } from '../shared/i18n.ts';
 
 const gameOf = (e: Entry): GameId => e.game ?? 'chess';
+const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
+/** A hint is the engine's best move: as deep as the cross-check, a moment's search. */
+const HINT_NODES = 300_000;
 export interface Session { receive(m: ClientMsg): void; close(): void }
 
 /** A window (or tab) with its engines. It does not know whether messages travel over WebSocket or IPC. */
@@ -67,12 +70,15 @@ export function openSession(reg: Registry, mgr: Manager, emit: (m: ServerMsg) =>
     return en;
   };
 
-  /** The opponent in the game against the computer: one at a time. */
-  let opponent: { rev: string; en: EngineOpponent } | null = null;
-  const getOpponent = (e: Entry) => {
-    const rev = revOf(e);
-    if (opponent?.rev !== rev) { opponent?.en.dispose(); opponent = { rev, en: new EngineOpponent(reg.abs(e.path), e.args ?? [], Math.max(1, Math.floor(reg.data.threads / 2)), entryOptions(reg, e), e.dialect) }; }
-    return opponent.en;
+  /** The engines that play: one per seat (seat 0 against the user; 0 and 1 when two engines play each other), each in its own process. */
+  const opponents = new Map<number, { rev: string; en: EngineOpponent }>();
+  const getOpponent = (e: Entry, seat: number) => {
+    const rev = revOf(e), have = opponents.get(seat);
+    if (have?.rev === rev) return have.en;
+    have?.en.dispose();
+    const en = new EngineOpponent(reg.abs(e.path), e.args ?? [], Math.max(1, Math.floor(reg.data.threads / 2)), entryOptions(reg, e), e.dialect);
+    opponents.set(seat, { rev, en });
+    return en;
   };
 
   const hello = () => send({
@@ -90,7 +96,7 @@ export function openSession(reg: Registry, mgr: Manager, emit: (m: ServerMsg) =>
     }
     if (aux && !GAMES.some(g => { const a = auxConf(g.id); return a && auxRevOf(a) === auxRev; })) { aux.dispose(); aux = null; }
     if (humans && !maia().some(l => auxRevOf(l.e) === humansPath)) { humans.dispose(); humans = null; }
-    if (opponent && !reg.data.engines.some(e => revOf(e) === opponent!.rev)) { opponent.en.dispose(); opponent = null; }
+    for (const [seat, o] of opponents) if (!reg.data.engines.some(e => revOf(e) === o.rev)) { o.en.dispose(); opponents.delete(seat); }
     hello();
   };
   reg.on('change', onChange);
@@ -131,6 +137,12 @@ export function openSession(reg: Registry, mgr: Manager, emit: (m: ServerMsg) =>
         const r = await ask(game, a => a.search(start, [m.move], black, 300_000));
         if (r.lines[0]) send({ t: 'verify', job: m.job, move: m.move, score: r.lines[0].score, reply: r.lines[0].pv });
         return;
+      }
+      case 'hint': {
+        const game = m.game ?? 'chess', { start, end, black } = replay(await rulesReady(game), m.fen, []);
+        if (end) return send({ t: 'hint', job: m.job, pv: null, reason: t('GAME_IS_OVER_THERE_IS') });
+        const line = (await ask(game, a => a.search(start, [], black, HINT_NODES))).lines[0], [head, ...rest] = line?.pv ?? [];
+        return send(line && head ? { t: 'hint', job: m.job, pv: [head, ...rest], score: line.score } : { t: 'hint', job: m.job, pv: null, reason: t('THE_ENGINE_FOUND_NO_MOVE') });
       }
       case 'human': { // Maia: chess only
         humanJob = m.job;
@@ -175,20 +187,28 @@ export function openSession(reg: Registry, mgr: Manager, emit: (m: ServerMsg) =>
       case 'play': {
         const game = m.game ?? 'chess', rules = await rulesReady(game), { start, last, end } = replay(rules, m.fen, m.moves);
         if (end) return;
-        const o = m.opponent;
+        const o = m.opponent, asked = Date.now(), c = m.clock;
         try {
           // The engine is looked up at every attempt: if it is updated while thinking, it retries with the new one.
-          const move = o.kind === 'maia'
-            ? pickHuman(await retry(() => {
+          let move: string;
+          if (o.kind === 'maia') {
+            const probs = await retry(() => {
               const l = maia().find(x => x.elo === o.elo);
               if (!l) throw new Error(t('MAIA_ELO_NET_IS_NOT', { elo: o.elo }));
               return getHumans(l.e).ask(l.weights, start, m.moves, posOf(last));
-            }))
-            : await retry(() => {
-              const e = reg.data.engines.find(x => x.id === o.id);
-              if (!e || !reg.available(e) || gameOf(e) !== game) throw new Error(t('THIS_ENGINE_IS_NO_LONGER'));
-              return getOpponent(e).move(start, m.moves, u => rules.play(last, u)?.uci ?? null, defined({ elo: o.elo, limit: strengthOf(e) }));
             });
+            move = pickHuman(probs);
+            // With the clock Maia also takes the time a person would.
+            if (c) {
+              const white = rules.turn(last) === 'white';
+              const wait = humanDelay(probs, { elo: o.elo, ply: rules.ply(last), left: white ? c.wtime : c.btime, inc: white ? c.winc : c.binc });
+              await sleep(Math.max(0, wait - (Date.now() - asked)));
+            }
+          } else move = await retry(() => {
+            const e = reg.data.engines.find(x => x.id === o.id);
+            if (!e || !reg.available(e) || gameOf(e) !== game) throw new Error(t('THIS_ENGINE_IS_NO_LONGER'));
+            return getOpponent(e, m.seat ?? 0).move(start, m.moves, u => rules.play(last, u)?.uci ?? null, defined({ elo: o.elo, limit: strengthOf(e), clock: c, movetime: m.movetime }));
+          });
           send({ t: 'played', job: m.job, move });
         } catch (e) {
           if (e instanceof Cancelled) throw e;
@@ -214,6 +234,6 @@ export function openSession(reg: Registry, mgr: Manager, emit: (m: ServerMsg) =>
   hello();
   return {
     receive: m => { if (!closed) handle(m).catch(e => { if (!(e instanceof Cancelled)) send({ t: 'error', message: (e as Error).message }); }); },
-    close: () => { closed = true; reviewJob = -1; reg.off('change', onChange); mgr.off('state', sendManager); for (const { en } of engines.values()) en.dispose(); aux?.dispose(); humans?.dispose(); opponent?.en.dispose(); },
+    close: () => { closed = true; reviewJob = -1; reg.off('change', onChange); mgr.off('state', sendManager); for (const { en } of engines.values()) en.dispose(); aux?.dispose(); humans?.dispose(); for (const o of opponents.values()) o.en.dispose(); },
   };
 }

@@ -86,8 +86,11 @@ export function toRecord(t: GameTree): GameRecord {
 export const writeTree = (t: GameTree) => rulesOf(t).writeGame(toRecord(t));
 /** For copying: in chess the PGN also names the main line's opening, as on Lichess (unless it already did).
  *  Not when saving, otherwise the old name would stay even after changing the moves. */
-export function exportTree(t: GameTree): string {
+export function exportTree(t: GameTree, comments: readonly string[] = []): string {
   const r = toRecord(t);
+  // comments[i] goes after the main line's move i (the clock of a game against the computer)
+  let at = r.moves;
+  for (const c of comments) { const n = at[0]; if (!n) break; n.comment = c; at = n.children; }
   if (t.game === 'chess' && !t.headers.has('Opening') && !t.headers.has('ECO')) {
     const o = openingOfLine(mainline(t.root).map(n => n.fen)).opening;
     if (o) r.headers = new Map([...t.headers, ['ECO', o.eco], ['Opening', o.name]]);

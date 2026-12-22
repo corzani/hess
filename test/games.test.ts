@@ -5,7 +5,7 @@ import { GAMES, gameDef, isGame, rulesFor, variantGroups, variantOf } from '../s
 import { START } from './support/util.ts';
 
 test('list of games: chess, xiangqi, shogi and draughts, all with their rules', () => {
-  assert.deepEqual(GAMES.filter(g => !g.parent).map(g => g.id), ['chess', 'capablanca', 'xiangqi', 'shogi', 'draughts']);
+  assert.deepEqual(GAMES.filter(g => !g.parent).map(g => g.id), ['chess', 'capablanca', 'makruk', 'xiangqi', 'shogi', 'draughts']);
   assert.deepEqual([gameDef('draughts').size, gameDef('draughts').maia, gameDef('draughts').ffish], [{ files: 10, ranks: 10 }, false, undefined]);
   assert.equal(rulesFor('chess'), chess);
   for (const g of GAMES) assert.equal(rulesFor(g.id).id, g.id);

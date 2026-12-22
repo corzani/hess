@@ -168,6 +168,11 @@
                 {#each hashes(m.hash) as h (h)}<option value={String(h)}>{h} MB</option>{/each}</select></div>
           </section>
           <p class="small muted path">{t('DOWNLOADED_FILES_ARE_IN_DIR', { dir: m.dir })}</p>
+          {#if m.cage}
+            {@const c = m.cage}
+            <h3>{t('CAGE')}</h3>
+            <p class="small cage" class:muted={c.files && c.network}>{t(c.files && c.network ? 'CAGE_FULL' : c.files ? 'CAGE_FILES_ONLY' : c.network ? 'CAGE_NETWORK_ONLY' : 'CAGE_NONE')}</p>
+          {/if}
         {:else if cur === 'tablebase'}
           {@const tbBusy = busy('tablebase')}
           <h2>Tablebase</h2>
