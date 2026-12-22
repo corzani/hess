@@ -69,7 +69,7 @@ export class EngineOpponent {
    * elo: only if the engine has limits (see strengthOf); absent = full strength. legal: the move in standard form, or null if illegal.
    * clock: with the clock running the engine gets both sides' times and manages its own, as in a tournament.
    */
-  move(fen: string, moves: string[], legal: (uci: string) => string | null, o: { elo?: number; limit?: { min: number; max: number }; clock?: GoTimes }): Promise<string> {
+  move(fen: string, moves: string[], legal: (uci: string) => string | null, o: { elo?: number; limit?: { min: number; max: number }; clock?: GoTimes; movetime?: number }): Promise<string> {
     return this.aux.enqueue(async p => {
       if (!this.set.has(p)) { for (const [k, v] of Object.entries(this.options)) p.setOption(k, v); this.set.add(p); }
       if (o.limit) {
@@ -77,9 +77,11 @@ export class EngineOpponent {
         if (o.elo) p.setOption('UCI_Elo', Math.min(o.limit.max, Math.max(o.limit.min, Math.round(o.elo))));
       }
       p.send(`position fen ${fen}${moves.length ? ' moves ' + moves.join(' ') : ''}`);
-      const c = o.clock, white = (moves.length % 2 === 0) === (fen.split(' ')[1] !== 'b');
-      const go = c ? `go wtime ${c.wtime} btime ${c.btime} winc ${c.winc} binc ${c.binc}` : `go movetime ${MOVE_MS}`;
-      const out = await p.request(go, l => l.startsWith('bestmove'), (c ? (white ? c.wtime : c.btime) + c.winc : MOVE_MS) + 30_000);
+      // The side to move is not known here in every game's notation: the wait allows for the longer of the two clocks.
+      const c = o.clock;
+      const ms = o.movetime ?? MOVE_MS;
+      const go = c ? `go wtime ${c.wtime} btime ${c.btime} winc ${c.winc} binc ${c.binc}${c.byoyomi ? ` byoyomi ${c.byoyomi}` : ''}` : `go movetime ${ms}`;
+      const out = await p.request(go, l => l.startsWith('bestmove'), (c ? Math.max(c.wtime, c.btime) + c.winc + (c.byoyomi ?? 0) : ms) + 30_000);
       const best = /^bestmove (\S+)/.exec(out.at(-1)!)?.[1] ?? '';
       const uci = legal(best);
       if (!uci) throw new Error(t('IT_PROPOSED_ILLEGAL_MOVE_MOVE', { move: best }));

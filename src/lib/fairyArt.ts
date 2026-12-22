@@ -1,5 +1,6 @@
 import cburnett from 'chessground/assets/chessground.cburnett.css?raw';
 import { fairyDef, sizeOf, type Art, type FairyId } from '../../shared/games/fairy';
+import { oldPiece } from './oldArt';
 
 /**
  * Drawings for the Fairy-Stockfish variants: a checkered board of the right size and chess pieces
@@ -29,6 +30,8 @@ export function pieceSvg(art: Art, white: boolean): string {
     return svg(`<circle cx="22.5" cy="22.5" r="17" fill="${fill}" stroke="#000" stroke-width="1.5"/>`
       + `<text x="22.5" y="23.5" font-size="20" font-weight="700" font-family="Georgia,'DejaVu Serif',serif" text-anchor="middle" dominant-baseline="central" fill="${ink}">${art.slice(1)}</text>`, '0 0 45 45');
   }
+  // Small, standing on the same base line: a piece that only steps where the big one slides.
+  if (art.startsWith('-')) return svg(nested(art.slice(1), white, 7, 11, 31), '0 0 45 45');
   const [main = '', badge] = art.split('+');
   if (!badge) return svg(nested(main, white, 0, 0, 45), '0 0 45 45');
   // The main piece a bit smaller and moved left; the second one small at the bottom right.
@@ -72,8 +75,14 @@ export function fairyCss(id: FairyId): string {
     `${c} .pocket piece:not([data-nb="0"]):not([data-nb="1"])::after { content: attr(data-nb); position: absolute; right: 2%; bottom: 2%; min-width: 1.3em; padding: 0 2px; border-radius: 8px; background: var(--accent); color: #fff; font: 700 11px/1.3 sans-serif; text-align: center; }`,
     `${c} .pocket square.selected-square { background: rgb(20 85 30 / .3); border-radius: 6px; }`,
   );
-  for (const [letter, [, art]] of Object.entries(def.pieces)) {
-    for (const color of ['white', 'black'] as const) rules.push(`${c} piece.${letter}-piece.${color} { background-image: ${pieceSvg(art, color === 'white')}; }`);
+  for (const [letter, [name, art]] of Object.entries(def.pieces)) {
+    for (const color of ['white', 'black'] as const) {
+      const white = color === 'white', sel = `piece.${letter}-piece.${color}`;
+      const old = def.look ? oldPiece(def.look, name, white) : null;
+      // The traditional set by default; Western pieces inside an element with class `west`.
+      rules.push(`${c} ${sel} { background-image: ${old ? svg(old, '0 0 45 45') : pieceSvg(art, white)}; }`);
+      if (old) rules.push(`.west ${c} ${sel} { background-image: ${pieceSvg(art, white)}; }`);
+    }
   }
   return rules.join('\n');
 }

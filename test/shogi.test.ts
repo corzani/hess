@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { loadFfish } from '../host/node/ffish.ts';
 import { fromEngine, toEngine } from '../shared/games/dialect.ts';
 import { gameDef, rulesFor } from '../shared/games/index.ts';
-import { SHOGI_START as S, shogi as r } from '../shared/games/shogi.ts';
+import { SHOGI_START as S, SHOGI_START, shogi as r, shogi } from '../shared/games/shogi.ts';
+import { moveJa, writeKif } from '../shared/games/kif.ts';
 import { fenToSfen, isSfen, moveFromUsi, moveToUsi, sfenFromText } from '../shared/games/usi.ts';
 import { layoutArrows } from '../src/lib/arrows.ts';
 import { outcome } from '../src/lib/play.ts';
@@ -126,6 +127,9 @@ test('USI engines: protocol, SFEN, squares and time translated both ways', () =>
   assert.equal(toEngine(d, `position fen ${S} moves c3c4 g7g6`), `position sfen ${SFEN} moves 7g7f 3c3d`);
   assert.equal(toEngine(d, 'go movetime 1000'), 'go btime 0 wtime 0 byoyomi 1000');
   assert.equal(toEngine(d, 'go nodes 500 searchmoves P@e5'), 'go nodes 500 searchmoves P*5e');
+  // A clock: USI's "b" is Sente, the app's white; byoyomi as it is, no increment beside it.
+  assert.equal(toEngine(d, 'go wtime 60000 btime 50000 winc 0 binc 0 byoyomi 10000'), 'go btime 60000 wtime 50000 byoyomi 10000');
+  assert.equal(toEngine(d, 'go wtime 60000 btime 50000 winc 2000 binc 3000'), 'go btime 60000 wtime 50000 binc 2000 winc 3000');
   assert.equal(toEngine(d, 'setoption name MultiPV value 3'), 'setoption name MultiPV value 3');
   assert.equal(fromEngine(d, 'usiok'), 'uciok');
   assert.equal(fromEngine(d, 'info depth 5 score cp 30 pv 7g7f 3c3d 8h2b+ P*5e'), 'info depth 5 score cp 30 pv c3c4 g7g6 b2h8+ P@e5');
@@ -139,4 +143,49 @@ test('arrows: a drop is drawn on the arrival square, not somewhere else', () => 
   assert.ok(a, 'disegnato');
   const xs = a.points.map(p => p[0]), ys = a.points.map(p => p[1]);
   assert.ok(Math.min(...xs) >= 4 && Math.max(...xs) <= 5 && Math.min(...ys) >= 4 && Math.max(...ys) <= 5, JSON.stringify(a.points));
+});
+
+test('Japanese notation: square and piece, 同 for a recapture, 成 and 不成, 打 only when needed, and the words that tell two pieces apart', () => {
+  const S = SHOGI_START;
+  assert.equal(moveJa(S, 'c3c4'), '７六歩');
+  const a = shogi.play(S, 'c3c4')!.fen, b = shogi.play(a, 'g7g6')!.fen, c = shogi.play(b, 'b2h8+')!.fen;
+  assert.equal(moveJa(b, 'b2h8+'), '２二角成');
+  assert.equal(moveJa(c, 'g9h8', 'b2h8+'), '同銀');
+  // Two golds that can both go to 5八.
+  const golds = '8k/9/9/9/9/9/9/9/K2G1G3[] w - - 0 1';
+  assert.equal(moveJa(golds, 'f1e2'), '５八金右');
+  assert.equal(moveJa(golds, 'd1e2'), '５八金左');
+  const line = '8k/9/9/9/9/9/9/9/K3GG3[] w - - 0 1';
+  assert.equal(moveJa(line, 'e1e2'), '５八金直');
+  assert.equal(moveJa(line, 'f1e2'), '５八金右');
+  const side = '8k/9/9/9/9/9/9/5G3/K2G5[] w - - 0 1';
+  assert.equal(moveJa(side, 'f2e2'), '５八金寄');
+  assert.equal(moveJa(side, 'd1e2'), '５八金上');
+  // 打 only if a piece on the board could also go there.
+  const drop = '8k/9/9/9/9/9/9/4S4/K8[S] w - - 0 1';
+  assert.equal(moveJa(drop, 'S@e3'), '５七銀打');
+  assert.equal(moveJa(drop, 'e2e3'), '５七銀');
+  assert.equal(moveJa(drop, 'S@a5'), '９五銀');
+  // Entering the zone: 成, or 不成 when it could have.
+  const zone = '8k/9/9/4S4/9/9/9/9/K8[] w - - 0 1';
+  assert.equal(moveJa(zone, 'e6e7+'), '５三銀成');
+  assert.equal(moveJa(zone, 'e6e7'), '５三銀不成');
+  // Gote's golds: right and left from its side of the board.
+  const gote = '3g1g2k/9/9/9/9/9/9/9/K8[] b - - 0 1';
+  assert.equal(moveJa(gote, 'd9e8'), '５二金右');
+});
+
+test('copy as KIF: headers and numbered moves that the KIF reader gets back the same; not from another start', () => {
+  const moves = ['c3c4', 'g7g6', 'b2h8+', 'g9h8', 'B@e5'];
+  const kif = writeKif(new Map([['White', 'Anna'], ['Black', 'Bruno'], ['Date', '2026.12.22'], ['Result', '1-0']]), SHOGI_START, moves);
+  assert.ok(kif);
+  assert.match(kif, /^#KIF version=2\.0 encoding=UTF-8\n開始日時：2026\/12\/22\n手合割：平手\n先手：Anna\n後手：Bruno\n/);
+  assert.match(kif, /\n {3}1 ７六歩\(77\)\n {3}2 ３四歩\(33\)\n {3}3 ２二角成\(88\)\n {3}4 同　銀\(31\)\n {3}5 ５五角打\nまで5手で先手の勝ち\n$/);
+  const back = shogi.readGames(kif)[0]!;
+  assert.deepEqual([back.headers.get('White'), back.headers.get('Black')], ['Anna', 'Bruno']);
+  const ucis: string[] = [];
+  let fen = SHOGI_START;
+  for (let n = back.moves[0]; n; n = n.children[0]) { const u = shogi.fromSan(fen, n.san)!; ucis.push(u); fen = shogi.play(fen, u)!.fen; }
+  assert.deepEqual(ucis, moves);
+  assert.equal(writeKif(new Map(), '8k/9/9/9/9/9/9/9/K8[] w - - 0 1', []), null);
 });

@@ -72,6 +72,8 @@ export interface ManagerState {
   tasks: ManagerTask[];
   threads: number; hash: number; cores: number;
   checking: boolean; offline: string; canPick: boolean; dir: string;
+  /** the engines' cage: what it closes on this computer; null = engines run without it (browser, Windows, macOS) */
+  cage: { files: boolean; network: boolean } | null;
 }
 
 export interface ReviewPoint { ply: number; score: Score; best?: string; pv: string[]; second?: { move: string; score: Score } }
@@ -95,7 +97,7 @@ export interface Xray {
 export type Opponent = { kind: 'maia'; elo: number } | { kind: 'engine'; id: string; elo?: number };
 
 /** The clocks for the engine's "go", in ms: each side's time left and increment. */
-export interface GoTimes { wtime: number; btime: number; winc: number; binc: number }
+export interface GoTimes { wtime: number; btime: number; winc: number; binc: number; /** shogi: each move within this, once the main time is over */ byoyomi?: number }
 
 /** game: the game of the position; absent = chess. */
 export type ClientMsg =
@@ -104,12 +106,15 @@ export type ClientMsg =
   | { t: 'threat'; job: number; fen: string; game?: GameId }
   | { t: 'xray'; job: number; fen: string }
   | { t: 'verify'; job: number; fen: string; move: string; game?: GameId }
+  /** a hint in the game against the computer: the engine's best line from the position */
+  | { t: 'hint'; job: number; fen: string; game?: GameId }
   /** starting fen plus moves: Maia also looks at earlier positions */
   | { t: 'human'; job: number; fen: string; moves: string[] }
   | { t: 'review'; job: number; fen: string; moves: string[]; nodes: number; game?: GameId }
   | { t: 'review-stop' }
   /** the computer's move in the game against it */
-  | { t: 'play'; job: number; fen: string; moves: string[]; opponent: Opponent; game?: GameId; clock?: GoTimes }
+  /** seat: which engine plays (0 against the user; 0 and 1 when two engines play each other); movetime: ms per move without a clock (default 1 s) */
+  | { t: 'play'; job: number; fen: string; moves: string[]; opponent: Opponent; game?: GameId; clock?: GoTimes; seat?: number; movetime?: number }
   | { t: 'mgr-open' } | { t: 'mgr-close' }
   | { t: 'mgr-install'; id: string; build?: string; newer?: boolean }
   | { t: 'mgr-net'; id: string; build?: string }
@@ -130,6 +135,7 @@ export type ServerMsg =
   | { t: 'threat'; job: number; threat: { pv: NonEmpty<string>; before: Score; after: Score } | null; reason?: string }
   | ({ t: 'xray'; job: number } & (Xray | { values: null; reason: string }))
   | { t: 'verify'; job: number; move: string; score: Score; reply: string[] }
+  | { t: 'hint'; job: number; pv: NonEmpty<string>; score: Score } | { t: 'hint'; job: number; pv: null; reason: string }
   /** per level, probability in % of each legal move */
   | { t: 'human'; job: number; levels: { elo: number; moves: Record<string, number> }[]; reason?: string }
   | { t: 'review'; job: number; point: ReviewPoint; total: number }

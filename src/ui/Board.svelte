@@ -14,15 +14,19 @@
   import { squareNumber } from '../../shared/games/draughts';
   import { untrack } from 'svelte';
   import type { Xray } from '../../shared/types';
-  import { layoutArrows, type Arrow } from '../lib/arrows';
+  import { centerOf, layoutArrows, type Arrow } from '../lib/arrows';
   import { posOf } from '../../shared/games/chess';
   import type { Rules } from '../../shared/games';
   import { explain, round, vital, worths } from '../lib/worth';
 
-  let { rules, fen, last, orientation, arrows, xray, frozen, locked = false, premove, premoveReset = 0, onmove }: {
+  let { rules, fen, last, orientation, arrows, mark, xray, frozen, locked = false, still = false, premove, premoveReset = 0, onmove }: {
     rules: Rules; fen: string; last: string; orientation: 'white' | 'black'; arrows: Arrow[];
+    /** a square to point out (the piece of a hint) */
+    mark?: string | undefined;
     /** frozen: preview, with the frame; locked: just no moves (in a game, when it is not your turn) */
     xray: Xray | null; frozen: boolean; locked?: boolean;
+    /** no animation: the board is being recorded move by move (GIF) */
+    still?: boolean;
     /** while locked, this side may move in advance (a premove): it is played as soon as its turn comes, if still legal */
     premove?: 'white' | 'black' | undefined;
     /** changes when the game goes back (take back): a move made in advance is forgotten, never played */
@@ -94,7 +98,7 @@
   function place() {
     const sq = last ? rules.squares(last) : null;
     api?.set({
-      fen: boardFen(fen), orientation, turnColor: turn, check: rules.isCheck(fen),
+      fen: boardFen(fen), orientation, turnColor: turn, check: rules.isCheck(fen), animation: { enabled: !still, duration: 140 },
       lastMove: unset(sq?.map(toKey)),
       movable: { free: false, color: unset(frozen ? undefined : locked ? premoving : turn), dests: frozen || locked ? new Map() : new Map([...rules.dests(fen)].map(([f, t]) => [toKey(f), t.map(toKey)])) },
     });
@@ -178,6 +182,7 @@
   <svg class="arrows" viewBox="0 0 {size.files} {size.ranks}" aria-hidden="true">
     {#each drawn as a (a.uci + a.color)}<polygon points={path(a.points)} data-move={a.uci} data-color={a.color} fill={ink(a)} />{/each}
     {#each drawn as a (a.uci + a.color)}<polygon points={path(a.head)} fill={ink(a)} />{/each}
+    {#if mark}{@const [cx, cy] = centerOf(mark, orientation === 'black', size.files, size.ranks)}<circle class="mark" cx={cx} cy={cy} r=".44" data-square={mark} />{/if}
   </svg>
   {#each badges as b (b.sq)}
     <span class="badge num {b.tone}" style:left="{b.x * 12.5}%" style:top="{b.y * 12.5}%">
@@ -248,6 +253,7 @@
   .pk .n { position: absolute; right: 2px; bottom: 0; z-index: 3; padding: 0 4px; border-radius: 8px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; }
   .frozen { outline: 3px dashed var(--accent); outline-offset: 2px; border-radius: 4px; }
   .arrows { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 4; pointer-events: none; }
+  .arrows .mark { fill: none; stroke: var(--e3); stroke-width: .07; stroke-opacity: .9; }
   .arrows polygon { fill-opacity: .82; stroke: rgb(0 0 0 / .45); stroke-width: .018; stroke-linejoin: round; }
   .badge {
     position: absolute; z-index: 5; pointer-events: none; margin: 2px; padding: 0 4px; border-radius: 4px; font-size: 11px; line-height: 16px; font-weight: 650;

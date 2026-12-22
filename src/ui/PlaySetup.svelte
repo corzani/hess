@@ -1,46 +1,41 @@
 <script lang="ts">
   import { t, tx } from '../../shared/i18n';
-  import type { Opponent } from '../../shared/types';
-  import { SF_LEVELS, opponentLabel, type Side } from '../lib/play';
-  import { TIME_CONTROLS, hasClock, sameTc, tcName, type TimeControl } from '../lib/clock';
+  import { engineLevels, opponentLabel, parseChoice, playerChoices, type Side } from '../lib/play';
+  import { hasClock, sameTc, tcName, timeControls, type TimeControl } from '../lib/clock';
   import { s } from '../lib/session.svelte';
   import { store } from '../lib/store';
 
-  let { open = $bindable() }: { open: boolean } = $props();
+  /** onduel: the other choice, engines playing each other */
+  let { open = $bindable(), onduel }: { open: boolean; onduel: () => void } = $props();
   let dlg: HTMLDialogElement;
   $effect(() => { if (open && !dlg.open) dlg.showModal(); else if (!open && dlg.open) dlg.close(); });
 
   const KEY = 'chess-gui-play';
-  const saved: { who?: string; side?: Side | 'random'; tc?: TimeControl | null } = (() => { try { return JSON.parse(store.get(KEY) ?? '{}'); } catch { return {}; } })();
+  const saved: { who?: string; side?: Side | 'random'; tc?: (Omit<TimeControl, 'byo'> & { byo?: number }) | null } = (() => { try { return JSON.parse(store.get(KEY) ?? '{}'); } catch { return {}; } })();
 
   /** The possible choices, as text for the drop-down: "maia:1500", "eng:<id>:<elo or empty>". */
   const engines = $derived(s.engines.filter(e => e.available && !e.human));
-  /** the levels of an engine that can play weaker: those within its limits, plus full strength */
-  const levels = (e: (typeof engines)[number]) => SF_LEVELS.filter(l => l === null || (l >= e.strength!.min && l <= e.strength!.max));
-  const choices = $derived([
-    ...(s.def.maia ? s.levels.map(elo => `maia:${elo}`) : []),
-    ...engines.flatMap(e => e.strength ? levels(e).map(l => `eng:${e.id}:${l ?? ''}`) : [`eng:${e.id}:`]),
-  ]);
-  const parse = (c: string): Opponent => {
-    const [k, a = '', b] = c.split(':');
-    return k === 'maia' ? { kind: 'maia', elo: Number(a) } : { kind: 'engine', id: a, ...(b ? { elo: Number(b) } : {}) };
-  };
+  const choices = $derived(playerChoices(s.def.maia ? s.levels : [], engines));
   const fallback = $derived(choices.find(c => c === 'maia:1500') ?? choices.find(c => c.endsWith(':1600')) ?? choices[0]);
   let picked = $state(saved.who ?? '');
   const who = $derived(choices.includes(picked) ? picked : fallback ?? '');
   let side = $state<Side | 'random'>(saved.side ?? 'white');
   let from = $state<'start' | 'here'>('start');
   // the time control: the last one chosen, if it is still among those offered
-  let tc = $state<TimeControl | null>(TIME_CONTROLS.find(x => sameTc(x, saved.tc ?? null)) ?? null);
+  // (saved before byoyomi: without it)
+  let tc = $state<TimeControl | null>(saved.tc ? { base: saved.tc.base, inc: saved.tc.inc, byo: saved.tc.byo ?? 0 } : null);
   const timed = $derived(s.game !== null && hasClock(s.game));
+  const offered = $derived(s.game ? timeControls(s.game) : []);
+  /** the choice, if this game offers it (shogi has its own) */
+  const chosen = $derived(offered.find(x => sameTc(x, tc)) ?? null);
   // In Fischer Random you can always start from the one on the board, or from a new one.
   const elsewhere = $derived(s.node.fen !== s.rules.start);
 
   function start() {
     if (!who) return;
-    const opponent = parse(who);
+    const opponent = parseChoice(who);
     store.set(KEY, JSON.stringify({ who, side, tc }));
-    s.startMatch({ opponent, label: opponentLabel(opponent, s.engines), side, tc: timed ? tc : null, ...(from === 'here' ? { fen: s.node.fen } : {}) });
+    s.startMatch({ opponent, label: opponentLabel(opponent, s.engines), side, tc: timed ? chosen : null, ...(from === 'here' ? { fen: s.node.fen } : {}) });
     open = false;
   }
   const SIDES = $derived<[Side | 'random', string][]>([['white', tx(s.def.sides.white)], ['black', tx(s.def.sides.black)], ['random', t('RANDOM')]]);
@@ -59,7 +54,7 @@
         {/if}
         {#each engines as e (e.id)}
           {#if e.strength}
-            <optgroup label={e.name}>{#each levels(e) as l (l)}<option value="eng:{e.id}:{l ?? ''}">{l ? `${e.name} · Elo ${l}` : `${e.name} · ${t('FULL_STRENGTH')}`}</option>{/each}</optgroup>
+            <optgroup label={e.name}>{#each engineLevels(e.strength) as l (l)}<option value="eng:{e.id}:{l ?? ''}">{l ? `${e.name} · Elo ${l}` : `${e.name} · ${t('FULL_STRENGTH')}`}</option>{/each}</optgroup>
           {/if}
         {/each}
         {#if engines.some(e => !e.strength)}
@@ -78,9 +73,9 @@
     </div>
     {#if timed}
       <div class="row">{t('CLOCK')}
-        <div class="seg" role="group" aria-label={t('CLOCK')}>{#each TIME_CONTROLS as x (x ? tcName(x) : '-')}<button aria-pressed={sameTc(tc, x)} onclick={() => (tc = x)} aria-label={x ? tcName(x) : t('NO_CLOCK')}>{x ? tcName(x) : t('NONE')}</button>{/each}</div>
+        <div class="seg" role="group" aria-label={t('CLOCK')}>{#each offered as x (x ? tcName(x) : '-')}<button aria-pressed={sameTc(chosen, x)} onclick={() => (tc = x)} aria-label={x ? tcName(x) : t('NO_CLOCK')}>{x ? tcName(x) : t('NONE')}</button>{/each}</div>
       </div>
-      {#if tc}<p class="note">{t('CLOCK_NOTE')}</p>{/if}
+      {#if chosen}<p class="note">{t(chosen.byo ? 'CLOCK_NOTE_BYOYOMI' : 'CLOCK_NOTE')}</p>{/if}
     {/if}
     {#if elsewhere}
       <div class="row">{t('START_FROM')}
@@ -88,7 +83,7 @@
       </div>
     {/if}
     <p class="note">{t('DURING_GAME_ANALYSIS_ARROWS_AND')}</p>
-    <div class="acts"><button onclick={() => (open = false)}>{t('CANCEL')}</button><button class="primary" onclick={start}>{t('BEGIN')}</button></div>
+    <div class="acts"><button class="bare link duel" onclick={() => { open = false; onduel(); }} title={t('MATCH_TITLE')}>{t('ENGINE_MATCH_LINK')}</button><button onclick={() => (open = false)}>{t('CANCEL')}</button><button class="primary" onclick={start}>{t('BEGIN')}</button></div>
   {/if}
 </dialog>
 
@@ -101,5 +96,6 @@
   .seg { display: flex; } .seg button { border-radius: 0; margin-left: -1px; color: var(--ink); } .seg button:first-child { border-radius: 6px 0 0 6px; } .seg button:last-child { border-radius: 0 6px 6px 0; }
   .note { margin: 6px 0 0; font-size: 12px; line-height: 1.4; color: var(--ink2); }
   .link { color: var(--accent); text-decoration: underline; font-size: inherit; }
-  .acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+  .acts { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 18px; }
+  .acts .duel { margin-right: auto; }
 </style>

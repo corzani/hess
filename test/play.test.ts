@@ -10,7 +10,7 @@ import type { ClientMsg, GoTimes, ServerMsg } from '../shared/types.ts';
 import { lastOwnMove, opponentLabel, outcome, resigned, verdict } from '../src/lib/play.ts';
 import { addMove, mainline, newTree, pathTo, type TreeNode } from '../src/lib/tree.ts';
 import { chess } from '../shared/games/chess.ts';
-import { START, alive, fake, logOf, maias, sleep, tmp, until } from './support/util.ts';
+import { START, alive, dfake, fake, logOf, maias, sleep, tmp, until } from './support/util.ts';
 
 /** Plays the moves from the given position and returns the path up to the last one. */
 function line(moves: string[], fen?: string): TreeNode[] {
@@ -192,4 +192,39 @@ test('human times are those of a person: seconds in the opening, tens of seconds
     between(humanDelay(unsure, { elo: 1500, ply: 40, left: 120_000, inc: 2000 }, luck), 2, 12, '3+2, middlegame');
     between(humanDelay(unsure, { elo: 1500, ply: 2, left: 180_000, inc: 2000 }, luck), 0.4, 3, '3+2, first moves');
   }
+});
+
+test('a hint: the auxiliary engine\'s best line from the position of the game; nothing to suggest when the game is over', async () => {
+  const t = setup(fake('sf'));
+  t.s.receive({ t: 'hint', job: -5, fen: 'rnbqkbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq - 0 2' });
+  const h = await until(() => t.got.find((m): m is Extract<ServerMsg, { t: 'hint' }> => m.t === 'hint' && m.job === -5), 'hint');
+  assert.ok(h.pv && /^[a-h][1-8][a-h][1-8]/.test(h.pv[0]), JSON.stringify(h));
+  t.s.receive({ t: 'hint', job: -6, fen: 'rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3' });
+  const over = await until(() => t.got.find((m): m is Extract<ServerMsg, { t: 'hint' }> => m.t === 'hint' && m.job === -6), 'hint after mate');
+  assert.deepEqual(over, { t: 'hint', job: -6, pv: null, reason: 'The game is over: there is nothing left to analyse.' });
+  t.s.close();
+});
+
+test('draughts with a clock: Scan (Hub) gets a time per move from the clock of the side to move', async () => {
+  const log = join(tmp(), 'l'), t = setup(dfake('scan', '--log', log));
+  t.s.receive({ t: 'play', job: 1, fen: 'W:W31-50:B1-20', moves: [], opponent: { kind: 'engine', id: 'scan' }, game: 'draughts', clock: { wtime: 60000, btime: 60000, winc: 1000, binc: 1000 } });
+  await t.reply(1);
+  assert.ok(logOf(log).includes('level move-time=3.2'), logOf(log).join(' | '));
+  t.s.close();
+});
+
+test('engine matches: each seat has its own process, kept between moves; the time per move is the one chosen', async () => {
+  const la = join(tmp(), 'a'), lb = join(tmp(), 'b'), t = setup(fake('a', 'Stockfish 19', '--log', la), fake('b', 'Other 1', '--log', lb));
+  const at = (job: number, seat: number, id: string, moves: string[]) => t.s.receive({ t: 'play', job, fen: START, moves, opponent: { kind: 'engine', id }, seat, movetime: 100 });
+  at(1, 0, 'a', []); const m1 = (await t.reply(1)).move!;
+  at(2, 1, 'b', [m1]); const m2 = (await t.reply(2)).move!;
+  at(3, 0, 'a', [m1, m2]); await t.reply(3);
+  assert.equal(logOf(la).filter(x => x.startsWith('pid')).length, 1, 'seat 0 kept its process');
+  assert.equal(logOf(lb).filter(x => x.startsWith('pid')).length, 1);
+  assert.ok(logOf(la).includes('go movetime 100') && logOf(lb).includes('go movetime 100'));
+  // The same engine in both seats (a match against itself at another level): two processes.
+  at(4, 1, 'a', [m1]); await t.reply(4);
+  assert.equal(logOf(la).filter(x => x.startsWith('pid')).length, 2);
+  t.s.close();
+  await until(() => !alive(la).length && !alive(lb).length, 'all the seats closed');
 });

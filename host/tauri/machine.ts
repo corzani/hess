@@ -4,4 +4,6 @@ export const machine = await invoke<{
   dir: string; sep: string; cores: number; platform: string; arch: string; flags: string | null; files: Record<string, string | null>;
   /** tests only: list and address of the fake tablebases */
   tablebase: string | null;
+  /** what the engines' cage can do here; null = no cage (not Linux) */
+  cage: { files: boolean; network: boolean } | null;
 }>('boot');

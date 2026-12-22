@@ -40,7 +40,18 @@ pub fn engine_start(app: State<App>, shared: State<Shared>, path: PathBuf, args:
     }
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000); // no black window
+    #[cfg(target_os = "linux")]
+    crate::cage::enclose(&mut cmd, &cage_for(&app, &path, &args));
     start(shared.inner(), cmd, move |e| { let _ = on.send(e); })
+}
+/// What the engine may see. In tests the engines are scripts run by Node and write a log in the data folder:
+/// CHESS_CAGE_ALLOW adds Node's folders (read only) and the data folder becomes writable; never outside test mode.
+#[cfg(target_os = "linux")]
+fn cage_for(app: &App, path: &std::path::Path, args: &[String]) -> crate::cage::Allowed {
+    let extra: Vec<PathBuf> = if app.testing { std::env::var_os("CHESS_CAGE_ALLOW").map(|v| std::env::split_paths(&v).collect()).unwrap_or_default() } else { vec![] };
+    let mut a = crate::cage::allowed(path, args, &app.dir, &extra);
+    if app.testing { a.write.push(app.dir.clone()); }
+    a
 }
 /// Only engines we downloaded (also during the test) or that the user chose, with the app's arguments,
 /// or already listed with those arguments.

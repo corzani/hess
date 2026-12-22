@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addExercises, allOf, answered, dayOf, dueOf, fromGame, INTERVALS, lineText, mySide, parseExercises, verdictOf, type Exercise } from '../src/lib/exercises.ts';
+import { addExercises, addRepertoire, allOf, answered, dayOf, dueOf, fromGame, fromRepertoire, INTERVALS, lineText, mySide, parseExercises, removeRepertoire, verdictOf, type Exercise } from '../src/lib/exercises.ts';
 import { judgeGame } from '../src/lib/insight.ts';
 import { addMove, mainline, newTree } from '../src/lib/tree.ts';
 import { chess } from '../shared/games/chess.ts';
@@ -61,7 +61,7 @@ test('spaced repetition: right sends it 1, 3, 7, 16… days away; wrong brings i
 
 test('due today: by game and variant, the oldest first, then the worst', () => {
   const mk = (id: string, due: number, loss: number, variant: string | null = null, game: Exercise['game'] = 'chess'): Exercise =>
-    ({ id, game, variant, fen: chess.start, side: 'white', played: 'f2f3', best: 'e2e4', line: [], score: { cp: 0 }, punish: [], glyph: '?', loss, from: '', box: 0, due });
+    ({ kind: 'mistake', id, game, variant, fen: chess.start, side: 'white', played: 'f2f3', best: 'e2e4', line: [], score: { cp: 0 }, punish: [], glyph: '?', loss, from: '', box: 0, due });
   const list = [mk('a', 5, 10), mk('b', 3, 10), mk('c', 5, 30), mk('d', 9, 50), mk('e', 1, 10, '960'), mk('f', 1, 10, null, 'shogi')];
   assert.deepEqual(dueOf(list, 'chess', null, 5).map(e => e.id), ['b', 'c', 'a']);
   assert.deepEqual(allOf(list, 'chess', null).map(e => e.id), ['b', 'c', 'a', 'd']);
@@ -109,4 +109,39 @@ test('days are calendar days', () => {
   const d = new Date(2026, 11, 20, 23, 59).getTime(), n = new Date(2026, 11, 21, 0, 1).getTime();
   assert.equal(dayOf(n) - dayOf(d), 1);
   assert.equal(dayOf(new Date(2026, 11, 20, 0, 1).getTime()), dayOf(d));
+});
+
+test('repertoire: a card for each of your moves along the line, the moves before it kept; a changed move starts again; removed by line', () => {
+  let tree = newTree(chess);
+  let n = tree.root;
+  for (const u of ['e2e4', 'c7c5', 'g1f3', 'd7d6', 'd2d4']) n = addMove(chess, n, u)!;
+  const line = mainline(tree.root), opts = { line, turn: (f: string) => chess.turn(f), game: 'chess' as const, variant: 'standard', from: 'Sicilian Defense', today: 10 };
+  const white = fromRepertoire({ ...opts, side: 'white' });
+  assert.deepEqual(white.map(c => [c.best, c.path.join(' '), c.line.join(' ')]), [['e2e4', '', 'e2e4 c7c5 g1f3 d7d6 d2d4'], ['g1f3', 'e2e4 c7c5', 'g1f3 d7d6 d2d4'], ['d2d4', 'e2e4 c7c5 g1f3 d7d6', 'd2d4']]);
+  assert.deepEqual(fromRepertoire({ ...opts, side: 'black' }).map(c => c.best), ['c7c5', 'd7d6']);
+  let r = addRepertoire([], white);
+  assert.equal(r.added, 3);
+  r = addRepertoire(r.list.map(e => answered(e, true, 10)), white);
+  assert.equal(r.added, 0, 'the same line again: nothing changes, schedules kept');
+  assert.ok(r.list.every(e => e.box === 1));
+  // 3.Nc3 instead of 3.Nf3: that position changes and starts again.
+  tree = newTree(chess); n = tree.root;
+  for (const u of ['e2e4', 'c7c5', 'b1c3']) n = addMove(chess, n, u)!;
+  const other = fromRepertoire({ ...opts, line: mainline(tree.root), side: 'white' });
+  r = addRepertoire(r.list, other);
+  assert.equal(r.added, 1);
+  assert.deepEqual(r.list.filter(e => e.kind === 'repertoire').map(e => [e.best, e.box]).sort(), [['b1c3', 0], ['d2d4', 1], ['e2e4', 1]]);
+  // Only your move counts: no engine is asked.
+  const card = r.list.find(e => e.best === 'b1c3')!;
+  assert.deepEqual([verdictOf(card, 'b1c3'), verdictOf(card, 'g1f3')], ['right', 'wrong']);
+  const mistake = fromGame({ ...base, ...reviewed(), side: 'white' })[0]!;
+  // Removing the line from 2.Nf3 on: only the positions on it go (4.d4), the others and the mistakes stay.
+  const kept = removeRepertoire([...r.list, mistake], line.slice(3).map(x => x.fen));
+  assert.deepEqual(kept.map(e => e.kind === 'repertoire' ? e.best : 'mistake'), ['e2e4', 'b1c3', 'mistake']);
+});
+
+test('saved exercises from before the repertoire (without a kind) are mistakes; repertoire cards are read back', () => {
+  const old = { id: 'x', game: 'chess', variant: null, fen: chess.start, side: 'white', played: 'f2f3', best: 'e2e4', line: [], score: { cp: 0 }, punish: [], glyph: '?', loss: 3, from: '', box: 0, due: 0 };
+  const rep = { kind: 'repertoire', id: 'y', game: 'chess', variant: 'standard', fen: chess.start, side: 'white', best: 'e2e4', line: ['e2e4'], path: [], from: '', box: 0, due: 0 };
+  assert.deepEqual(parseExercises([old, rep, { ...rep, path: 'x' }, { ...old, kind: 'other' }]).map(e => [e.id, e.kind]), [['x', 'mistake'], ['y', 'repertoire']]);
 });

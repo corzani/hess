@@ -15,6 +15,7 @@ keepIn(writePage);
 
 const reg = new Registry(machine.dir), mgr = new Manager(reg, undefined, undefined, machine.tablebase ? JSON.parse(machine.tablebase) : undefined);
 mgr.canPick = true;
+mgr.cage = machine.cage;
 // An engine deleted by hand must show as missing: checked again at startup and when coming back to the window.
 for (const e of reg.data.engines) reg.available(e);
 if (reg.data.lc0) mgr.state();
@@ -37,6 +38,7 @@ window.engineBridge = {
     act: what => void invoke('window_do', { what }),
     watch(on) { const ask = () => void invoke<boolean>('window_do', { what: 'state' }).then(on); addEventListener('resize', ask); ask(); },
   },
+  save: (name, bytes) => invoke<string | null>('save_export', bytes, { headers: { name } }),
   pickEngine() { void invoke<string | null>('pick_engine', { title: t('CHOOSE_EXECUTABLE_OF_UCI_ENGINE'), programs: t('PROGRAMS') }).then(p => { if (p) void mgr.addCustom(p); }); },
 };
 

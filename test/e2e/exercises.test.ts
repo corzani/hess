@@ -14,6 +14,8 @@ test('exercises from your own mistakes: made after the review, practised, checke
   await loadText(p, '[White "You"]\n[Black "Maia 1500"]\n[Date "2026.12.20"]\n\n1. f3 e5 2. g4 Qh4# 0-1');
   await tab(p, 'Game'); await p.getByRole('button', { name: 'Analyse game' }).click(); await p.getByRole('button', { name: 'Analyse again' }).waitFor({ timeout: 20_000 });
   assert.equal(await p.getByRole('button', { name: /Exercises/ }).count(), 0, 'no exercises yet');
+  // Under the mistake, why it is one, in words.
+  await p.locator('.why', { hasText: 'It allows mate in 1: ♕h4#.' }).waitFor();
   // Your game: only your mistakes count (g4??, not Black's moves).
   await p.getByRole('button', { name: 'Make exercises from your mistakes (1)' }).click();
   await p.getByText('Exercises added: 1.').waitFor();
@@ -32,6 +34,7 @@ test('exercises from your own mistakes: made after the review, practised, checke
   await panel(p).getByText('Not this one.').waitFor();
   await panel(p).getByText('That is the move played in the game.').waitFor();
   await panel(p).getByText('After it: 2… ♕h4#.').waitFor();
+  await panel(p).locator('.why', { hasText: 'It allows mate in 1: ♕h4#.' }).waitFor();
   await p.locator('.arrows polygon[data-move="d8h4"]').first().waitFor();
   // Another move: the engine plays it and searches after it; as good as the review's choice, so right.
   await p.getByRole('button', { name: 'Try again' }).click();
@@ -129,4 +132,42 @@ test('exercises in another game (xiangqi): its board, its moves, checked by its 
     await panel(p).getByText('Right!').waitFor();
   }
   assert.ok(await panel(p).getByText(/The line: 1\. /).count(), 'the line in xiangqi notation');
+});
+
+test('opening repertoire: a line from the Openings tab becomes cards; only your move counts, and the moves before it are shown', opt, async t => {
+  const { p } = await launch(t, { engines: [fake('sf')] });
+  await loadText(p, '1. e4 c5 2. Nf3 d6');
+  await tab(p, 'Openings');
+  assert.equal(await p.getByRole('button', { name: 'Add this line to your repertoire as White' }).count(), 0, 'at the start there is no line');
+  await p.keyboard.press('ArrowDown');
+  await p.getByRole('button', { name: 'Add this line to your repertoire as White' }).click();
+  await p.getByText('Positions added or changed: 2.').waitFor();
+  await p.getByText('In your repertoire: 2 positions as White, 0 as Black.').waitFor();
+  await p.getByRole('button', { name: 'Add this line to your repertoire as White' }).click();
+  await p.getByText('This line is already in your repertoire.').waitFor();
+  await p.keyboard.press('ArrowLeft'); await p.keyboard.press('ArrowLeft');
+  await p.getByText('This position is in your repertoire.').waitFor();
+
+  await p.getByRole('button', { name: 'Exercises · 2' }).click();
+  await panel(p).getByText('Your repertoire: play your move for White.').waitFor();
+  await panel(p).getByText('From the starting position.').waitFor();
+  await move(p, 'e2', 'e4');
+  await panel(p).getByText('Right!').waitFor();
+  await panel(p).getByText('Your line: 1. e4 c5 2. ♘f3 d6.').waitFor();
+  await p.getByRole('button', { name: 'Next' }).click();
+  await panel(p).getByText('After 1. e4 c5.').waitFor();
+  await move(p, 'b1', 'c3');
+  await panel(p).getByText('Not this one.').waitFor();
+  await panel(p).getByText('♘c3 is not the move of your repertoire.').waitFor();
+  await p.getByRole('button', { name: 'Show the solution' }).click();
+  await panel(p).getByText('Your line: 2. ♘f3 d6.').waitFor();
+  await p.getByRole('button', { name: 'Next' }).click();
+  await panel(p).getByText('Done: 1 right at the first try, out of 2.').waitFor();
+  await p.getByRole('button', { name: 'Back to analysis' }).first().click();
+
+  // Removed: the line leaves the repertoire.
+  await tab(p, 'Openings');
+  await p.getByRole('button', { name: 'Remove this line from your repertoire' }).click();
+  await p.waitForFunction(() => !document.body.innerText.includes('In your repertoire:'));
+  assert.equal(await p.getByRole('button', { name: /Exercises/ }).count(), 0, 'no cards left');
 });
