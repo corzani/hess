@@ -398,6 +398,42 @@ test('big chess and Seirawan: board of the right size, compound pieces, incoming
   await white.locator('piece.h-piece.white[data-nb="0"]').waitFor();
 });
 
+test('old and Asian chess: its card with makruk first, makruk\'s board and pieces, courier on 12×8, the engine gets the variant', opt, async t => {
+  const fz = (id: string, variant = id) => ({ ...fake(`fz-${id}`, 'Fairy-Stockfish 14', '--variants'), game: id as 'makruk', dialect: { variant } });
+  const { p, log } = await launch(t, { engines: [fz('makruk'), fz('courier'), fz('aiwok', 'ai-wok')], game: false });
+  await card(p, 'makruk').click(); await p.getByText('Old and Asian chess: which variant?').waitFor();
+  assert.deepEqual((await p.locator('.picker [data-variant] .name').allInnerTexts()).slice(0, 3), ['Makruk', 'Makpong', 'ASEAN']);
+  await p.locator('.picker [data-variant="makruk"]').click(); await p.locator('.boardrow').waitFor();
+  assert.equal(await p.locator('cg-board piece').count(), 32);
+  assert.equal(await p.evaluate(() => [...document.querySelectorAll('cg-board piece')].filter(e => getComputedStyle(e).backgroundImage === 'none').length), 0, 'every piece drawn');
+  await p.locator('.engine ol > li').first().waitFor();
+  assert.ok(logOf(log).includes('setoption name UCI_Variant value makruk'));
+  // The traditional Thai set by default, Western pieces with a button; the choice is kept.
+  const met = () => p.evaluate(() => getComputedStyle(document.querySelector('cg-board piece.m-piece.white') as Element).backgroundImage);
+  const thai = await met(), western = p.getByRole('button', { name: 'Western pieces' });
+  assert.equal(await western.getAttribute('aria-pressed'), 'false');
+  await western.click();
+  await p.waitForFunction(t => getComputedStyle(document.querySelector('cg-board piece.m-piece.white') as Element).backgroundImage !== t, thai);
+  assert.equal(await western.getAttribute('aria-pressed'), 'true');
+  await p.getByRole('button', { name: 'Change game' }).click(); await pickGame(p, 'chess');
+  assert.equal(await p.getByRole('button', { name: 'Western pieces' }).count(), 0, 'not in chess');
+  await p.getByRole('button', { name: 'Change game' }).click(); await pickGame(p, 'makruk', 'makruk');
+  assert.notEqual(await met(), thai, 'still Western');
+  await western.click();
+  await p.waitForFunction(t => getComputedStyle(document.querySelector('cg-board piece.m-piece.white') as Element).backgroundImage === t, thai);
+  // Pawns start on the third rank.
+  await move(p, 'e3', 'e4');
+  await p.waitForFunction(() => document.querySelectorAll('.moves .mv').length === 1);
+  assert.deepEqual(await moves(p), ['1.e4']);
+  // Courier: a board 12 files wide.
+  await p.getByRole('button', { name: 'Change game' }).click(); await card(p, 'makruk').click();
+  await p.locator('.picker [data-variant="courier"]').click(); await p.locator('.boardrow').waitFor();
+  const ratio = await p.evaluate(() => { const r = document.querySelector('cg-board')!.getBoundingClientRect(); return Math.round(r.width / r.height * 100) / 100; });
+  assert.equal(ratio, 1.5, '12×8');
+  assert.equal(await p.locator('cg-board piece').count(), 48);
+  await until(() => logOf(log).includes('setoption name UCI_Variant value courier'), 'the engine gets courier');
+});
+
 test('language: English by default, Italian chosen on the start page stays, and old Italian storage keys are carried over', opt, async t => {
   const one = await launch(t, { engines: [fake('sf')], game: false });
   await one.p.getByText('What are you playing?').waitFor();

@@ -73,6 +73,8 @@ function toUsi(l: string): string {
     // USI has no movetime: the same effect with a "byoyomi" and no time in the bank.
     const i = w.indexOf('movetime');
     if (i >= 0) w.splice(i, 2, 'btime', '0', 'wtime', '0', 'byoyomi', w[i + 1] ?? '0');
+    // A clock: in USI "b" is Sente (black), who moves first, the app's white; and increment and byoyomi do not go together.
+    else return w.map(x => ({ wtime: 'btime', btime: 'wtime', winc: 'binc', binc: 'winc' })[x] ?? x).join(' ').replace(/ [wb]inc 0\b/g, '');
     return w.join(' ');
   }
   return l;

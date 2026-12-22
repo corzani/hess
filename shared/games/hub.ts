@@ -11,7 +11,8 @@ import { isNonEmpty } from '../fp.ts';
  * State is kept per process: the first "isready" is "init", later ones "ping"; and in analysis Scan's final move
  * ("done") is not the best but a quick one, so the answer is the first move of the main line.
  */
-export interface HubState { init?: boolean; best?: string }
+/** white: the side to move in the last position sent (for the clock). */
+export interface HubState { init?: boolean; best?: string; white?: boolean }
 
 export function moveToHub(uci: string): string {
   const [f, t, ...caps] = uciSquares(uci);
@@ -37,7 +38,7 @@ const mbOf = (tt: number) => Math.max(1, Math.round((2 ** tt * 16) / 2 ** 20));
 const NAMES: Record<string, string> = { threads: 'Threads', 'tt-size': 'Hash' };
 const HIDDEN = new Set(['variant', 'ponder']);
 
-function position(words: string[]): string {
+function position(words: string[], st: HubState): string {
   const at = words.indexOf('moves');
   const fen = words[1] === 'startpos' ? draughts.start : words.slice(2, at < 0 ? undefined : at).join(' ');
   const moves = at < 0 ? [] : words.slice(at + 1);
@@ -51,6 +52,7 @@ function position(words: string[]): string {
     cur = step.fen;
     if (!reversible) base = cur;
   }
+  st.white = draughts.turn(cur) === 'white';
   return `pos pos=${toHubPos(base)}${tail.length ? ` moves="${tail.map(moveToHub).join(' ')}"` : ''}`;
 }
 
@@ -72,11 +74,14 @@ export function toHub(line: string, st: HubState): string {
       if (name.startsWith('UCI_') || name === 'MultiPV') return '';
       return `set-param name=${quote(name)} value=${quote(value)}`;
     }
-    case 'position': return position(w);
+    case 'position': return position(w, st);
     case 'go': {
       delete st.best;
       const num = (k: string) => { const v = w[w.indexOf(k) + 1]; return w.includes(k) && v !== undefined ? Number(v) : null; };
-      const ms = num('movetime'), nodes = num('nodes'), depth = num('depth');
+      const mine = num(st.white === false ? 'btime' : 'wtime'), inc = num(st.white === false ? 'binc' : 'winc') ?? 0;
+      // A clock: Hub engines are given a time per move, as a person would share it out: a 25th of what is left plus most of the increment, never more than half.
+      const fromClock = mine !== null ? Math.max(50, Math.min(mine / 2, mine / 25 + inc * .8)) : null;
+      const ms = num('movetime') ?? fromClock, nodes = num('nodes'), depth = num('depth');
       // Hub does not count nodes: Scan does a few million per second, so a matching time.
       const time = ms !== null ? ms / 1000 : nodes !== null ? Math.min(60, Math.max(0.05, nodes / 2e6)) : null;
       const level = [time !== null && `level move-time=${time}`, depth !== null && `level depth=${depth}`].filter(Boolean);

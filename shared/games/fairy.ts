@@ -14,13 +14,19 @@ import { t, tx } from '../i18n.ts';
 
 /**
  * How a piece is drawn. Letters are chess pieces (k q r b n p); "b+n" = the first piece with the second one
- * small beside it (the archbishop moves as bishop and knight); "@X" = a token with the letter X.
+ * small beside it (the archbishop moves as bishop and knight); "-q" = the piece drawn small (it steps where the big one
+ * slides: ferz, alfil); "@X" = a token with the letter X.
  */
 export type Art = string;
 /** FEN letter → name (English; translated when shown) and drawing. */
 export type Pieces = Record<string, [name: string, art: Art]>;
 const CHESS: Pieces = { k: ['KING', 'k'], q: ['QUEEN', 'q'], r: ['ROOK', 'r'], b: ['BISHOP', 'b'], n: ['KNIGHT', 'n'], p: ['PAWN', 'p'] };
 const ARCH: [string, Art] = ['ARCHBISHOP', 'b+n'], CHANC: [string, Art] = ['CHANCELLOR', 'r+n'];
+/**
+ * Old and Asian chess: the queen's ancestor (met, ferz) steps one square diagonally and the bishop's (khon, alfil) is short too.
+ * With Western pieces they are a small queen and a small bishop; by default each game has its traditional set (`look`).
+ */
+const MAKRUK: Pieces = { k: ['KING', 'k'], m: ['MET', '-q'], s: ['KHON', '-b'], n: ['KNIGHT', 'n'], r: ['ROOK', 'r'], p: ['PAWN', 'p'] };
 
 export interface FairyDef {
   id: string;
@@ -31,7 +37,7 @@ export interface FairyDef {
   /** picture on the card */
   icon: string;
   /** the game that lists it among its variants */
-  family: 'chess' | 'capablanca';
+  family: 'chess' | 'capablanca' | 'makruk';
   /** starting position, as Fairy-Stockfish writes it (checked in the tests) */
   start: string;
   pieces: Pieces;
@@ -41,6 +47,10 @@ export interface FairyDef {
   why?: string;
   /** why it ends when the side to move cannot move (where stalemate is not a draw) */
   stuck?: string;
+  /** a bare king (nothing else left) loses: shatranj, courier */
+  bare?: boolean;
+  /** the traditional set it is drawn with by default (Western pieces on request) */
+  look?: 'thai' | 'arab';
 }
 
 const P = (over: Pieces = {}, drop: string[] = []): Pieces => {
@@ -49,6 +59,7 @@ const P = (over: Pieces = {}, drop: string[] = []): Pieces => {
   return out;
 };
 const HAND_CHESS = ['p', 'n', 'b', 'r', 'q'];
+const OLD: Pieces = P({ q: ['FERZ', '-q'], b: ['ALFIL', '-b'] });
 
 export const FAIRY = [
   // 8×8 chess with different rules.
@@ -90,6 +101,16 @@ export const FAIRY = [
   { id: 'chancellor', variant: 'chancellor', name: 'CHANCELLOR', blurb: 'N9_9_WITH_CHANCELLOR_ROOK', icon: '♜', family: 'capablanca', start: 'rnbqkcnbr/ppppppppp/9/9/9/9/9/PPPPPPPPP/RNBQKCNBR w KQkq - 0 1', pieces: P({ c: CHANC }) },
   { id: 'modern', variant: 'modern', name: 'MODERN', blurb: 'N9_9_WITH_MINISTER_BISHOP', icon: '♝', family: 'capablanca', start: 'rnbqkmbnr/ppppppppp/9/9/9/9/9/PPPPPPPPP/RNBMKQBNR w KQkq - 0 1', pieces: P({ m: ['MINISTER', 'b+n'] }) },
   { id: 'grand', variant: 'grand', name: 'Grand', blurb: 'N10_10_WITH_ARCHBISHOP_AND', icon: '♛', family: 'capablanca', start: 'r8r/1nbqkcabn1/pppppppppp/10/10/10/10/PPPPPPPPPP/1NBQKCABN1/R8R w - - 0 1', pieces: P({ a: ARCH, c: CHANC }) },
+  // Old and Asian chess.
+  { id: 'makruk', variant: 'makruk', name: 'Makruk', blurb: 'MAKRUK_BLURB', icon: '♘', family: 'makruk', start: 'rnsmksnr/8/pppppppp/8/8/PPPPPPPP/8/RNSKMSNR w - - 0 1', pieces: MAKRUK, why: 'COUNTING_RULE', look: 'thai' },
+  { id: 'makpong', variant: 'makpong', name: 'Makpong', blurb: 'MAKPONG_BLURB', icon: '♚', family: 'makruk', start: 'rnsmksnr/8/pppppppp/8/8/PPPPPPPP/8/RNSKMSNR w - - 0 1', pieces: MAKRUK, why: 'COUNTING_RULE', look: 'thai' },
+  { id: 'asean', variant: 'asean', name: 'ASEAN', blurb: 'ASEAN_BLURB', icon: '♗', family: 'makruk', start: 'rnbqkbnr/8/pppppppp/8/8/PPPPPPPP/8/RNBQKBNR w - - 0 1', pieces: P({ q: ['MET', '-q'], b: ['KHON', '-b'] }), look: 'thai' },
+  { id: 'aiwok', variant: 'ai-wok', name: 'Ai-wok', blurb: 'AIWOK_BLURB', icon: '♜', family: 'makruk', start: 'rnsaksnr/8/pppppppp/8/8/PPPPPPPP/8/RNSKASNR w - - 0 1', pieces: { ...MAKRUK, a: ['AI_WOK', 'r+n'] }, why: 'COUNTING_RULE', look: 'thai' },
+  { id: 'sittuyin', variant: 'sittuyin', name: 'Sittuyin', blurb: 'SITTUYIN_BLURB', icon: '↓', family: 'makruk', start: '8/8/4pppp/pppp4/4PPPP/PPPP4/8/8[KSSFRRNNkssfrrnn] w - - 0 1', pieces: { k: ['KING', 'k'], f: ['GENERAL', '-q'], s: ['ELEPHANT', '-b'], n: ['KNIGHT', 'n'], r: ['ROOK', 'r'], p: ['PAWN', 'p'] }, hand: ['r', 'n', 's', 'f', 'k'], look: 'thai' },
+  { id: 'shatranj', variant: 'shatranj', name: 'Shatranj', blurb: 'SHATRANJ_BLURB', icon: '♞', family: 'makruk', start: 'rnbkqbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBKQBNR w - - 0 1', pieces: OLD, why: 'ONLY_KING_IS_LEFT', bare: true, look: 'arab' },
+  { id: 'chaturanga', variant: 'chaturanga', name: 'Chaturanga', blurb: 'CHATURANGA_BLURB', icon: '♙', family: 'makruk', start: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w - - 0 1', pieces: OLD, look: 'arab' },
+  { id: 'shatar', variant: 'shatar', name: 'Shatar', blurb: 'SHATAR_BLURB', icon: '♖', family: 'makruk', start: 'rnbjkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBJKBNR w - - 0 1', pieces: P({ j: ['BERS', 'r+b'] }, ['q']), look: 'arab' },
+  { id: 'courier', variant: 'courier', name: 'Courier', blurb: 'COURIER_BLURB', icon: '♝', family: 'makruk', start: 'rnebmk1wbenr/1ppppp1pppp1/6f5/p5p4p/P5P4P/6F5/1PPPPP1PPPP1/RNEBMK1WBENR w - - 0 1', pieces: P({ e: ['ALFIL', '-b'], b: ['COURIER', 'b'], m: ['MAN', '-k'], w: ['WAZIR', '-r'], f: ['FERZ', '-q'] }, ['q']), why: 'ONLY_KING_IS_LEFT', bare: true, look: 'arab' },
   { id: 'shako', variant: 'shako', name: 'Shako', blurb: 'N10_10_WITH_XIANGQI_CANNON', icon: '炮', family: 'capablanca', start: 'c8c/ernbqkbnre/pppppppppp/10/10/10/10/PPPPPPPPPP/ERNBQKBNRE/C8C w KQkq - 0 1', pieces: P({ c: ['CANNON', '@C'], e: ['ELEPHANT', '@E'] }) },
 ] as const satisfies readonly FairyDef[];
 
@@ -121,6 +142,12 @@ export function handOf(fen: string): Record<Side, Record<string, number>> {
   return out;
 }
 
+/** Does this side have only its king on the board? */
+function bareKing(fen: string, side: Side): boolean {
+  const mine = boardPart(fen).replace(/[^a-z]/gi, '').split('').filter(c => (c === c.toUpperCase()) === (side === 'white'));
+  return mine.length === 1 && mine[0]?.toLowerCase() === 'k';
+}
+
 /** Same position with the other side to move (without en passant, which would no longer apply). */
 function flip(fen: string) {
   const f = fen.split(' ');
@@ -146,6 +173,7 @@ export function fairyRules(def: FairyDef): Rules {
       // Checks to give ("0+5") count only for whoever has used them up: there the counter is enough.
       const counted = /^(0\+\d+|\d+\+0)$/.test(b.fen().split(' ').find(x => x.includes('+') && !x.includes('/')) ?? '');
       if (counted || !withBoard(V, flip(b.fen()), x => legal(x).length)) return { winner, why: def.why ?? 'END_BY_VARIANTS_RULES' };
+      if (def.bare && winner && bareKing(b.fen(), winner === 'white' ? 'black' : 'white')) return { winner, why: 'ONLY_KING_IS_LEFT' };
       if (b.isCheck()) return { winner, why: 'CHECKMATE' };
       return { winner, why: winner === null ? 'STALEMATE' : def.stuck ?? (winner === turn ? 'NO_LEGAL_MOVE_SIDE_TO' : 'NO_LEGAL_MOVE_SIDE_TO_MOVE') };
     }

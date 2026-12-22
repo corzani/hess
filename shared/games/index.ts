@@ -100,13 +100,15 @@ export const GAMES: GameDef[] = [
     ] },
   { ...withoutParent(fairyGame(must(FAIRY.find(v => v.id === 'capablanca'), 'capablanca'))), card: { name: 'BIG_CHESS', blurb: 'N10_8_9_9_AND', icon: '♜' },
     variants: familyOf('capablanca').map(({ game, ...v }) => (game === undefined || game === 'capablanca' ? v : { ...v, game })) },
+  { ...withoutParent(fairyGame(must(FAIRY.find(v => v.id === 'makruk'), 'makruk'))), card: { name: 'OLD_CHESS', blurb: 'OLD_CHESS_BLURB', icon: '♘' },
+    variants: familyOf('makruk').map(({ game, ...v }) => (game === undefined || game === 'makruk' ? v : { ...v, game })) },
   { id: 'xiangqi', name: 'Xiangqi', blurb: 'CHINESE_CHESS_ANALYSIS_AND_GAMES', rules: xiangqi, sides: { white: 'RED', black: 'BLACK' }, maia: false, worth: false, ffish: true, size: { files: 9, ranks: 10 } },
   { id: 'shogi', name: 'Shogi', blurb: 'JAPANESE_CHESS_ANALYSIS_AND_GAMES', rules: shogi, sides: { white: 'Sente', black: 'Gote' }, maia: false, worth: false, ffish: true, size: { files: 9, ranks: 9 }, hands: ['p', 'l', 'n', 's', 'g', 'b', 'r'] },
   ...LICHESS_DEFS.map((v): GameDef => ({
     id: v.id, name: v.name, blurb: v.blurb, rules: lichessRules(v.id), sides: { white: 'WHITE', black: 'BLACK' }, maia: false, worth: false,
     size: { files: 8, ranks: 8 }, parent: 'chess', ...(v.pockets ? { pockets: true as const } : {}),
   })),
-  ...FAIRY.filter(v => v.id !== 'capablanca').map(fairyGame),
+  ...FAIRY.filter(v => v.id !== 'capablanca' && v.id !== 'makruk').map(fairyGame),
   { id: 'draughts', name: 'DRAUGHTS', blurb: 'INTERNATIONAL_DRAUGHTS_10_10_ANALYSIS', rules: draughts, sides: { white: 'WHITE', black: 'BLACK' }, maia: false, worth: false, size: { files: 10, ranks: 10 } },
 ];
 

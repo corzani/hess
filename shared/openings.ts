@@ -75,3 +75,8 @@ export function openingOfLine(fens: string[]): { opening: Opening | null; at: nu
   });
   return { opening, at, left };
 }
+
+/** The book's lines with min to max moves (plies), with their names: starting points for engine matches. */
+export function bookLines(min: number, max: number): { name: string; moves: string[] }[] {
+  return (DATA as [string, string, string][]).map(([, name, line]) => ({ name, moves: line.split(' ') })).filter(l => l.moves.length >= min && l.moves.length <= max);
+}

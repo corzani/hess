@@ -157,3 +157,27 @@ test('draughts: arrows read start and arrival also from captures with the captur
   const draw = (uci: string) => layoutArrows([{ uci, color: 1, width: 1 } as never], false, 10, 10)[0].points;
   assert.deepEqual(draw('g3e5f4'), draw('g3e5'));
 });
+
+test('Hub options of every kind become UCI options: choices, text (empty too), numbers without limits', () => {
+  const st: HubState = {};
+  assert.equal(fromHub('param name=style value=fast type=enum values="fast safe"', st), 'option name style type combo default fast var fast var safe');
+  assert.equal(fromHub('param name=book-file value=book.txt type=string', st), 'option name book-file type string default book.txt');
+  assert.equal(fromHub('param name=log value= type=string', st), 'option name log type string default <empty>');
+  assert.equal(fromHub('param name=depth value=5 type=int', st), `option name depth type spin default 5 min 0 max ${2 ** 31 - 1}`);
+});
+
+test('the board drawing: men and kings of both sides on the dark squares, square 1 at the top (b10), 46 at the bottom (a1)', () => {
+  assert.equal(d.boardFen!(d.start), '1m1m1m1m1m/m1m1m1m1m1/1m1m1m1m1m/m1m1m1m1m1/10/10/1M1M1M1M1M/M1M1M1M1M1/1M1M1M1M1M/M1M1M1M1M1');
+  assert.equal(d.boardFen!('W:WK46:B5,K1'), '1k7m/10/10/10/10/10/10/10/10/K9', 'a black king on 1, a black man on 5, a white king on 46');
+  assert.equal(d.boardFen!('W:W:B'), '10/10/10/10/10/10/10/10/10/10', 'empty board');
+});
+
+test('Hub engines with a clock: a time per move from the clock of the side to move, a 25th plus most of the increment, at most half', () => {
+  const st: HubState = { init: true };
+  toHub('position fen W:W31-50:B1-20', st);
+  assert.equal(toHub('go wtime 100000 btime 50000 winc 2000 binc 2000', st), 'level move-time=5.6\ngo analyze');
+  toHub('position fen B:W31-50:B1-20', st);
+  assert.equal(toHub('go wtime 100000 btime 50000 winc 2000 binc 2000', st), 'level move-time=3.6\ngo analyze', "Black's clock");
+  assert.equal(toHub('go wtime 100000 btime 1000 winc 0 binc 0', st), 'level move-time=0.05\ngo analyze', 'little time left: never below 50 ms');
+  assert.equal(toHub('go wtime 100000 btime 2000 winc 5000 binc 5000', st), 'level move-time=1\ngo analyze', 'at most half of what is left');
+});
