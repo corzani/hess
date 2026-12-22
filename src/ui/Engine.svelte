@@ -57,7 +57,7 @@
             <button class="bare mv" class:first={i === 0}
               onmouseenter={() => (s.preview = { fen: st.fen, uci: st.uci })} onmouseleave={() => (s.preview = null)}
               onfocus={() => (s.preview = { fen: st.fen, uci: st.uci })} onblur={() => (s.preview = null)}
-              onclick={() => s.playLine(l.pv.slice(0, i + 1))}>{#if no}<span class="no num">{no}</span>{/if}{s.rules.show(st.san)}{#if s.hasBook && isTheory(steps[i - 1]?.fen ?? s.node.fen, st.uci)}<Book />{/if}</button>
+              onclick={() => s.playLine(l.pv.slice(0, i + 1))}>{#if no}<span class="no num">{no}</span>{/if}{s.moveText(steps[i - 1]?.fen ?? s.node.fen, st.uci, st.san, steps[i - 1]?.uci ?? s.node.uci)}{#if s.hasBook && isTheory(steps[i - 1]?.fen ?? s.node.fen, st.uci)}<Book />{/if}</button>
           {/each}
           {#if l.probe}
             <span class="probe num">{l.probe.move === l.pv[0] ? '' : nameOf(s.rules, s.node.fen, l.probe.move) + ' '}{l.probe.bound === 'lower' ? '≥' : '≤'} {fmtScore(l.probe.score)}?</span>

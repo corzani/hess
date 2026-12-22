@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 //! What a page cannot do by itself: files, network, processes, window.
 //! Rules, UCI, analysis and engine management stay in TypeScript (../core, ../src).
+#[cfg(target_os = "linux")]
+mod cage;
 mod engines;
 mod files;
 mod net;
@@ -39,6 +41,26 @@ async fn pick_engine(handle: tauri::AppHandle, win: WebviewWindow, app: State<'_
     };
     if let Some(p) = &path { app.picked.lock().unwrap().insert(p.clone()); }
     Ok(path)
+}
+/// An exported picture (position or game): only the name comes from the page, the folder is chosen in the system dialog.
+/// The bytes come raw (not as JSON) in the body; the name in the "name" header. In test mode it goes to `exports/` in the data folder.
+#[tauri::command]
+async fn save_export(handle: tauri::AppHandle, win: WebviewWindow, app: State<'_, App>, request: tauri::ipc::Request<'_>) -> Result<Option<String>, String> {
+    let name = request.headers().get("name").and_then(|v| v.to_str().ok()).and_then(files::export_name).ok_or("file name not allowed")?.to_string();
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("no data".into()) };
+    let bytes = bytes.clone();
+    let path = if app.testing {
+        let dir = app.dir.join("exports");
+        std::fs::create_dir_all(&dir).map_err(files::text)?;
+        Some(dir.join(&name))
+    } else {
+        let (tx, rx) = std::sync::mpsc::channel();
+        handle.dialog().file().set_parent(&win).set_file_name(&name).save_file(move |f| { let _ = tx.send(f); });
+        tauri::async_runtime::spawn_blocking(move || rx.recv().ok().flatten()).await.map_err(files::text)?.and_then(|f| f.into_path().ok())
+    };
+    let Some(path) = path else { return Ok(None) };
+    std::fs::write(&path, bytes).map_err(files::text)?;
+    Ok(Some(path.to_string_lossy().into_owned()))
 }
 #[tauri::command(async)]
 fn open_url(app: State<App>, url: String) -> Result<(), String> {
@@ -157,7 +179,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             files::boot, files::write_text, files::set_aside, files::exists, files::make_dir, files::move_file, files::remove, files::unpack, files::make_executable, files::check_net,
-            net::get_json, net::download, net::cancel_download, engines::engine_start, engines::engine_write, engines::engine_stop, pick_engine, open_url, fullscreen, close, close_now, window_do
+            net::get_json, net::download, net::cancel_download, engines::engine_start, engines::engine_write, engines::engine_stop, pick_engine, save_export, open_url, fullscreen, close, close_now, window_do
         ])
         .build(tauri::generate_context!())
         .expect("startup failed")

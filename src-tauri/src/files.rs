@@ -57,6 +57,13 @@ pub fn write_text(app: State<App>, name: String, body: String) -> Result<(), Str
     }
     write_whole(&app.dir.join(name), &body).map_err(text)
 }
+/// The name of an exported picture: letters, digits, spaces, dots, dashes and underscores, ending in .png or .gif; no folders.
+pub fn export_name(name: &str) -> Option<&str> {
+    let ok = !name.is_empty() && name.len() <= 120 && !name.starts_with('.')
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || " ._-".contains(c))
+        && (name.ends_with(".png") || name.ends_with(".gif"));
+    ok.then_some(name)
+}
 /// The page's preferences and games: an object of strings, nothing else.
 pub fn page_data(body: &str) -> Option<serde_json::Map<String, Value>> {
     match serde_json::from_str::<Value>(body).ok()? { Value::Object(m) if m.values().all(Value::is_string) => Some(m), _ => None }
@@ -191,6 +198,10 @@ pub fn net_ok(p: &Path) -> Result<(), String> {
     if head == [0x0d, 0xc0, 0x01, 0x00, 0x00] { Ok(()) } else { Err("the downloaded file is not a Leela net".into()) }
 }
 
+#[cfg(target_os = "linux")]
+fn cage() -> Value { json!(crate::cage::level()) }
+#[cfg(not(target_os = "linux"))]
+fn cage() -> Value { Value::Null }
 /// Everything the page must know to start. Also called on every reload: the previous engines are no longer needed.
 #[tauri::command(async)]
 pub fn boot(handle: tauri::AppHandle, app: State<App>) -> Value {
@@ -207,6 +218,8 @@ pub fn boot(handle: tauri::AppHandle, app: State<App>) -> Value {
         "arch": match std::env::consts::ARCH { "x86_64" => "x64", "aarch64" => "arm64", a => a },
         "flags": if cfg!(target_arch = "x86_64") { flags } else { None },
         "files": { "engines.json": read("engines.json"), "motori.json": read("motori.json"), "releases.json": read("releases.json") },
+        // What the engines' cage can do here (Linux only).
+        "cage": if cfg!(target_os = "linux") { cage() } else { Value::Null },
         // Tests only: the fake tablebases to download from the local server.
         "tablebase": if app.testing { read("tablebase-test.json") } else { None },
     })
@@ -216,6 +229,13 @@ pub fn boot(handle: tauri::AppHandle, app: State<App>) -> Value {
 mod tests {
     use super::*;
     use std::io::Write;
+
+    #[test]
+    fn export_names_are_plain_files() {
+        assert_eq!(export_name("Hess position.png"), Some("Hess position.png"));
+        assert_eq!(export_name("game-2026_12_22.gif"), Some("game-2026_12_22.gif"));
+        for bad in ["../x.png", "a/b.png", "x.exe", ".png", "", "x.png\n", "C:\\x.png", "x.gif.sh"] { assert_eq!(export_name(bad), None, "{bad}"); }
+    }
 
     fn gz(b: &[u8]) -> Vec<u8> { let mut z = flate2::write::GzEncoder::new(vec![], flate2::Compression::fast()); z.write_all(b).unwrap(); z.finish().unwrap() }
 

@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fake, logOf, maias, tmp, xfake } from '../support/util.ts';
-import { launch, loadText, move, moves, verdict, type Page } from './app.ts';
+import { fake, logOf, maias, sfake, tmp, until, xfake } from '../support/util.ts';
+import { launch, loadText, move, moves, square, verdict, type Page } from './app.ts';
 
 const opt = { timeout: 90_000 };
 const status = (p: Page) => p.locator('.match .lead').innerText();
@@ -268,7 +268,7 @@ test('clock: the computer runs out of time and you win; the rematch keeps the ti
   const game = {
     pgn: '[Event "Game against the computer"]\n[White "You"]\n[Black "Stockfish 19"]\n[TimeControl "180+2"]\n\n1. e4 *\n',
     match: { opponent: { kind: 'engine', id: 'sf' }, label: 'Stockfish 19', side: 'white', start: START, result: null },
-    clock: { tc: { base: 180, inc: 2 }, moves: [{ uci: 'e2e4', left: 178000 }], spent: 179800 },
+    clock: { tc: { base: 180, inc: 2, byo: 0 }, moves: [{ uci: 'e2e4', left: 178000 }], spent: 179800 },
   };
   const { p } = await launch(t, { engines: [fake('sf', 'Stockfish 19')], files: { 'page.json': JSON.stringify({ 'chess-gui': JSON.stringify(game) }) } });
   await p.locator('.match', { hasText: 'You won!' }).waitFor({ timeout: 10_000 });
@@ -282,7 +282,7 @@ test('clock: the computer runs out of time and you win; the rematch keeps the ti
   assert.ok(await clockOf(p, 'You') === 180, 'a new game with the same clock');
 });
 
-test('clock in a Lichess variant: crazyhouse with 3+2, and the engine gets the times; xiangqi offers no clock yet', opt, async t => {
+test('clock in a Lichess variant: crazyhouse with 3+2, and the engine gets the times; the other Fairy-Stockfish variants offer no clock yet', opt, async t => {
   const fz = { ...fake('fz', 'Fairy-Stockfish 14', '--variants'), game: 'crazyhouse' as const, dialect: { variant: 'crazyhouse' } };
   const one = await launch(t, { engines: [fz], variant: 'crazyhouse' });
   const p = one.p;
@@ -298,10 +298,36 @@ test('clock in a Lichess variant: crazyhouse with 3+2, and the engine gets the t
   assert.ok(logOf(one.log).some(l => /^go wtime \d+ btime \d+ winc 2000 binc 2000$/.test(l)), "the variant's engine got the clocks");
   await one.close();
 
-  const { p: q } = await launch(t, { engines: [xfake('pika', 'pikafish')], game: 'xiangqi' });
+  const cap = { ...fake('fc', 'Fairy-Stockfish 14', '--variants'), game: 'capablanca' as const, dialect: { variant: 'capablanca' } };
+  const { p: q } = await launch(t, { engines: [cap], game: 'capablanca', variant: 'capablanca' });
   await q.getByRole('button', { name: 'Play', exact: true }).click();
   await q.locator('dialog[open]').getByRole('button', { name: 'Begin', exact: true }).waitFor();
-  assert.equal(await q.locator('dialog[open]').getByRole('group', { name: 'Clock' }).count(), 0, 'no clock in xiangqi');
+  assert.equal(await q.locator('dialog[open]').getByRole('group', { name: 'Clock' }).count(), 0, 'no clock in Capablanca yet');
+});
+
+test('clock in xiangqi (Fischer) and in shogi with byoyomi: the engines get the times, USI with Sente as "b"', opt, async t => {
+  const one = await launch(t, { engines: [xfake('pika', 'pikafish')], game: 'xiangqi' });
+  await one.p.getByRole('button', { name: 'Play', exact: true }).click();
+  const d = one.p.locator('dialog[open]');
+  await d.getByRole('button', { name: '5+0', exact: true }).click();
+  await d.getByRole('button', { name: 'Red', exact: true }).click();
+  await d.getByRole('button', { name: 'Begin', exact: true }).click();
+  await one.p.locator('.match', { hasText: 'Your move' }).waitFor();
+  assert.equal(await clockOf(one.p, 'Pikafish 2026'), 300);
+  await one.p.mouse.click(...await square(one.p, 'h3', 9, 10)); await one.p.mouse.click(...await square(one.p, 'e3', 9, 10));
+  await until(() => logOf(one.log).some(l => /^go wtime \d+ btime (29\d{4}|300000) winc 0 binc 0$/.test(l)), 'Pikafish got the clocks', 15_000);
+  await one.close();
+
+  const two = await launch(t, { engines: [sfake('yane', 'usi')], game: 'shogi' });
+  await two.p.getByRole('button', { name: 'Play', exact: true }).click();
+  const e = two.p.locator('dialog[open]');
+  await e.getByRole('button', { name: '5′ + 10″', exact: true }).click();
+  await e.getByText('Minutes each, then byoyomi').waitFor();
+  await e.getByRole('button', { name: 'Gote', exact: true }).click();
+  await e.getByRole('button', { name: 'Begin', exact: true }).click();
+  // Sente (the engine) moves first: in USI its time is "btime".
+  await until(() => logOf(two.log).some(l => /^go btime (29\d{4}|300000) wtime 300000 byoyomi 10000$/.test(l)), 'YaneuraOu got the clocks with byoyomi', 15_000);
+  await two.p.locator('.match', { hasText: 'Your move' }).waitFor();
 });
 
 test('premoves are forgotten when you resign or go back to analysis', opt, async t => {
@@ -342,4 +368,72 @@ test('no premoves on boards other than chess (xiangqi): a move while the compute
   await p.waitForTimeout(500);
   assert.equal((await moves(p)).length, 2, 'the move made while it thought was not kept');
   assert.equal(await p.locator('.current-premove, .premove-dest').count(), 0);
+});
+
+test('hints in a game: the idea, then the piece marked, then the move with its arrow; counted, and gone once you move', opt, async t => {
+  const { p } = await launch(t, { engines: [fake('sf', 'Stockfish 19')] });
+  await p.locator('.engine').first().waitFor();
+  await loadText(p, '4k3/8/8/3q4/8/8/8/3RK3 w - - 0 1');
+  await start(p, 'eng:sf:1800', 'White', true);
+  await p.locator('.match', { hasText: 'Your move' }).waitFor();
+  const coach = p.locator('.match .coach');
+  await p.getByRole('button', { name: 'Hint', exact: true }).click();
+  await coach.getByText('You can win material: look at what is undefended and at captures.').waitFor();
+  await p.locator('.match', { hasText: 'Hints used: 1' }).waitFor();
+  assert.equal(await p.locator('.arrows .mark').count(), 0, 'no piece shown yet');
+  await p.getByRole('button', { name: 'More', exact: true }).click();
+  await coach.getByText('Move the rook: it is marked on the board.').waitFor();
+  await p.locator('.arrows .mark[data-square="d1"]').waitFor();
+  await p.getByRole('button', { name: 'More', exact: true }).click();
+  await coach.getByText('The engine plays ♖xd5.').waitFor();
+  await p.locator('.arrows polygon[data-move="d1d5"]').first().waitFor();
+  assert.ok(await p.getByRole('button', { name: 'More', exact: true }).isDisabled(), 'nothing more to show');
+  await p.locator('.match', { hasText: 'Hints used: 1' }).waitFor();
+  await move(p, 'd1', 'd5');
+  await p.locator('.match', { hasText: 'Your move' }).waitFor({ timeout: 15_000 });
+  assert.equal(await coach.count(), 0, 'the hint was for the position before');
+  assert.equal(await p.locator('.arrows polygon, .arrows .mark').count(), 0);
+  await p.getByRole('button', { name: 'Hint', exact: true }).click();
+  await p.locator('.match', { hasText: 'Hints used: 2' }).waitFor();
+});
+
+test('profile: finished games are kept with their result, analysed games add their mistakes by phase, a game can be opened again', opt, async t => {
+  const one = await launch(t, { engines: [fake('sf', 'Stockfish 19')] });
+  const p = one.p;
+  await p.locator('.engine').first().waitFor();
+  assert.equal(await p.getByRole('button', { name: 'Profile' }).count(), 0, 'no games yet: no profile');
+  await start(p, 'eng:sf:1800', 'White');
+  await p.locator('.match', { hasText: 'Your move' }).waitFor();
+  await move(p, 'f2', 'f3'); await p.locator('.match', { hasText: 'Your move' }).waitFor({ timeout: 15_000 });
+  await move(p, 'g2', 'g4'); await p.locator('.match', { hasText: /You lost|Your move/ }).waitFor({ timeout: 15_000 });
+  if (await status(p) !== 'You lost') { await p.getByRole('button', { name: 'Resign' }).click(); await p.getByRole('button', { name: 'Sure? Resign' }).click(); }
+  await p.locator('.match', { hasText: 'You lost' }).waitFor();
+
+  // During the game the bar is the game's: the profile is in the analysis. Analysed, the mistakes go into the profile.
+  await p.getByRole('button', { name: 'Analyse the game' }).click();
+  await p.getByRole('button', { name: 'Analyse again' }).waitFor({ timeout: 30_000 });
+  await p.getByRole('button', { name: 'Profile' }).click();
+  const d = p.locator('dialog.profile');
+  await d.getByText('Games: 1 (won 0, drawn 0, lost 1)').waitFor();
+  await d.getByText('For an estimate of your strength play at least 3 games').waitFor();
+  await d.locator('.games li', { hasText: 'Lost against Stockfish 19 (Elo 1800)' }).waitFor();
+  await d.getByText('Mistakes and blunders per game').waitFor();
+  await d.getByText('(From 1 analysed games.)').waitFor();
+  await d.locator('tr', { hasText: 'Opening' }).waitFor();
+
+  // Kept when the app is reopened; «Open» brings the game back to the board.
+  await p.keyboard.press('Escape'); await p.waitForTimeout(300); await one.close();
+  const { p: q } = await launch(t, { dir: one.dir });
+  await q.getByRole('button', { name: 'New', exact: true }).click();
+  await q.getByRole('button', { name: 'Profile' }).click();
+  const e = q.locator('dialog.profile');
+  await e.getByText('(From 1 analysed games.)').waitFor();
+  await e.getByRole('button', { name: 'Open' }).click();
+  await q.waitForFunction(() => document.querySelectorAll('.moves .mv').length >= 3);
+  assert.equal((await moves(q))[0], '1.f3');
+  // Forgotten on request (two clicks).
+  await q.getByRole('button', { name: 'Profile' }).click();
+  await e.getByRole('button', { name: 'Forget these games' }).click();
+  await e.getByRole('button', { name: 'Sure? Click again' }).click();
+  await e.getByText('No game against the computer finished yet').waitFor();
 });

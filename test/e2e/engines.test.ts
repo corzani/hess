@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer, type AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import type { Release } from '../../core/catalog.ts';
 import { alive, fake, hubScript, logOf, maias, posix, script, serve, tmp, until, writeExe } from '../support/util.ts';
@@ -195,4 +196,18 @@ test('tablebases: downloaded from the manager, chess engines get them, and remov
   await openManager(p, 'Tablebase');
   await p.getByRole('button', { name: 'Remove' }).first().click(); await p.getByRole('button', { name: 'Remove all tablebases?' }).click();
   await until(() => !existsSync(join(dir, 'tablebase')), 'folder removed'); assert.equal(data().tablebase, undefined);
+});
+
+test('engines run in a cage: an engine that tries to read your files, write or go online is refused, and the analysis still works', async t => {
+  const secret = join(tmp(), 'secret.txt'); writeFileSync(secret, 'my bank password');
+  const server = createServer(s => s.end()); await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
+  t.after(() => server.close());
+  const port = (server.address() as AddressInfo).port;
+  const { p, log } = await launch(t, { engines: [fake('sf', 'Stockfish 19', '--probe', `${secret}:${port}`)] });
+  await until(() => logOf(log).filter(l => l.startsWith('probe ')).length === 3, 'the engine tried', 15000);
+  assert.deepEqual(logOf(log).filter(l => l.startsWith('probe ')).sort(), ['probe net refused', 'probe read refused', 'probe write refused']);
+  assert.ok(!existsSync(secret + '.stolen'));
+  await verdict(p).waitFor();
+  await openManager(p, 'Common settings');
+  await p.getByText('Engines run in a cage: no network').waitFor();
 });

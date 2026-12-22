@@ -59,6 +59,7 @@ const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
  *  The decisions are pure functions (changes.ts); here are the downloads, tests and files around them. */
 export class Manager extends EventEmitter {
   canPick = false;
+  cage: ManagerState['cage'] = null;
   private readonly reg: Registry;
   private readonly target: CpuTarget;
   private readonly tasks = new Map<string, Task>();
@@ -142,7 +143,7 @@ export class Manager extends EventEmitter {
         }),
       },
       tasks: [...this.tasks.values()].map(({ abort: _a, ...job }) => job),
-      threads, hash, cores: cores(), checking: this.checking, offline: this.offline, canPick: this.canPick, dir: this.reg.dir,
+      threads, hash, cores: cores(), checking: this.checking, offline: this.offline, canPick: this.canPick, dir: this.reg.dir, cage: this.cage,
     };
   }
 

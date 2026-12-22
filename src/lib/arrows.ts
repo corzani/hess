@@ -34,11 +34,13 @@ function clash(a: Seg, b: Seg) {
 }
 
 /** Lays out the arrows so all of them show: those on the same line run side by side. Coordinates 0..files, 0..ranks. */
+/** The centre of a square in board units (a square is 1), as the board is shown. */
+export function centerOf(sq: string, flip = false, files = 8, ranks = 8): [number, number] {
+  const x = sq.charCodeAt(0) - 96.5, y = ranks + .5 - Number(sq.slice(1));
+  return flip ? [files - x, ranks - y] : [x, y];
+}
 export function layoutArrows(arrows: Arrow[], flip = false, files = 8, ranks = 8): Drawn[] {
-  const center = (sq: string): P => {
-    const x = sq.charCodeAt(0) - 96.5, y = ranks + .5 - Number(sq.slice(1));
-    return flip ? [files - x, ranks - y] : [x, y];
-  };
+  const center = (sq: string): P => centerOf(sq, flip, files, ranks);
   const segs = arrows.map((a): Seg => {
     const [f, t] = ends(a.uci);
     // Drop (shogi, "B@e5"): a short arrow that comes down into the arrival square.

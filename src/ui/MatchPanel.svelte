@@ -1,7 +1,7 @@
 <script lang="ts">
   import { t, tx } from '../../shared/i18n';
   import { verdict } from '../lib/play';
-  import { showTime } from '../lib/clock';
+  import { face, showTime } from '../lib/clock';
   import { s } from '../lib/session.svelte';
 
   let { onnew }: { onnew: () => void } = $props();
@@ -23,9 +23,9 @@
   {#if s.clocks}
     <div class="clocks">
       {#each rows as [side, who] (side)}
-        {@const ms = s.clocks[side]}
-        <div class="clock" class:on={!g.result && turn === side} class:low={ms < 10_000} role="timer" aria-label={t('CLOCK_OF', { who })}>
-          <span class="name">{who}</span><span class="time">{showTime(ms)}</span>
+        {@const f = s.clock ? face(s.clock.tc, s.clocks[side]) : { ms: s.clocks[side], byo: false }}
+        <div class="clock" class:on={!g.result && turn === side} class:low={f.ms < 10_000} role="timer" aria-label={t('CLOCK_OF', { who })}>
+          <span class="name">{who}</span><span class="time">{#if f.byo}<small>{t('BYOYOMI')}</small> {/if}{showTime(f.ms)}</span>
         </div>
       {/each}
     </div>
@@ -40,10 +40,18 @@
       <p class="lead muted">{t('NAME_IS_THINKING', { name: g.label })}</p>
     {:else if s.myTurn}
       <p class="lead">{t('YOUR_MOVE')}</p>{#if check}<p class="bad">{t('YOU_ARE_IN_CHECK')}</p>{/if}
+      {#if s.hintHere}
+        <div class="coach" role="status">
+          {#if s.hintShown}{#each s.hintShown.lines as l (l)}<p>{l}</p>{/each}
+          {:else if s.hintHere.reason}<p class="muted">{s.hintHere.reason}</p>
+          {:else}<p class="muted">{t('HINT_THINKING')}</p>{/if}
+        </div>
+      {/if}
     {:else if s.error}
       <button onclick={() => s.retryMatch()}>{t('TRY_AGAIN')}</button>
     {/if}
     <p class="who">{t('AGAINST')} <b>{g.label}</b> · {t('YOU_PLAY_SIDE', { side: tx(s.def.sides[g.side]) })}</p>
+    {#if g.hints}<p class="muted small">{t('HINTS_USED', { n: g.hints })}</p>{/if}
   </div>
   <div class="acts">
     {#if g.result}
@@ -52,6 +60,10 @@
       <button onclick={onnew}>{t('NEW_GAME')}</button>
       <button class="quiet" onclick={() => s.undo()} disabled={!s.canUndo}>{t('TAKE_BACK_LAST_MOVE')}</button>
     {:else}
+      {#if s.hasAux && s.myTurn && atEnd}
+        {@const h = s.hintHere}
+        <button onclick={() => s.askHint()} disabled={!!h && (!h.pv || h.level === 3)} title={t('HINT_TITLE')}>{t(h ? 'HINT_MORE' : 'HINT')}</button>
+      {/if}
       <button onclick={() => s.undo()} disabled={!s.canUndo} title={t('TAKES_BACK_YOUR_LAST_MOVE')}>{t('TAKE_BACK')}</button>
       <button class:danger={sure} onclick={() => { if (sure) { sure = false; s.resign(); } else sure = true; }}>{t(sure ? 'SURE_RESIGN' : 'RESIGN')}</button>
     {/if}
@@ -60,6 +72,9 @@
 
 <style>
   .match { display: flex; flex-direction: column; }
+  .coach { margin: 10px 0 0; padding: 8px 12px; border-left: 3px solid var(--e3); background: var(--bg2, transparent); }
+  .coach p { margin: 2px 0; }
+  .small { font-size: 12px; }
   .clocks { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px 0; }
   .clock { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink2); }
   .clock .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

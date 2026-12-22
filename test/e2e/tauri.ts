@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { TestContext } from 'node:test';
 import { alive, sleep } from '../support/util.ts';
 import type { Entry } from '../../core/registry.ts';
@@ -188,7 +189,9 @@ export interface App {
 
 export async function launchTauri(t: TestContext, bin: string, dir: string, log: string): Promise<App> {
   if (!existsSync(join(dir, 'window.json'))) writeFileSync(join(dir, 'window.json'), '{"width":1400,"height":880}');
-  const env: NodeJS.ProcessEnv = { ...process.env, WAYLAND_DISPLAY: await display(), GDK_BACKEND: 'wayland', CHESS_DATA: dir, TAURI_AUTOMATION: 'true', TAURI_WEBVIEW_AUTOMATION: 'true' };
+  const env: NodeJS.ProcessEnv = { ...process.env, WAYLAND_DISPLAY: await display(), GDK_BACKEND: 'wayland', CHESS_DATA: dir,
+    // The engines of the tests are scripts run by Node from the project: the cage must let them read those.
+    CHESS_CAGE_ALLOW: [dirname(process.execPath), fileURLToPath(new URL('../..', import.meta.url))].join(':'), TAURI_AUTOMATION: 'true', TAURI_WEBVIEW_AUTOMATION: 'true' };
   delete env.DISPLAY;
   const port = await freePort(), drv = spawn('WebKitWebDriver', [`--port=${port}`], { env, stdio: 'ignore', detached: true }), d = new Driver();
   for (let i = 0; i < 100; i++) { if (await fetch(`http://127.0.0.1:${port}/status`).then(r => r.ok, () => false)) break; await sleep(30); }

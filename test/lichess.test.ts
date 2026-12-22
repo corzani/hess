@@ -24,7 +24,7 @@ const FAIRY_START: Record<LichessId, string> = {
 const after = (id: LichessId, fen: string, ...moves: string[]) => moves.reduce((f, u) => { const s = rulesFor(id).play(f, u); assert.ok(s, `${u} in ${f}`); return s.fen; }, fen);
 
 test('Lichess variants: child games of chess, with their card among the variants and the chess board', () => {
-  assert.deepEqual(TOP_GAMES.map(g => g.id), ['chess', 'capablanca', 'xiangqi', 'shogi', 'draughts']);
+  assert.deepEqual(TOP_GAMES.map(g => g.id), ['chess', 'capablanca', 'makruk', 'xiangqi', 'shogi', 'draughts']);
   assert.deepEqual(gameDef('chess').variants!.map(v => v.game ?? v.id).slice(0, 2 + LICHESS.length), ['standard', '960', ...LICHESS]);
   for (const id of LICHESS) {
     const g = gameDef(id);

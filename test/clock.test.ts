@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { atTurnStart, clk, clkComments, flagged, goTimes, hasClock, newClock, onLine, parseClock, remaining, saveClock, showTime, timeout } from '../src/lib/clock.ts';
+import { atTurnStart, clk, clkComments, face, flagged, goTimes, hasClock, newClock, onLine, parseClock, remaining, saveClock, showTime, tcName, timeControls, timeout } from '../src/lib/clock.ts';
+import type { GameId } from '../shared/games/index.ts';
 import { addMove, exportTree, newTree } from '../src/lib/tree.ts';
 import { chess } from '../shared/games/chess.ts';
 import { lichessRules } from '../shared/games/lichess.ts';
 
-const tc = { base: 180, inc: 2 };
+const tc = { base: 180, inc: 2, byo: 0 };
 
 test('clock: each move costs the time spent and gains the increment; the same line changes nothing', () => {
   let c = newClock(tc, 0);
@@ -39,10 +40,10 @@ test('clock: taking back puts the clocks back to how they were after the last mo
 });
 
 test('clock: the side to move loses when its time reaches zero', () => {
-  const c = onLine(newClock({ base: 60, inc: 0 }, 0), ['e2e4'], 'white', 1000);
+  const c = onLine(newClock({ base: 60, inc: 0, byo: 0 }, 0), ['e2e4'], 'white', 1000);
   assert.equal(flagged(c, ['e2e4'], 'white', 60999), null);
   assert.equal(flagged(c, ['e2e4'], 'white', 61000), 'black');
-  assert.equal(flagged(newClock({ base: 60, inc: 0 }, 0), [], 'white', 60000), 'white', 'before any move too');
+  assert.equal(flagged(newClock({ base: 60, inc: 0, byo: 0 }, 0), [], 'white', 60000), 'white', 'before any move too');
 });
 
 test('out of time: loses, unless the other side could never mate (a draw, as on Lichess)', () => {
@@ -96,7 +97,32 @@ test('clock saved and read back: the time spent on the move in progress is kept;
     assert.equal(parseClock(bad, 0), null, JSON.stringify(bad));
 });
 
-test('the clock is offered in chess and its Lichess variants, not elsewhere for now', () => {
-  assert.ok(hasClock('chess') && hasClock('crazyhouse') && hasClock('atomic'));
-  assert.ok(!hasClock('shogi') && !hasClock('xiangqi') && !hasClock('draughts') && !hasClock('capablanca'));
+test('the clock is offered in chess, its Lichess variants, xiangqi, shogi (with byoyomi) and draughts, not in the other variants yet', () => {
+  assert.ok(['chess', 'crazyhouse', 'atomic', 'xiangqi', 'shogi', 'draughts'].every(g => hasClock(g as GameId)));
+  assert.ok(!hasClock('capablanca'));
+  assert.ok(timeControls('shogi').every(x => !x || (x.byo > 0 && x.inc === 0)), 'shogi: byoyomi');
+  assert.ok(timeControls('xiangqi').every(x => !x || x.byo === 0));
+  assert.deepEqual(timeControls('shogi').map(x => x && tcName(x)), [null, '5′ + 10″', '10′ + 30″', '30′ + 60″']);
+});
+
+test('byoyomi: once the main time is over every move has its period; overstepping it loses; the engine gets it', () => {
+  const by = { base: 10, inc: 0, byo: 5 };
+  let c = newClock(by, 0);
+  // White uses 12 s on the first move: 10 of main time, 2 of the period. The main time stays at zero.
+  c = onLine(c, ['e2e4'], 'white', 12_000);
+  assert.equal(atTurnStart(c, ['e2e4'], 'white').white, 0);
+  assert.equal(flagged(c, ['e2e4'], 'white', 12_000 + 9_000), null, 'Black still has main time');
+  c = onLine(c, ['e2e4', 'e7e5'], 'white', 13_000);
+  // White, in byoyomi: 4.9 s is fine, 5 s is not.
+  assert.equal(flagged(c, ['e2e4', 'e7e5'], 'white', 13_000 + 4_900), null);
+  assert.equal(flagged(c, ['e2e4', 'e7e5'], 'white', 13_000 + 5_000), 'white');
+  assert.deepEqual(face(by, remaining(c, ['e2e4', 'e7e5'], 'white', 13_000 + 1_500).white), { ms: 3_500, byo: true });
+  assert.deepEqual(face(by, 7_000), { ms: 7_000, byo: false });
+  assert.deepEqual(goTimes(c, ['e2e4', 'e7e5'], 'white', 13_000), { wtime: 0, btime: 9_000, winc: 0, binc: 0, byoyomi: 5_000 });
+  // A move within the period: the next one has it whole again.
+  c = onLine(c, ['e2e4', 'e7e5', 'g1f3'], 'white', 17_000);
+  assert.equal(atTurnStart(c, ['e2e4', 'e7e5', 'g1f3'], 'white').white, 0);
+  // Saved and read back, byoyomi included; a clock saved before byoyomi has none.
+  assert.deepEqual(parseClock(JSON.parse(JSON.stringify(saveClock(c, 17_000))), 17_000)?.tc, by);
+  assert.deepEqual(parseClock({ tc: { base: 60, inc: 1 }, moves: [] }, 0)?.tc, { base: 60, inc: 1, byo: 0 });
 });

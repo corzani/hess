@@ -25,7 +25,7 @@
   {@const out = s.hasBook && !!n.parent && leavesBook(n.parent.fen, n.fen)}
   {@const book = s.hasBook && !!n.parent && isTheory(n.parent.fen, n.uci)}
   <button class="bare mv" class:black={n.ply % 2 === 0} class:cur={n.id === s.node.id} aria-current={n.id === s.node.id} onclick={() => s.go(n)} title={[g && t(GLYPH_NAME[g]), out && t('FIRST_MOVE_OUT_OF_THEORY')].filter(Boolean).join(' · ') || undefined}>
-    {#if moveNo(n.ply, force)}<span class="no num">{moveNo(n.ply, force)}</span>{/if}{s.rules.show(n.san)}{#if book}<Book />{/if}{#if g}<b class={g === '??' ? 'bad' : 'warn'}>{g}</b>{/if}{#if out}<small class="out">{t('OUT_OF_THEORY')}</small>{/if}</button>
+    {#if moveNo(n.ply, force)}<span class="no num">{moveNo(n.ply, force)}</span>{/if}{n.parent ? s.moveText(n.parent.fen, n.uci, n.san, n.parent.uci) : s.rules.show(n.san)}{#if book}<Book />{/if}{#if g}<b class={g === '??' ? 'bad' : 'warn'}>{g}</b>{/if}{#if out}<small class="out">{t('OUT_OF_THEORY')}</small>{/if}</button>
 {/snippet}
 
 {#snippet variation(n: TreeNode)}

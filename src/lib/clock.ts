@@ -2,16 +2,24 @@ import { isLichess } from '../../shared/games/lichess.ts';
 import type { GameId, Rules, Side } from '../../shared/games/index.ts';
 import type { Result } from './play.ts';
 
-/** A time control: minutes for the whole game and seconds added after each move. */
-export interface TimeControl { base: number; inc: number }
-/** The ones offered when starting a game; null = no clock. */
-export const TIME_CONTROLS: readonly (TimeControl | null)[] = [null, { base: 180, inc: 2 }, { base: 300, inc: 0 }, { base: 600, inc: 0 }, { base: 900, inc: 10 }, { base: 1800, inc: 0 }];
-/** Games with a clock, for now: chess (Fischer Random too) and the Lichess variants. */
-export const hasClock = (g: GameId) => g === 'chess' || isLichess(g);
-export const tcName = (tc: TimeControl) => `${tc.base / 60}+${tc.inc}`;
-/** As in the PGN TimeControl header: "180+2". */
+/**
+ * A time control: seconds for the whole game, seconds added after each move (Fischer), and byoyomi:
+ * once the main time is over, every move must be made within byo seconds (shogi). 0 = none.
+ */
+export interface TimeControl { base: number; inc: number; byo: number }
+const fischer = (base: number, inc: number): TimeControl => ({ base, inc, byo: 0 });
+const byoyomi = (base: number, byo: number): TimeControl => ({ base, inc: 0, byo });
+/** The ones offered when starting a game, by game; null = no clock. Shogi is played with byoyomi. */
+const FISCHER: readonly (TimeControl | null)[] = [null, fischer(180, 2), fischer(300, 0), fischer(600, 0), fischer(900, 10), fischer(1800, 0)];
+const SHOGI: readonly (TimeControl | null)[] = [null, byoyomi(300, 10), byoyomi(600, 30), byoyomi(1800, 60)];
+export const timeControls = (g: GameId) => (g === 'shogi' ? SHOGI : FISCHER);
+/** Games with a clock: all those with engines that manage time (not, for now, the other Fairy-Stockfish variants). */
+export const hasClock = (g: GameId) => g === 'chess' || isLichess(g) || g === 'xiangqi' || g === 'shogi' || g === 'draughts';
+/** "3+2", or "10 min + 30 s" for byoyomi. */
+export const tcName = (tc: TimeControl) => (tc.byo ? `${tc.base / 60}′ + ${tc.byo}″` : `${tc.base / 60}+${tc.inc}`);
+/** As in the PGN TimeControl header: "180+2" (byoyomi has its own header). */
 export const tcHeader = (tc: TimeControl) => `${tc.base}+${tc.inc}`;
-export const sameTc = (a: TimeControl | null, b: TimeControl | null) => a === b || (!!a && !!b && a.base === b.base && a.inc === b.inc);
+export const sameTc = (a: TimeControl | null, b: TimeControl | null) => a === b || (!!a && !!b && a.base === b.base && a.inc === b.inc && a.byo === b.byo);
 
 /**
  * The clock of a game against the computer.
@@ -55,16 +63,21 @@ export function onLine(c: Clock, line: string[], first: Side, now: number): Cloc
   if (kept.length === line.length - 1 && kept.length === c.moves.length) {
     const mover = kept.length % 2 === 0 ? first : other(first);
     const left = atTurnStart(c, kept.map(m => m.uci), first)[mover] - Math.max(0, now - c.since) + c.tc.inc * 1000;
-    return { ...c, moves: [...kept, { uci: line.at(-1) ?? '', left }], since: now };
+    // In byoyomi the main time stays at zero: the period starts again at every move.
+    return { ...c, moves: [...kept, { uci: line.at(-1) ?? '', left: c.tc.byo ? Math.max(0, left) : left }], since: now };
   }
   // Taken back, or another line: the clocks go back to how they were after the last move still there.
   return { ...c, moves: kept, since: now };
 }
 
-/** Who ran out of time, if anyone: the side to move, when its time reaches zero. */
+/** Who ran out of time, if anyone: the side to move, when its time reaches zero (with byoyomi, when the period is over too). */
 export function flagged(c: Clock, line: string[], first: Side, now: number): Side | null {
   const turn = line.length % 2 === 0 ? first : other(first);
-  return remaining(c, line, first, now)[turn] <= 0 ? turn : null;
+  return remaining(c, line, first, now)[turn] <= -c.tc.byo * 1000 ? turn : null;
+}
+/** What a clock shows: the main time, or once it is over the byoyomi period left (and that it is byoyomi). */
+export function face(tc: TimeControl, ms: number): { ms: number; byo: boolean } {
+  return tc.byo && ms <= 0 ? { ms: tc.byo * 1000 + ms, byo: true } : { ms, byo: false };
 }
 
 /** Out of time loses, unless the opponent could never mate (then it is a draw), as on Lichess. */
@@ -77,7 +90,7 @@ export function timeout(r: Rules, fen: string, loser: Side): Result {
 /** For the engine's "go": each side's time and increment, in ms. */
 export function goTimes(c: Clock, line: string[], first: Side, now: number) {
   const left = remaining(c, line, first, now);
-  return { wtime: Math.max(0, Math.round(left.white)), btime: Math.max(0, Math.round(left.black)), winc: c.tc.inc * 1000, binc: c.tc.inc * 1000 };
+  return { wtime: Math.max(0, Math.round(left.white)), btime: Math.max(0, Math.round(left.black)), winc: c.tc.inc * 1000, binc: c.tc.inc * 1000, ...(c.tc.byo ? { byoyomi: c.tc.byo * 1000 } : {}) };
 }
 
 /** As shown on the clock: m:ss, and with tenths under 10 seconds. */
@@ -104,9 +117,10 @@ export function parseClock(x: unknown, now: number): Clock | null {
   if (typeof x !== 'object' || x === null) return null;
   const { tc, moves } = x as { tc?: unknown; moves?: unknown };
   if (typeof tc !== 'object' || tc === null) return null;
-  const { base, inc } = tc as { base?: unknown; inc?: unknown };
-  if (typeof base !== 'number' || typeof inc !== 'number' || !(base > 0) || !(inc >= 0)) return null;
+  // Saved before byoyomi: none.
+  const { base, inc, byo = 0 } = tc as { base?: unknown; inc?: unknown; byo?: unknown };
+  if (typeof base !== 'number' || typeof inc !== 'number' || typeof byo !== 'number' || !(base > 0) || !(inc >= 0) || !(byo >= 0)) return null;
   if (!Array.isArray(moves) || !moves.every(m => typeof m?.uci === 'string' && typeof m?.left === 'number')) return null;
   const { spent } = x as { spent?: unknown };
-  return { tc: { base, inc }, moves: moves.map(m => ({ uci: m.uci, left: m.left })), since: now - (typeof spent === 'number' && spent > 0 ? spent : 0) };
+  return { tc: { base, inc, byo }, moves: moves.map(m => ({ uci: m.uci, left: m.left })), since: now - (typeof spent === 'number' && spent > 0 ? spent : 0) };
 }

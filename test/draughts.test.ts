@@ -171,3 +171,13 @@ test('the board drawing: men and kings of both sides on the dark squares, square
   assert.equal(d.boardFen!('W:WK46:B5,K1'), '1k7m/10/10/10/10/10/10/10/10/K9', 'a black king on 1, a black man on 5, a white king on 46');
   assert.equal(d.boardFen!('W:W:B'), '10/10/10/10/10/10/10/10/10/10', 'empty board');
 });
+
+test('Hub engines with a clock: a time per move from the clock of the side to move, a 25th plus most of the increment, at most half', () => {
+  const st: HubState = { init: true };
+  toHub('position fen W:W31-50:B1-20', st);
+  assert.equal(toHub('go wtime 100000 btime 50000 winc 2000 binc 2000', st), 'level move-time=5.6\ngo analyze');
+  toHub('position fen B:W31-50:B1-20', st);
+  assert.equal(toHub('go wtime 100000 btime 50000 winc 2000 binc 2000', st), 'level move-time=3.6\ngo analyze', "Black's clock");
+  assert.equal(toHub('go wtime 100000 btime 1000 winc 0 binc 0', st), 'level move-time=0.05\ngo analyze', 'little time left: never below 50 ms');
+  assert.equal(toHub('go wtime 100000 btime 2000 winc 5000 binc 5000', st), 'level move-time=1\ngo analyze', 'at most half of what is left');
+});

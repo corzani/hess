@@ -40,14 +40,19 @@ test('Fairy-Stockfish variants: start as ffish writes it, size, named pieces, fi
   }
 });
 
-test('choice at startup: the 8×8 variants under chess, the big ones under «Big chess», with Capablanca first', () => {
-  assert.deepEqual(TOP_GAMES.map(g => g.card?.name ?? g.name), ['CHESS', 'BIG_CHESS', 'Xiangqi', 'Shogi', 'DRAUGHTS']);
+test('choice at startup: the 8×8 variants under chess, the big ones under «Big chess» with Capablanca first, the old ones under «Old and Asian chess» with makruk first', () => {
+  assert.deepEqual(TOP_GAMES.map(g => g.card?.name ?? g.name), ['CHESS', 'BIG_CHESS', 'OLD_CHESS', 'Xiangqi', 'Shogi', 'DRAUGHTS']);
+  const old = gameDef('makruk');
+  assert.deepEqual(old.variants!.map(v => v.game ?? v.id), FAIRY.filter(v => v.family === 'makruk').map(v => v.id));
+  assert.equal(old.variants![0].game, undefined, 'makruk is the game itself');
+  for (const v of FAIRY.filter(x => x.family === 'makruk' && x.id !== 'makruk')) assert.equal(gameDef(v.id).parent, 'makruk');
+  assert.deepEqual(gameDef('courier').size, { files: 12, ranks: 8 });
   const big = gameDef('capablanca');
   assert.deepEqual(big.variants!.map(v => v.game ?? v.id), FAIRY.filter(v => v.family === 'capablanca').map(v => v.id));
   assert.equal(big.variants![0].game, undefined, 'Capablanca is the game itself');
   assert.equal(variantOf('capablanca')!.id, 'capablanca');
   for (const v of FAIRY.filter(x => x.family === 'chess')) assert.ok(gameDef('chess').variants!.some(x => x.game === v.id), v.id);
-  for (const v of FAIRY.filter(x => x.id !== 'capablanca')) assert.equal(gameDef(v.id).parent, v.family);
+  for (const v of FAIRY.filter(x => x.id !== 'capablanca' && x.id !== 'makruk')) assert.equal(gameDef(v.id).parent, v.family);
   assert.deepEqual([gameDef('grand').size, gameDef('gardner').size, gameDef('chancellor').size], [{ files: 10, ranks: 10 }, { files: 5, ranks: 5 }, { files: 9, ranks: 9 }]);
   assert.deepEqual(gameDef('seirawan').hands, ['h', 'e']);
 });
@@ -127,4 +132,23 @@ test('Fairy-Stockfish variants: repetition and the 50-move rule end the game; pl
   assert.equal(nc.ply(nc.start), 0);
   assert.equal(nc.ply('4k3/8/8/8/8/8/8/R3K3 b - - 0 12'), 23, 'move 12, Black to move');
   assert.equal(nc.ply('4k3/8/8/8/8/8/8/R3K3 w - - 0'), 0, 'no move number: the first');
+});
+
+test('old and Asian chess: makruk promotes on the sixth rank by itself, sittuyin places its pieces first, a bare king loses in shatranj', () => {
+  const mk = rulesFor('makruk');
+  assert.deepEqual(mk.promotions('4k3/8/8/P7/8/8/8/4K3 w - - 0 1', 'a5', 'a6'), ['m'], 'only the met: no question');
+  assert.match(after('makruk', '4k3/8/8/P7/8/8/8/4K3 w - - 0 1', 'a5a6m').split(' ')[0], /^4k3\/8\/M~?7\//);
+  // Sittuyin: the first moves are placements from the hand, in your own half.
+  const st = rulesFor('sittuyin'), s0 = fairyDef('sittuyin').start;
+  assert.ok([...st.dests(s0).keys()].every(k => k.endsWith('@')), 'placements only');
+  assert.deepEqual(handOf(s0).white, { k: 1, s: 2, f: 1, r: 2, n: 2 });
+  const s1 = after('sittuyin', s0, 'K@e2');
+  assert.equal(handOf(s1).white.k, undefined);
+  // A pawn promotes to general on the spot or with a diagonal step, when the general is gone.
+  assert.deepEqual(st.promotions('8/2k5/8/5P2/8/8/8/K7 w - - 0 1', 'f5', 'e6'), ['f']);
+  assert.ok(st.play('8/2k5/8/5P2/8/8/8/K7 w - - 0 1', 'f5f5f'));
+  // Shatranj: a bare king loses (here Black has nothing but the king and cannot take back).
+  assert.deepEqual(rulesFor('shatranj').ending('4k3/P7/8/8/8/8/8/4K3 w - - 0 1'), { winner: 'white', why: 'ONLY_KING_IS_LEFT' });
+  // Courier: 12 files, its own pieces.
+  assert.ok(rulesFor('courier').play(fairyDef('courier').start, 'b2b3'));
 });

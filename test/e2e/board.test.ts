@@ -160,7 +160,8 @@ test('on reopening it finds game and choices again', opt, async t => {
   assert.deepEqual(await moves(p), ['1.e4', 'c5']); assert.equal(await p.getByLabel('Lines').inputValue(), '5');
 });
 test('Fischer Random is chosen at startup: its own game, «New» at random, number of your choice, the engine analyses it, castling with the king onto the rook', opt, async t => {
-  const log = join(tmp(), 'l'), { p } = await launch(t, { engines: [fake('sf', 'Stockfish 19', '--log', log)], variant: '960' });
+  // The engine's log is the one launch gives it, in the data folder: caged engines may write nowhere else.
+  const { p, log } = await launch(t, { engines: [fake('sf', 'Stockfish 19')], variant: '960' });
   const number = async () => Number(/no\. (\d+)/.exec(await p.locator('.names', { hasText: 'Fischer Random no.' }).innerText())![1]);
   const first = await number();
   assert.ok(first >= 0 && first <= 959 && first !== 518);
@@ -208,6 +209,7 @@ test('openings: the name above the moves, theory in its tab, a move from the lis
   await p.locator('.book', { hasText: 'Out of book since 2…h5' }).waitFor();
   assert.equal(await p.locator('.moves .mv svg.theory').count(), 3, 'not on the move out of theory');
   await p.locator('.names.opening', { hasText: 'out of theory from 2…h5' }).waitFor();
+  assert.match(await p.locator('.names.opening').innerText(), /Sicilian Defense\S* · out of theory/, 'a space before the dot');
   assert.deepEqual(await p.locator('.moves .mv .out').allInnerTexts(), ['out of theory']);
   await p.locator('.moves .mv', { hasText: 'h5' }).locator('.out').waitFor();
   await p.getByRole('button', { name: 'Back to the last named position' }).click();

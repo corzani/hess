@@ -3,6 +3,7 @@
   import { mainline, moveNo, nameOf } from '../lib/tree';
   import { GLYPH_NAME, type Judged } from '../lib/insight';
   import { s } from '../lib/session.svelte';
+  import { explain } from '../lib/explain';
   import type { Side } from '../../shared/games';
   let { judged }: { judged: Judged[] } = $props();
   const line = $derived(mainline(s.tree.root));
@@ -13,6 +14,12 @@
   const mine = $derived(s.mySide);
   const sides = $derived<Side[]>(mine ? [mine] : ['white', 'black']);
   let made = $state('');
+  /** Why, in words (chess only): from the review's line after the mistake and its line from the position before. */
+  function why(j: (typeof bad)[number]): string[] {
+    if (s.game !== 'chess' || !j.best) return [];
+    const p = s.review.get(j.ply - 1), better = p?.best === j.best ? p.pv : [j.best];
+    return explain(j.before.fen, j.at.uci, s.review.get(j.ply)?.pv ?? [], better, san => s.rules.show(san));
+  }
   function make(side: Side) {
     const n = s.makeExercises(judged, side);
     made = n ? t('EXERCISES_ADDED', { n }) : t('EXERCISES_ALREADY');
@@ -25,7 +32,8 @@
     <ul>
       {#each bad as j (j.ply)}
         <li><button class="bare" onclick={() => s.go(j.before)}>
-          <b>{moveNo(j.at.ply, true)} {s.rules.show(j.at.san)}{j.glyph}</b> <span class="muted num">{t(GLYPH_NAME[j.glyph])}, −{j.loss.toFixed(0)}{#if j.best}; {t('BETTER')} {nameOf(s.rules, j.before.fen, j.best)}{/if}</span></button></li>
+          <b>{moveNo(j.at.ply, true)} {s.rules.show(j.at.san)}{j.glyph}</b> <span class="muted num">{t(GLYPH_NAME[j.glyph])}, −{j.loss.toFixed(0)}{#if j.best}; {t('BETTER')} {nameOf(s.rules, j.before.fen, j.best)}{/if}</span></button>
+          {#each why(j) as w (w)}<p class="why small muted">{w}</p>{/each}</li>
       {/each}
     </ul>
     {#if !s.reviewing && sides.some(x => worth(x))}
@@ -44,4 +52,5 @@
   ul { list-style: none; margin: 5px 0 0; padding: 0; } li { padding: 2px 0; } li button { text-align: left; }
   .ex { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; margin-top: 10px; }
   .small { font-size: 12px; margin: 0; flex-basis: 100%; }
+  .why { margin: 1px 0 3px 14px; }
 </style>
