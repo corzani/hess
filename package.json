@@ -17,7 +17,7 @@
     "app": "release/hess",
     "dist": "scripts/build.sh",
     "pin": "node scripts/pin.ts",
-    "test:e2e": "node --test --test-force-exit --test-timeout=90000 --test-concurrency=2 'test/e2e/*.test.ts'",
+    "test:e2e": "scripts/e2e.sh",
     "test:all": "npm run check && npm test && npm run test:e2e",
     "test:coverage": "node --test --test-force-exit --experimental-test-coverage --test-coverage-include='{core,host,shared,src}/**' 'test/*.test.ts'"
   },
