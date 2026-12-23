@@ -4,7 +4,7 @@ import type { ClientMsg, ManagerState, ManagerTask, OptionDef, TaskPhase } from 
 import { parseOption } from '../shared/uci.ts';
 import TESTED from './tested.json' with { type: 'json' };
 import { staticEval } from './auxengine.ts';
-import type { Dialect } from '../shared/games/dialect.ts';
+import { dialectOptions, type Dialect } from '../shared/games/dialect.ts';
 import type { GameId } from '../shared/games/types.ts';
 import { rulesReady } from './games.ts';
 import { ENGINES, NETS, netName, parseReleases, siblings, cleanVersion, compareVersions, exeOf, pickAssets, platformKey, type Build, type CatalogEngine, type CatalogNet, type CpuTarget, type Release } from './catalog.ts';
@@ -23,7 +23,7 @@ async function probe(path: string, args: readonly string[], o: { options?: Recor
   try {
     const hello = await p.request('uci', l => l.trim() === 'uciok', o.helloMs ?? 30_000);
     const name = hello.find(l => l.startsWith('id name '))?.slice(8).trim() ?? basename(path);
-    if (o.dialect?.variant) p.setOption('UCI_Variant', o.dialect.variant);
+    for (const [k, v] of dialectOptions(o.dialect)) p.setOption(k, v);
     for (const [k, v] of Object.entries(o.options ?? {})) p.setOption(k, v);
     if (o.search) {
       await p.request('isready', l => l.trim() === 'readyok', 180_000);
@@ -114,7 +114,8 @@ export class Manager extends EventEmitter {
           : e && { noEval: !!e.noEval, version: e.version, build: e.build, managed: this.reg.owns(e.path), ok: this.reg.available(e) };
         const builds = c.builds.filter(b => b.assets[platformKey(this.target)]).map(b => {
           const { tested: p, newer: n } = this.choices(c, b);
-          return { id: b.id, label: b.label && t(b.label), ...defined({ version: p && cleanVersion(p.tag), mb: p && at(p.assets, 0).size / 1e6, newer: n && cleanVersion(n.tag), newerMb: n && at(n.assets, 0).size / 1e6 }) };
+          const mb = (x: typeof p) => x && (at(x.assets, 0).size + x.beside.reduce((s, a) => s + a.size, 0)) / 1e6;
+          return { id: b.id, label: b.label && t(b.label), ...defined({ version: p && cleanVersion(p.tag), mb: mb(p), newer: n && cleanVersion(n.tag), newerMb: mb(n) }) };
         });
         const good = (builds.find(b => b.id === mine?.build) ?? builds[0])?.version;
         const d = mine?.version && good ? Math.sign(compareVersions(mine.version, good)) : null;
@@ -234,6 +235,20 @@ export class Manager extends EventEmitter {
     await mkdir(tmp);
     try {
       let last: Error | null = null;
+      // The nets that go beside the executable, checked like it; downloaded once, even if several executables are tried.
+      const nets = join(tmp, 'nets');
+      let netsReady = false;
+      const fetchNets = async () => {
+        if (netsReady) return;
+        await mkdir(nets);
+        for (const x of pick.beside) {
+          const sum = /^sha256:([0-9a-f]{64})$/i.exec(x.digest ?? '')?.[1];
+          if (!sum) throw new Error(`${x.name}: ${t('PROJECT_DOES_NOT_PUBLISH_SHA')}`);
+          job.step('DOWNLOADING', x.size);
+          await download(x.browser_download_url, join(nets, x.name), { sha256: sum, signal: job.signal, progress: (d, n) => job.progress(d, n || x.size) });
+        }
+        netsReady = true;
+      };
       for (const a of pick.assets) {
         const sha256 = /^sha256:([0-9a-f]{64})$/i.exec(a.digest ?? '')?.[1];
         if (!sha256) { last = new Error(t('PROJECT_DOES_NOT_PUBLISH_SHA')); continue; }
@@ -243,8 +258,15 @@ export class Manager extends EventEmitter {
         job.step('TESTING');
         const out = join(tmp, 'x');
         await remove(out);
+        let placed = '';
         try {
           const exe = await unpack(file, a.name, out, exeOf(c, this.target), this.target.platform === 'win32');
+          if (pick.beside.length) {
+            await fetchNets();
+            job.step('TESTING');
+            for (const x of pick.beside) await rename(join(nets, x.name), join(dirname(exe), x.name));
+            placed = dirname(exe);
+          }
           // Leela without a net cannot search: here it only has to introduce itself, the search is tried with the net.
           const { name, noEval } = await probe(exe, [], { search: !c.nets, game: c.game, dialect: c.dialect });
           job.signal.throwIfAborted();
@@ -255,7 +277,12 @@ export class Manager extends EventEmitter {
           this.apply(adopted(this.reg.data, c, this.reg.rel(path), name, version, b.id, noEval));
           await this.adoptAll(c, path, version, b.id, job.signal);
           return;
-        } catch (e) { if (job.signal.aborted) throw e; last = new Error(`${a.name}: ${(e as Error).message}`); }
+        } catch (e) {
+          if (job.signal.aborted) throw e;
+          last = new Error(`${a.name}: ${(e as Error).message}`);
+          // Not the right executable: its nets go back for the next one (downloaded again if they cannot).
+          if (placed) for (const x of pick.beside) await rename(join(placed, x.name), join(nets, x.name)).catch(() => { netsReady = false; });
+        }
       }
       throw last ?? new Error(t('INSTALLATION_FAILED'));
     } finally { await remove(tmp).catch(() => {}); }

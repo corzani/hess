@@ -7,6 +7,7 @@ import { attempt, orElse } from '../fp.ts';
  * How an engine talks, when not like the app. Applied to the process's incoming and outgoing lines,
  * so analysis, quick queries and opponent need not know anything about it.
  *  - variant: the engine knows several games (Fairy-Stockfish): it is told which with UCI_Variant;
+ *  - evalFile: the neural net for that game, a file beside the engine (Fairy-Stockfish's xiangqi net), given as EvalFile;
  *  - ranksFromZero: for xiangqi Pikafish counts ranks from 0 (a0–i9); the app, like Fairy-Stockfish, from 1;
  *  - usi: shogi engine speaking USI (YaneuraOu…): "usi"/"usiok", SFEN positions, squares "7g7f", drops "P*5e",
  *    time with "byoyomi". See shared/games/usi.ts.
@@ -14,7 +15,12 @@ import { attempt, orElse } from '../fp.ts';
  * A chess engine (no dialect) gets Fischer Random positions with UCI_Chess960 on and castling
  * written "king takes rook", as the protocol wants; its answers come back in the app's notation.
  */
-export interface Dialect { variant?: string; ranksFromZero?: boolean; usi?: boolean; hub?: boolean }
+export interface Dialect { variant?: string; evalFile?: string; ranksFromZero?: boolean; usi?: boolean; hub?: boolean }
+/** The options a dialect sets as soon as the engine has introduced itself, in this order. */
+export const dialectOptions = (d: Dialect | undefined): [string, string][] => [
+  ...(d?.variant ? [['UCI_Variant', d.variant] as [string, string]] : []),
+  ...(d?.evalFile ? [['EvalFile', d.evalFile] as [string, string]] : []),
+];
 /** What a dialect must remember for a process (Hub: whether the engine is ready, the last line). */
 export type Talk = HubState & ChessState;
 /** Chess: whether UCI_Chess960 is on and, if so, the position the engine is thinking about. */

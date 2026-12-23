@@ -5,8 +5,9 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { ENGINES, siblings, type Release } from '../core/catalog.ts';
+import { ENGINES, XIANGQI_NET, siblings, type Release } from '../core/catalog.ts';
 import { Manager } from '../core/manager.ts';
+import { UciProcess } from '../host/node/process.ts';
 import { FAIRY_ELO, strengthOf } from '../core/opponent.ts';
 import { Registry } from '../core/registry.ts';
 import { LICHESS } from '../shared/games/lichess.ts';
@@ -18,6 +19,8 @@ const sha = (b: Buffer) => 'sha256:' + createHash('sha256').update(b).digest('he
 const release = (tag: string, base: string, files: Record<string, Buffer>, digest: (b: Buffer) => string | null = sha): Release =>
   ({ tag_name: tag, draft: false, prerelease: false, assets: Object.entries(files).map(([name, b]) => ({ name, size: b.length, digest: digest(b), browser_download_url: `${base}/${name}` })) });
 const files = (o: Record<string, string>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, Buffer.from(v)]));
+/** A release of Fairy-Stockfish as the app's fork publishes it: the engine and, beside it, the xiangqi net. */
+const FSF_TAG = 'Fairy-Stockfish-2026-12-04', fsf = (...flags: string[]) => ({ ...files({ 'fairy-stockfish-largeboard_x86-64': script('Fairy-Stockfish 231226 LB', '--variants', ...flags) }), [XIANGQI_NET]: Buffer.from('a net') });
 const byPath = (f: Record<string, Buffer>) => Object.fromEntries(Object.entries(f).map(([k, v]) => ['/' + k, v]));
 /** No test may reach the network: everything that is not local goes through here. */
 const net = (t: { after(f: () => void): void }, reply: (url: string) => Response | Promise<Response>) => {
@@ -166,13 +169,50 @@ test('Pikafish from a 7z archive for every system: the right executable, the net
   s.close();
 });
 test('Fairy-Stockfish: without UCI_Variant it could not play xiangqi; the test sets it and checks the move', { skip: !posix }, async () => {
-  const f = files({ 'fairy-stockfish-largeboard_x86-64': script('Fairy-Stockfish 14.0.1 XQ', '--variants') }), s = await serve(byPath(f));
-  const reg = new Registry(tmp()), m = new Manager(reg, linux(), { fairy: [release('fairy_sf_14_0_1_xq', s.url, f)] });
+  const f = fsf(), s = await serve(byPath(f));
+  const reg = new Registry(tmp()), m = new Manager(reg, linux(), { fairy: [release(FSF_TAG, s.url, f)] });
   await m.install('fairy');
   assert.deepEqual(m.state().tasks, []);
   const e = reg.data.engines[0];
-  assert.deepEqual([e.version, e.game, e.dialect], ['14.0.1', 'xiangqi', { variant: 'xiangqi' }]);
+  assert.deepEqual([e.version, e.game, e.dialect], ['2026-12-04', 'xiangqi', { variant: 'xiangqi', evalFile: XIANGQI_NET }]);
   s.close();
+});
+test('Fairy-Stockfish\'s xiangqi net: beside the engine, checked, downloaded once; a release without it is not used', { skip: !posix }, async () => {
+  const log = join(tmp(), 'log');
+  const f = { ...fsf('--log', log), 'fairy-stockfish-largeboard_x86-64-bmi2': Buffer.from('#!/bin/sh\nkill -ILL $$\n') }, s = await serve(byPath(f));
+  const cpu = linux('avx2', 'bmi2', 'popcnt', 'sse4_1');
+  // Without the net the release is not suitable: nothing to install.
+  const noNet = Object.fromEntries(Object.entries(f).filter(([k]) => k !== XIANGQI_NET));
+  const tested = { fairy: [release(FSF_TAG, s.url, noNet)] }, reg = new Registry(tmp()), m = new Manager(reg, cpu, tested);
+  assert.equal(m.state().engines.find(e => e.id === 'fairy')?.builds[0]?.version, undefined);
+  await m.install('fairy');
+  assert.match(failure(m.state().tasks), /no file suitable/); assert.equal(s.hits.length, 0);
+  // A net that is not the published one: nothing installed.
+  tested.fairy = [release(FSF_TAG, s.url, f, b => (b === f[XIANGQI_NET] ? 'sha256:' + '0'.repeat(64) : sha(b)))];
+  await m.install('fairy');
+  assert.match(failure(m.state().tasks), /does not match/); assert.equal(reg.data.engines.length, 0);
+  // The first executable cannot run here: the second one is tried, with the net downloaded only once.
+  tested.fairy = [release(FSF_TAG, s.url, f)]; s.hits.length = 0;
+  await m.install('fairy');
+  assert.deepEqual(m.state().tasks, []);
+  assert.deepEqual(s.hits, ['/fairy-stockfish-largeboard_x86-64-bmi2', '/' + XIANGQI_NET, '/fairy-stockfish-largeboard_x86-64']);
+  const e = reg.data.engines.find(x => x.id === 'fairy')!;
+  assert.ok(e.path.endsWith('fairy-stockfish-largeboard_x86-64'));
+  assert.deepEqual(readFileSync(join(reg.abs(e.path), '..', XIANGQI_NET)), f[XIANGQI_NET], 'the net is beside the engine');
+  assert.ok(logOf(log).includes('setoption name EvalFile value ' + XIANGQI_NET) && logOf(log).includes('net ' + XIANGQI_NET), 'and the engine uses it');
+  assert.deepEqual(readdirSync(join(reg.dir, 'tmp')), [], 'temporaries cleaned up');
+  // The size shown counts the net too.
+  assert.equal(m.state().engines.find(x => x.id === 'fairy')?.builds[0]?.mb, (f['fairy-stockfish-largeboard_x86-64-bmi2'].length + f[XIANGQI_NET].length) / 1e6);
+  s.close();
+});
+test('Fairy-Stockfish without its net beside it: the engine stops, as the real one does', { skip: !posix }, async () => {
+  const reg = new Registry(tmp()), exe = writeExe(join(reg.dir, 'fsf'), script('Fairy-Stockfish 231226 LB', '--variants'));
+  const p = new UciProcess(exe, [], { variant: 'xiangqi', evalFile: XIANGQI_NET });
+  await p.init();
+  await assert.rejects(p.ready());
+  writeFileSync(join(reg.dir, XIANGQI_NET), 'a net');
+  const q = new UciProcess(exe, [], { variant: 'xiangqi', evalFile: XIANGQI_NET });
+  await q.init(); await q.ready(); q.kill();
 });
 test('xiangqi test: an engine answering with wrong ranks is not installed', { skip: !posix }, async () => {
   // It counts ranks from 1 while the app expects 0 for Pikafish: the move arrives shifted and is not legal.
@@ -190,15 +230,15 @@ test('Pikafish added from disk: recognised by name, it becomes a xiangqi engine'
   assert.deepEqual([reg.data.engines[0].game, reg.data.engines[0].dialect], ['xiangqi', { ranksFromZero: true }]);
 });
 test('Fairy-Stockfish for xiangqi, shogi and the chess variants: a single file, downloaded once, installed for all', { skip: !posix }, async () => {
-  const f = files({ 'fairy-stockfish-largeboard_x86-64': script('Fairy-Stockfish 14.0.1 XQ', '--variants') }), s = await serve(byPath(f));
-  const reg = new Registry(tmp()), m = new Manager(reg, linux(), { fairy: [release('fairy_sf_14_0_1_xq', s.url, f)] });
+  const f = fsf(), s = await serve(byPath(f));
+  const reg = new Registry(tmp()), m = new Manager(reg, linux(), { fairy: [release(FSF_TAG, s.url, f)] });
   // The tested shogi versions are those of the xiangqi entry.
-  assert.equal(m.state().engines.find(e => e.id === 'fairy-shogi')!.builds[0].version, '14.0.1');
+  assert.equal(m.state().engines.find(e => e.id === 'fairy-shogi')!.builds[0].version, '2026-12-04');
   await m.install('fairy-shogi');
   assert.deepEqual(m.state().tasks, []);
-  assert.equal(s.hits.length, 1, 'downloaded once');
+  assert.deepEqual(s.hits, ['/fairy-stockfish-largeboard_x86-64', '/' + XIANGQI_NET], 'downloaded once, with the net');
   const [x, sh] = ['fairy', 'fairy-shogi'].map(id => reg.data.engines.find(e => e.id === id)!);
-  assert.deepEqual([x.game, x.dialect, sh.game, sh.dialect], ['xiangqi', { variant: 'xiangqi' }, 'shogi', { variant: 'shogi' }]);
+  assert.deepEqual([x.game, x.dialect, sh.game, sh.dialect], ['xiangqi', { variant: 'xiangqi', evalFile: XIANGQI_NET }, 'shogi', { variant: 'shogi' }]);
   assert.equal(x.path, sh.path);
   assert.deepEqual([strengthOf(x), strengthOf(sh)], [FAIRY_ELO, FAIRY_ELO], 'strength levels in both games');
   assert.deepEqual(m.state().engines.filter(e => e.id.startsWith('fairy')).map(e => e.installed?.vs), Array(2 + LICHESS.length + FAIRY.length).fill('tested'));
@@ -208,7 +248,7 @@ test('Fairy-Stockfish for xiangqi, shogi and the chess variants: a single file, 
   assert.ok(reg.available(x)); assert.equal(reg.data.engines.length, 1 + LICHESS.length + FAIRY.length);
   // Reinstalled for shogi: no download, the xiangqi file is reused.
   await m.install('fairy-shogi');
-  assert.equal(s.hits.length, 1); assert.equal(reg.data.engines.find(e => e.id === 'fairy-shogi')!.path, x.path);
+  assert.equal(s.hits.length, 2); assert.equal(reg.data.engines.find(e => e.id === 'fairy-shogi')!.path, x.path);
   for (const e of [...reg.data.engines]) m.remove(e.id);
   await sleep(1500);
   assert.ok(!existsSync(reg.abs(x.path)));
@@ -227,11 +267,15 @@ test('a file used by several entries is not deleted while one uses it: also when
   const reg = new Registry(tmp()), a = writeExe(join(mkdirSync(join(reg.dir, 'engines', 'fairy-14.0.0-aaa'), { recursive: true })!, 'fairy-stockfish'), script('Fairy-Stockfish 14.0.0', '--variants'));
   reg.put({ id: 'fairy', name: 'F', path: reg.rel(a), source: 'fairy', version: '14.0.0', build: 'auto', game: 'xiangqi', dialect: { variant: 'xiangqi' } });
   reg.put({ id: 'fairy-shogi', name: 'F', path: reg.rel(a), source: 'fairy-shogi', version: '14.0.0', build: 'auto', game: 'shogi', dialect: { variant: 'shogi' } });
-  const f = files({ 'fairy-stockfish-largeboard_x86-64': script('Fairy-Stockfish 14.0.1 XQ', '--variants') }), s = await serve(byPath(f));
-  const m = new Manager(reg, linux(), { fairy: [release('fairy_sf_14_0_1_xq', s.url, f)] });
+  const f = fsf(), s = await serve(byPath(f));
+  const m = new Manager(reg, linux(), { fairy: [release(FSF_TAG, s.url, f)] });
+  assert.equal(m.state().engines.find(e => e.id === 'fairy')?.installed?.vs, 'older', 'the old one is offered the update');
   await m.install('fairy');
   // The update applies to both games; only then does the old folder go.
-  assert.deepEqual(reg.data.engines.map(e => e.version), Array(2 + LICHESS.length + FAIRY.length).fill('14.0.1'), 'the chess variants too, which use the same file');
+  assert.deepEqual(reg.data.engines.map(e => e.version), Array(2 + LICHESS.length + FAIRY.length).fill('2026-12-04'), 'the chess variants too, which use the same file');
+  const x = reg.data.engines.find(e => e.id === 'fairy')!;
+  assert.deepEqual(x.dialect, { variant: 'xiangqi', evalFile: XIANGQI_NET }, 'xiangqi now gets the net');
+  assert.ok(existsSync(join(reg.abs(x.path), '..', XIANGQI_NET)), 'the net is beside the engine');
   await sleep(1500);
   assert.ok(!existsSync(a));
   m.remove('fairy-shogi'); await sleep(1500);

@@ -51,8 +51,14 @@ export const ownedIn = (dir: string, p: string) => [join(dir, 'engines') + sep, 
 
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 const isStrings = (x: unknown) => Array.isArray(x) && x.every(s => typeof s === 'string');
+const optional = (x: unknown, type: 'string' | 'boolean') => x === undefined || typeof x === type;
+/** The net is a file beside the engine: a bare name, never a path. */
+const validDialect = (d: unknown) => d === undefined || (isObj(d) && optional(d.variant, 'string')
+  && (d.evalFile === undefined || (typeof d.evalFile === 'string' && /^[\w.-]+$/.test(d.evalFile) && !d.evalFile.startsWith('.')))
+  && optional(d.ranksFromZero, 'boolean') && optional(d.usi, 'boolean') && optional(d.hub, 'boolean'));
 function validEntry(e: unknown): e is Entry {
   if (!isObj(e) || typeof e.id !== 'string' || typeof e.path !== 'string') return false;
+  if (!validDialect(e.dialect)) return false;
   if (e.args !== undefined && !isStrings(e.args)) return false;
   if (e.options !== undefined && !(isObj(e.options) && Object.values(e.options).every(v => typeof v === 'string'))) return false;
   return e.net === undefined || (typeof e.net === 'string' && isObj(e.options) && typeof e.options.WeightsFile === 'string');

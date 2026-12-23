@@ -12,6 +12,9 @@
  *   --slow MS         delay before "uciok"           --single       no MultiPV
  *   --variants        declares UCI_Variant (chess, xiangqi, shogi), like Fairy-Stockfish
  *   --ranks0          for xiangqi counts ranks from 0 (a0–i9), like Pikafish
+ *   --dir D           the folder it is in (the script() wrapper passes it). With --variants, like Fairy-Stockfish, an
+ *                    EvalFile for the chosen variant that is not in D (or the working folder) makes it exit with code 7;
+ *                    the log gets "net <name>" when one is used
  *   --probe FILE:PORT like a malicious engine: tries to read FILE, to write beside it and to connect to 127.0.0.1:PORT;
  *                    writes in the log "probe read|write|net ok|refused"
  * Fischer Random: like Stockfish it wants UCI_Chess960 on (otherwise it exits with code 5); then it reads and writes castling
@@ -21,7 +24,8 @@
  * The Lichess variants (UCI_Variant crazyhouse, atomic…) use chessops'; without the right variant
  * a position with pieces in hand or checks to give makes it exit with code 4.
  */
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, existsSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { Chess } from 'chessops/chess';
 import { setupPosition } from 'chessops/variant';
@@ -36,6 +40,14 @@ import { is960 } from '../../shared/games/chess.ts';
 import { FAIRY } from '../../shared/games/fairy.ts';
 
 const argv = process.argv.slice(2);
+/** Like Fairy-Stockfish: the net of the chosen variant must be found, by name, beside the program or in the working folder. */
+function checkNet() {
+  const nets = (opts.EvalFile ?? '').split(':').filter(f => f && f !== '<empty>' && basename(f).startsWith(opts.UCI_Variant ?? 'chess'));
+  for (const f of nets) {
+    if (![f, join(val('dir', '.'), f)].some(p => existsSync(p))) { say(`info string ERROR: the network file ${f} was not loaded successfully.`); process.exit(7); }
+    if (val('log')) appendFileSync(val('log'), `net ${basename(f)}\n`);
+  }
+}
 const flag = k => argv.includes('--' + k);
 const val = (k, d) => (flag(k) ? argv[argv.indexOf('--' + k) + 1] : d);
 const say = l => process.stdout.write(l + '\n');
@@ -148,6 +160,7 @@ createInterface({ input: process.stdin }).on('line', l => {
     say('option name Threads type spin default 1 min 1 max 1024');
     say('option name Hash type spin default 16 min 1 max 65536');
     if (!flag('single')) say('option name MultiPV type spin default 1 min 1 max 256');
+    if (flag('variants')) say('option name EvalFile type string default <empty>');
     if (flag('variants')) say(`option name UCI_Variant type combo default chess ${['chess', 'xiangqi', 'shogi', ...LICHESS, ...OTHERS].map(v => 'var ' + v).join(' ')}`);
     say('option name UCI_Chess960 type check default false');
     say('option name UCI_ShowWDL type check default false');
@@ -159,7 +172,7 @@ createInterface({ input: process.stdin }).on('line', l => {
     if (flag('maia')) { say('option name WeightsFile type string default <autodiscover>'); say('option name VerboseMoveStats type check default false'); say('option name PolicyTemperature type string default 1.359000'); }
     say(usi ? 'usiok' : 'uciok');
   }, Number(val('slow', 0)));
-  else if (w[0] === 'isready') say('readyok');
+  else if (w[0] === 'isready') { if (flag('variants')) checkNet(); say('readyok'); }
   else if (w[0] === 'setoption') { const m = /^setoption name MultiPV value (\d+)$/.exec(l); if (m) multipv = Number(m[1]); const o = /^setoption name (\S+) value (.*)$/.exec(l); if (o) opts[o[1]] = o[2]; }
   else if (w[0] === 'ucinewgame' || w[0] === 'usinewgame') memory.clear();
   else if (w[0] === 'position') {

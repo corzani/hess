@@ -41,6 +41,6 @@
   "dependencies": {
     "7z-wasm": "^1.2.0",
     "chessgroundx": "^11.0.0",
-    "ffish-es6": "^0.7.10"
+    "ffish-es6": "file:vendor/ffish-es6"
   }
 }
