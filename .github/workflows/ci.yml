@@ -44,7 +44,8 @@ jobs:
           if [ "$GITHUB_REF" = refs/heads/release ] && [ "$GITHUB_EVENT_NAME" = push ]; then
             echo "release=true" >> "$GITHUB_OUTPUT"
             echo "version=$(node scripts/version.ts next)" >> "$GITHUB_OUTPUT"
-            echo "matrix={\"include\":[$LINUX,$MACOS,$WINDOWS]}" >> "$GITHUB_OUTPUT"
+            # macOS paused (December 2026): GitHub's Macs did not come and cancelled two releases. To bring it back: $MACOS here.
+            echo "matrix={\"include\":[$LINUX,$WINDOWS]}" >> "$GITHUB_OUTPUT"
           else
             echo "release=false" >> "$GITHUB_OUTPUT"
             echo "matrix={\"include\":[$LINUX]}" >> "$GITHUB_OUTPUT"
