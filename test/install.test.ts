@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { ENGINES, XIANGQI_NET, siblings, type Release } from '../core/catalog.ts';
+import { ENGINES, JANGGI_NET, XIANGQI_NET, siblings, type Release } from '../core/catalog.ts';
 import { Manager } from '../core/manager.ts';
 import { UciProcess } from '../host/node/process.ts';
 import { FAIRY_ELO, strengthOf } from '../core/opponent.ts';
@@ -20,7 +20,7 @@ const release = (tag: string, base: string, files: Record<string, Buffer>, diges
   ({ tag_name: tag, draft: false, prerelease: false, assets: Object.entries(files).map(([name, b]) => ({ name, size: b.length, digest: digest(b), browser_download_url: `${base}/${name}` })) });
 const files = (o: Record<string, string>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, Buffer.from(v)]));
 /** A release of Fairy-Stockfish as the app's fork publishes it: the engine and, beside it, the xiangqi net. */
-const FSF_TAG = 'Fairy-Stockfish-2026-12-04', fsf = (...flags: string[]) => ({ ...files({ 'fairy-stockfish-largeboard_x86-64': script('Fairy-Stockfish 231226 LB', '--variants', ...flags) }), [XIANGQI_NET]: Buffer.from('a net') });
+const FSF_TAG = 'Fairy-Stockfish-2026-12-04', fsf = (...flags: string[]) => ({ ...files({ 'fairy-stockfish-largeboard_x86-64': script('Fairy-Stockfish 231226 LB', '--variants', ...flags) }), [XIANGQI_NET]: Buffer.from('a net'), [JANGGI_NET]: Buffer.from('a janggi net') });
 const byPath = (f: Record<string, Buffer>) => Object.fromEntries(Object.entries(f).map(([k, v]) => ['/' + k, v]));
 /** No test may reach the network: everything that is not local goes through here. */
 const net = (t: { after(f: () => void): void }, reply: (url: string) => Response | Promise<Response>) => {
@@ -182,7 +182,7 @@ test('Fairy-Stockfish\'s xiangqi net: beside the engine, checked, downloaded onc
   const f = { ...fsf('--log', log), 'fairy-stockfish-largeboard_x86-64-bmi2': Buffer.from('#!/bin/sh\nkill -ILL $$\n') }, s = await serve(byPath(f));
   const cpu = linux('avx2', 'bmi2', 'popcnt', 'sse4_1');
   // Without the net the release is not suitable: nothing to install.
-  const noNet = Object.fromEntries(Object.entries(f).filter(([k]) => k !== XIANGQI_NET));
+  const noNet = Object.fromEntries(Object.entries(f).filter(([k]) => k !== XIANGQI_NET && k !== JANGGI_NET));
   const tested = { fairy: [release(FSF_TAG, s.url, noNet)] }, reg = new Registry(tmp()), m = new Manager(reg, cpu, tested);
   assert.equal(m.state().engines.find(e => e.id === 'fairy')?.builds[0]?.version, undefined);
   await m.install('fairy');
@@ -195,14 +195,14 @@ test('Fairy-Stockfish\'s xiangqi net: beside the engine, checked, downloaded onc
   tested.fairy = [release(FSF_TAG, s.url, f)]; s.hits.length = 0;
   await m.install('fairy');
   assert.deepEqual(m.state().tasks, []);
-  assert.deepEqual(s.hits, ['/fairy-stockfish-largeboard_x86-64-bmi2', '/' + XIANGQI_NET, '/fairy-stockfish-largeboard_x86-64']);
+  assert.deepEqual(s.hits, ['/fairy-stockfish-largeboard_x86-64-bmi2', '/' + XIANGQI_NET, '/' + JANGGI_NET, '/fairy-stockfish-largeboard_x86-64']);
   const e = reg.data.engines.find(x => x.id === 'fairy')!;
   assert.ok(e.path.endsWith('fairy-stockfish-largeboard_x86-64'));
   assert.deepEqual(readFileSync(join(reg.abs(e.path), '..', XIANGQI_NET)), f[XIANGQI_NET], 'the net is beside the engine');
   assert.ok(logOf(log).includes('setoption name EvalFile value ' + XIANGQI_NET) && logOf(log).includes('net ' + XIANGQI_NET), 'and the engine uses it');
   assert.deepEqual(readdirSync(join(reg.dir, 'tmp')), [], 'temporaries cleaned up');
   // The size shown counts the net too.
-  assert.equal(m.state().engines.find(x => x.id === 'fairy')?.builds[0]?.mb, (f['fairy-stockfish-largeboard_x86-64-bmi2'].length + f[XIANGQI_NET].length) / 1e6);
+  assert.equal(m.state().engines.find(x => x.id === 'fairy')?.builds[0]?.mb, (f['fairy-stockfish-largeboard_x86-64-bmi2'].length + f[XIANGQI_NET].length + f[JANGGI_NET].length) / 1e6);
   s.close();
 });
 test('Fairy-Stockfish without its net beside it: the engine stops, as the real one does', { skip: !posix }, async () => {
@@ -236,7 +236,7 @@ test('Fairy-Stockfish for xiangqi, shogi and the chess variants: a single file, 
   assert.equal(m.state().engines.find(e => e.id === 'fairy-shogi')!.builds[0].version, '2026-12-04');
   await m.install('fairy-shogi');
   assert.deepEqual(m.state().tasks, []);
-  assert.deepEqual(s.hits, ['/fairy-stockfish-largeboard_x86-64', '/' + XIANGQI_NET], 'downloaded once, with the net');
+  assert.deepEqual(s.hits, ['/fairy-stockfish-largeboard_x86-64', '/' + XIANGQI_NET, '/' + JANGGI_NET], 'downloaded once, with the nets');
   const [x, sh] = ['fairy', 'fairy-shogi'].map(id => reg.data.engines.find(e => e.id === id)!);
   assert.deepEqual([x.game, x.dialect, sh.game, sh.dialect], ['xiangqi', { variant: 'xiangqi', evalFile: XIANGQI_NET }, 'shogi', { variant: 'shogi' }]);
   assert.equal(x.path, sh.path);
@@ -248,7 +248,7 @@ test('Fairy-Stockfish for xiangqi, shogi and the chess variants: a single file, 
   assert.ok(reg.available(x)); assert.equal(reg.data.engines.length, 1 + LICHESS.length + FAIRY.length);
   // Reinstalled for shogi: no download, the xiangqi file is reused.
   await m.install('fairy-shogi');
-  assert.equal(s.hits.length, 2); assert.equal(reg.data.engines.find(e => e.id === 'fairy-shogi')!.path, x.path);
+  assert.equal(s.hits.length, 3); assert.equal(reg.data.engines.find(e => e.id === 'fairy-shogi')!.path, x.path);
   for (const e of [...reg.data.engines]) m.remove(e.id);
   await sleep(1500);
   assert.ok(!existsSync(reg.abs(x.path)));

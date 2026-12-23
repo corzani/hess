@@ -145,3 +145,12 @@ test('saved exercises from before the repertoire (without a kind) are mistakes; 
   const rep = { kind: 'repertoire', id: 'y', game: 'chess', variant: 'standard', fen: chess.start, side: 'white', best: 'e2e4', line: ['e2e4'], path: [], from: '', box: 0, due: 0 };
   assert.deepEqual(parseExercises([old, rep, { ...rep, path: 'x' }, { ...old, kind: 'other' }]).map(e => [e.id, e.kind]), [['x', 'mistake'], ['y', 'repertoire']]);
 });
+
+test('exercises of xiangqi and shogi saved before they had variants belong to their usual game', () => {
+  const { line, points, judged } = reviewed();
+  const [one] = fromGame({ ...base, judged, line, points, side: 'white' });
+  const old = [{ ...one, game: 'xiangqi', variant: null }, { ...one, id: 's', game: 'shogi', variant: null }, { ...one, id: 'd', game: 'draughts', variant: null }];
+  const back = parseExercises(JSON.parse(JSON.stringify(old)));
+  assert.deepEqual(back.map(e => [e.game, e.variant]), [['xiangqi', 'standard'], ['shogi', 'standard'], ['draughts', null]]);
+  assert.equal(allOf(back, 'xiangqi', 'standard').length, 1);
+});

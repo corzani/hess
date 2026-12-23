@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ENGINES, parseReleases, siblings } from '../core/catalog.ts';
+import { ENGINES, JANGGI_NET, parseReleases, siblings } from '../core/catalog.ts';
 import { adopted, configured, homeOf, removed, reset, reusable, shared, tbFileDone, tbRemoved, tbSetDone, undeclined, unusedHome, withSettings } from '../core/changes.ts';
 import { freeSlot, parseData, withEntry, type Data, type Disk, type Entry } from '../core/registry.ts';
 import type { OptionDef } from '../shared/types.ts';
 import { dialectOptions } from '../shared/games/dialect.ts';
 
 const DIR = '/data';
-const disk = (missing: string[] = []): Disk => ({ dir: DIR, available: e => !missing.includes(e.path) });
+const disk = (missing: string[] = [], nets: string[] = []): Disk => ({ dir: DIR, available: e => !missing.includes(e.path), beside: (_, n) => nets.includes(n) });
 const base = (engines: Entry[], more: Partial<Data> = {}): Data => ({ threads: 4, hash: 256, engines, ...more });
 /** Frozen all the way down: a pure function that writes into its input throws. */
 function frozen<T>(x: T): T {
@@ -147,4 +147,11 @@ test('GitHub releases: only published ones, only the fields used, odd entries le
   assert.deepEqual(list, [{ tag_name: 'sf_19', draft: false, prerelease: false, assets: [{ name: 'sf.tar', size: 10, digest: 'sha256:00', browser_download_url: 'https://x/sf.tar' }] }]);
   assert.deepEqual(parseReleases({ message: 'Not Found' }), []);
   assert.equal(parseReleases([{ tag_name: 'a', assets: [{ ...asset, digest: null }] }])[0]?.assets[0]?.digest, null);
+});
+
+test('a game added at startup on a file already installed gets its net only if the net is already beside the file', () => {
+  const base: Data = { threads: 1, hash: 16, engines: [fairy] };
+  const jg = (nets: string[]) => shared(base, disk([], nets)).data.engines.find(e => e.id === 'fairy-janggi')?.dialect;
+  assert.deepEqual(jg([]), { variant: 'janggi' }, 'an older install without the janggi net: the engine still starts');
+  assert.deepEqual(jg([JANGGI_NET]), { variant: 'janggi', evalFile: JANGGI_NET });
 });

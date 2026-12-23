@@ -402,7 +402,7 @@ test('old and Asian chess: its card with makruk first, makruk\'s board and piece
   const fz = (id: string, variant = id) => ({ ...fake(`fz-${id}`, 'Fairy-Stockfish 14', '--variants'), game: id as 'makruk', dialect: { variant } });
   const { p, log } = await launch(t, { engines: [fz('makruk'), fz('courier'), fz('aiwok', 'ai-wok')], game: false });
   await card(p, 'makruk').click(); await p.getByText('Old and Asian chess: which variant?').waitFor();
-  assert.deepEqual((await p.locator('.picker [data-variant] .name').allInnerTexts()).slice(0, 3), ['Makruk', 'Makpong', 'ASEAN']);
+  assert.deepEqual((await p.locator('.picker [data-variant] .name').allInnerTexts()).slice(0, 3), ['Makruk', 'Makpong', 'Cambodian chess']);
   await p.locator('.picker [data-variant="makruk"]').click(); await p.locator('.boardrow').waitFor();
   assert.equal(await p.locator('cg-board piece').count(), 32);
   assert.equal(await p.evaluate(() => [...document.querySelectorAll('cg-board piece')].filter(e => getComputedStyle(e).backgroundImage === 'none').length), 0, 'every piece drawn');
@@ -432,6 +432,27 @@ test('old and Asian chess: its card with makruk first, makruk\'s board and piece
   assert.equal(ratio, 1.5, '12×8');
   assert.equal(await p.locator('cg-board piece').count(), 48);
   await until(() => logOf(log).includes('setoption name UCI_Variant value courier'), 'the engine gets courier');
+});
+
+test('duck chess: the move, then the duck on a highlighted square; janggi passes with a button; walls are drawn', opt, async t => {
+  const { p } = await launch(t, { engines: [fake('sf')], game: 'chess', variant: 'duck' });
+  await move(p, 'e2', 'e4');
+  await p.locator('.walls [data-wall]').first().waitFor();
+  assert.equal(await p.locator('.walls [data-wall]').count(), 32, 'any empty square');
+  assert.deepEqual(await moves(p), [], 'not played yet');
+  await p.mouse.click(...await square(p, 'e5'));
+  await p.waitForFunction(() => document.querySelectorAll('.moves .mv').length === 1);
+  assert.deepEqual(await moves(p), ['1.e4,e5']);
+  // The duck: a picture on its square, not an empty one.
+  assert.match(await p.locator('cg-board piece._-piece').evaluate(e => getComputedStyle(e).backgroundImage), /^url\("data:image\/svg/);
+  assert.equal(await p.locator('.walls').count(), 0);
+  // Janggi: passing is a button, and the turn goes to Han.
+  await p.getByRole('button', { name: 'Change game' }).click(); await pickGame(p, 'xiangqi', 'janggi');
+  await p.getByRole('button', { name: 'Pass', exact: true }).click();
+  await p.waitForFunction(() => document.querySelectorAll('.moves .mv').length === 1);
+  // Omicron: the squares beyond the board are walls, drawn as stone.
+  await p.getByRole('button', { name: 'Change game' }).click(); await pickGame(p, 'capablanca', 'omicron');
+  assert.equal(await p.locator('cg-board piece._-piece').count(), 36);
 });
 
 test('language: English by default, Italian chosen on the start page stays, and old Italian storage keys are carried over', opt, async t => {

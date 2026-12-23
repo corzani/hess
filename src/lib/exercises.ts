@@ -1,4 +1,4 @@
-import { isGame, type GameId, type Rules, type Side } from '../../shared/games/index.ts';
+import { isGame, variantOf, type GameId, type Rules, type Side } from '../../shared/games/index.ts';
 import { winPctFor } from '../../shared/score.ts';
 import type { ReviewPoint, Score } from '../../shared/types.ts';
 import type { Judged } from './insight.ts';
@@ -129,13 +129,15 @@ const strings = (x: unknown): x is string[] => Array.isArray(x) && x.every(s => 
 /** The saved list, read back: exercises not shaped right are dropped, the others kept. */
 export function parseExercises(x: unknown): Exercise[] {
   if (!Array.isArray(x)) return [];
-  return x.flatMap((e): Exercise[] => {
+  return x.flatMap((e: unknown): Exercise[] => {
     if (typeof e !== 'object' || e === null) return [];
     const r = e as Record<string, unknown>;
     const card = typeof r.id === 'string' && isGame(r.game) && (r.variant === null || typeof r.variant === 'string')
       && typeof r.fen === 'string' && (r.side === 'white' || r.side === 'black') && typeof r.best === 'string'
       && strings(r.line) && typeof r.from === 'string' && typeof r.box === 'number' && typeof r.due === 'number';
     if (!card) return [];
+    // Saved before xiangqi and shogi had variants (December 2026): the usual game.
+    if (r.variant === null && (r.game === 'xiangqi' || r.game === 'shogi')) e = { ...r, variant: variantOf(r.game)?.id ?? null };
     if (r.kind === 'repertoire') return strings(r.path) ? [e as RepertoireCard] : [];
     // Saved before December 22 2026 without a kind: mistakes.
     const mistake = (r.kind === undefined || r.kind === 'mistake') && typeof r.played === 'string' && isScore(r.score) && strings(r.punish)

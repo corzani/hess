@@ -127,7 +127,9 @@
   /** the traditional set of an old or Asian chess game, which a button swaps for Western pieces */
   const look = $derived(isFairy(s.tree.game) ? fairyDef(s.tree.game).look : undefined);
   /** which piece sets can be chosen here: xiangqi's, chess's (every game drawn with chess pieces), or none */
-  const setMenu = $derived(s.tree.game === 'xiangqi' ? 'xiangqi' : ['shogi', 'draughts'].includes(s.tree.game) || (look && !s.western) ? null : 'chess');
+  /** Janggi: passing the turn is a move, made with a button (the king «moves» onto its own square). */
+  const passUci = $derived(!drill && !s.preview && !s.duel && (!s.match || s.myTurn) ? s.rules.pass?.(s.node.fen) ?? null : null);
+  const setMenu = $derived(s.tree.game === 'xiangqi' ? 'xiangqi' : ['shogi', 'draughts'].includes(s.tree.game) || (look && !s.western) || (isFairy(s.tree.game) && fairyDef(s.tree.game).board) ? null : 'chess');
   const sets = $derived<readonly { id: string; name: string; credit: string }[]>(setMenu === 'xiangqi' ? XIANGQI_SETS : CHESS_SETS);
   const setNow = $derived(setMenu === 'xiangqi' ? s.pieces.xiangqi : s.pieces.chess);
   $effect(() => {
@@ -280,6 +282,7 @@
       {#if setMenu}<select class="sets" aria-label={t('PIECE_SET')} title={sets.find(o => o.id === setNow)?.credit ?? ''} value={setNow} onchange={e => chooseSet(e.currentTarget.value)}>
         {#each sets as o (o.id)}<option value={o.id} title={o.credit}>{o.id === 'cburnett' ? t('CLASSIC_PIECES') : o.name}</option>{/each}
       </select>{/if}
+      {#if passUci}{@const p = passUci}<button onclick={() => s.play(p)} title={t('PASS_TITLE')}>{t('PASS')}</button>{/if}
       <span class="sp"></span>
       {#if !s.match && !s.practice && !s.duel}
       <button aria-pressed={s.threatOn} disabled={!s.hasAux} onclick={() => (s.threatOn = !s.threatOn)} title={t('WHAT_OPPONENT_WOULD_DO_IF')}>{t('THREAT')}</button>

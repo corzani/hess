@@ -421,6 +421,12 @@
      "browser_download_url": "https://github.com/corzani/Fairy-Stockfish/releases/download/Fairy-Stockfish-2026-12-04/xiangqi-83f16c17fe26.nnue"
     },
     {
+     "name": "janggi-85de3dae670a.nnue",
+     "size": 11261915,
+     "digest": "sha256:85de3dae670a7571011052c6a1cc93420b9f42f6c14ff558c6a484fb65cb4be0",
+     "browser_download_url": "https://github.com/corzani/Fairy-Stockfish/releases/download/Fairy-Stockfish-2026-12-04/janggi-85de3dae670a.nnue"
+    },
+    {
      "name": "fairy-stockfish-largeboard_x86-64-bmi2.exe",
      "size": 2122752,
      "digest": "sha256:968ab238f24f1e4a87519956299e2e19b6ff0cbca58ac1b2094c6458eec99ff2",
