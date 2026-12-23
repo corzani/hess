@@ -131,20 +131,18 @@ jobs:
   e2e:
     name: Tests on the real app (Linux)
     needs: build
-    runs-on: ubuntu-24.04 # mutter with --virtual-monitor, for the invisible screen
+    # In the container of scripts/Containerfile.e2e, as on the developer's machine: same WebKit, compositor and fonts.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-0 webkit2gtk-driver mutter dbus
       - run: npm ci --no-audit --no-fund
       - uses: actions/download-artifact@v4
         with: { name: hess-Linux, path: app }
       - run: chmod +x app/hess
       - name: npm run test:e2e
-        run: |
-          export XDG_RUNTIME_DIR=$(mktemp -d) && chmod 700 "$XDG_RUNTIME_DIR"
-          CHESS_APP="$PWD/app/hess" npm run test:e2e
+        run: CHESS_APP="$PWD/app/hess" npm run test:e2e
 
   flatpak:
     name: Flatpak

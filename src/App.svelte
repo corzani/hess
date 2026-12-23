@@ -409,7 +409,9 @@
   .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; } .chips [aria-pressed=false] .dot { opacity: .45; }
   .left { min-width: 0; overflow: hidden auto; }
   .boardrow { display: grid; grid-template-columns: 24px 1fr; gap: 8px; }
-  .controls { display: flex; gap: 4px; margin: 8px 0 0 32px; } .sp { flex: 1; }
+  /* On a narrow window the buttons go on two rows rather than out of the column; the piece menu shrinks first. */
+  .controls { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0 0 32px; } .sp { flex: 1; }
+  .controls .sets { min-width: 0; flex: 0 1 auto; }
   .hint { margin: 6px 0 0 32px; font-size: 12px; line-height: 1.4; color: var(--ink2); }
   .mid, .right { display: flex; flex-direction: column; gap: 12px; min-height: 0; min-width: 0; }
   /* In the exercises the right column (the game) is not needed: the panel takes both. */
