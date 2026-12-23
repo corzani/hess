@@ -1,7 +1,7 @@
 {
   "name": "chess-gui",
   "private": true,
-  "version": "0.6.0",
+  "version": "0.7.0",
   "type": "module",
   "description": "Analysis board with several engines",
   "license": "GPL-3.0-or-later",
