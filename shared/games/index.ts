@@ -78,13 +78,18 @@ const LICHESS_DEFS: { id: LichessId; name: string; blurb: string; icon: string; 
   { id: 'antichess', name: 'ANTICHESS', blurb: 'CAPTURING_IS_COMPULSORY_YOU_WIN_BY_LOSING', icon: '⇅' },
 ];
 
+/** The names of the two sides, by how the game is drawn. */
+const SIDES: Record<NonNullable<FairyDef['board']> | 'chess', Record<Side, string>> = {
+  chess: { white: 'WHITE', black: 'BLACK' }, shogi: { white: 'Sente', black: 'Gote' }, xiangqi: { white: 'RED', black: 'BLACK' },
+  minixiangqi: { white: 'RED', black: 'BLACK' }, janggi: { white: 'CHO', black: 'HAN' }, othello: { white: 'WHITE', black: 'BLACK' },
+};
 /** The Fairy-Stockfish variants of a family, as cards among the variants of its game. */
 const familyOf = (family: FairyDef['family']): VariantDef[] =>
   FAIRY.filter(v => v.family === family).map(v => ({ id: v.id, name: v.name, blurb: v.blurb, icon: v.icon, group: 'VARIANTS_MORE', game: v.id }));
 function fairyGame(v: FairyDef): GameDef {
   return {
-    id: v.id as GameId, name: v.name, blurb: v.blurb, rules: fairyRules(v), sides: { white: 'WHITE', black: 'BLACK' }, maia: false, worth: false, ffish: true,
-    size: sizeOf(v.start), parent: v.family, fairy: v, ...(v.hand ? { hands: v.hand } : {}),
+    id: v.id as GameId, name: v.name, blurb: v.blurb, rules: fairyRules(v), sides: SIDES[v.board ?? 'chess'], maia: false, worth: false, ffish: true,
+    size: sizeOf(v.start), parent: v.family === 'board' ? 'flipello' : v.family, fairy: v, ...(v.hand ? { hands: v.hand } : {}),
   };
 }
 
@@ -102,14 +107,18 @@ export const GAMES: GameDef[] = [
     variants: familyOf('capablanca').map(({ game, ...v }) => (game === undefined || game === 'capablanca' ? v : { ...v, game })) },
   { ...withoutParent(fairyGame(must(FAIRY.find(v => v.id === 'makruk'), 'makruk'))), card: { name: 'OLD_CHESS', blurb: 'OLD_CHESS_BLURB', icon: '♘' },
     variants: familyOf('makruk').map(({ game, ...v }) => (game === undefined || game === 'makruk' ? v : { ...v, game })) },
-  { id: 'xiangqi', name: 'Xiangqi', blurb: 'CHINESE_CHESS_ANALYSIS_AND_GAMES', rules: xiangqi, sides: { white: 'RED', black: 'BLACK' }, maia: false, worth: false, ffish: true, size: { files: 9, ranks: 10 } },
-  { id: 'shogi', name: 'Shogi', blurb: 'JAPANESE_CHESS_ANALYSIS_AND_GAMES', rules: shogi, sides: { white: 'Sente', black: 'Gote' }, maia: false, worth: false, ffish: true, size: { files: 9, ranks: 9 }, hands: ['p', 'l', 'n', 's', 'g', 'b', 'r'] },
+  { id: 'xiangqi', name: 'Xiangqi', blurb: 'CHINESE_CHESS_ANALYSIS_AND_GAMES', rules: xiangqi, sides: { white: 'RED', black: 'BLACK' }, maia: false, worth: false, ffish: true, size: { files: 9, ranks: 10 },
+    variants: [{ id: 'standard', name: 'STANDARD', blurb: 'USUAL_RULES', icon: '帥', group: 'VARIANTS_CLASSIC' }, ...familyOf('xiangqi')] },
+  { id: 'shogi', name: 'Shogi', blurb: 'JAPANESE_CHESS_ANALYSIS_AND_GAMES', rules: shogi, sides: { white: 'Sente', black: 'Gote' }, maia: false, worth: false, ffish: true, size: { files: 9, ranks: 9 }, hands: ['p', 'l', 'n', 's', 'g', 'b', 'r'],
+    variants: [{ id: 'standard', name: 'STANDARD', blurb: 'USUAL_RULES', icon: '将', group: 'VARIANTS_CLASSIC' }, ...familyOf('shogi')] },
   ...LICHESS_DEFS.map((v): GameDef => ({
     id: v.id, name: v.name, blurb: v.blurb, rules: lichessRules(v.id), sides: { white: 'WHITE', black: 'BLACK' }, maia: false, worth: false,
     size: { files: 8, ranks: 8 }, parent: 'chess', ...(v.pockets ? { pockets: true as const } : {}),
   })),
-  ...FAIRY.filter(v => v.id !== 'capablanca' && v.id !== 'makruk').map(fairyGame),
+  ...FAIRY.filter(v => v.id !== 'capablanca' && v.id !== 'makruk' && v.id !== 'flipello').map(fairyGame),
   { id: 'draughts', name: 'DRAUGHTS', blurb: 'INTERNATIONAL_DRAUGHTS_10_10_ANALYSIS', rules: draughts, sides: { white: 'WHITE', black: 'BLACK' }, maia: false, worth: false, size: { files: 10, ranks: 10 } },
+  { ...withoutParent(fairyGame(must(FAIRY.find(v => v.id === 'flipello'), 'flipello'))), card: { name: 'BOARD_GAMES', blurb: 'BOARD_GAMES_BLURB', icon: '◐' },
+    variants: familyOf('board').map(({ game, ...v }) => (game === undefined || game === 'flipello' ? v : { ...v, game })) },
 ];
 
 export const gameDef = (id: GameId): GameDef => must(GAMES.find(g => g.id === id), `game ${id}`);

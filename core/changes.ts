@@ -63,7 +63,10 @@ export function shared(d: Data, disk: Disk): Change {
   const added = ENGINES.reduce((data, c) => {
     if (find(data, c.id) || data.declined?.includes(c.id)) return data;
     const have = siblings(c).map(x => find(data, x.id)).find(e => e && owned(e) && disk.available(e));
-    return have ? withEntry(data, { id: c.id, name: have.name, path: have.path, source: c.id, ...defined({ version: have.version, build: have.build, game: c.game, dialect: c.dialect, noEval: have.noEval }) }) : data;
+    if (!have) return data;
+    // A net the catalogue gives as EvalFile is used only if it is already beside the file (an older install may lack it).
+    const net = c.dialect?.evalFile, dialect = net && c.dialect && !disk.beside(have, net) ? (({ evalFile: _, ...rest }) => rest)(c.dialect) : c.dialect;
+    return withEntry(data, { id: c.id, name: have.name, path: have.path, source: c.id, ...defined({ version: have.version, build: have.build, game: c.game, dialect, noEval: have.noEval }) });
   }, d);
   return ENGINES.reduce<Change>((ch, c) => {
     const main = c.same === undefined ? undefined : find(ch.data, c.same), dup = find(ch.data, c.id);

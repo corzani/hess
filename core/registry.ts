@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { isAbsolute, join, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { cores, exists, readText, setAside, writeText } from '#host/sys.ts';
 import type { Dialect } from '../shared/games/dialect.ts';
 import type { GameId } from '../shared/games/types.ts';
@@ -43,7 +43,12 @@ export interface Data {
 
 /** Where the data folder's own files are, and whether they are on disk. Paths inside the folder are saved relative:
  *  the folder can be moved. */
-export interface Disk { readonly dir: string; available(e: Entry): boolean }
+export interface Disk {
+  readonly dir: string;
+  available(e: Entry): boolean;
+  /** Is this file next to the entry's executable? (a net given as EvalFile) */
+  beside(e: Entry, name: string): boolean;
+}
 export const absIn = (dir: string, p: string) => (isAbsolute(p) ? p : join(dir, p));
 export const relIn = (dir: string, p: string) => (p.startsWith(dir + sep) ? p.slice(dir.length + 1) : p);
 /** Installed by the app (in engines/ or nets/), so the app may delete it. */
@@ -128,6 +133,8 @@ export class Registry extends EventEmitter implements Disk {
     const weights = e.options?.WeightsFile;
     return exists(this.abs(e.path)) && (!weights || exists(this.abs(weights)));
   }
+
+  beside(e: Entry, name: string) { return exists(join(dirname(this.abs(e.path)), name)); }
 
   /** The one way to change the list: a pure function of the old one. Saved, and told to whoever listens
    *  (quietly: for intermediate steps that do not change what the engines use). */

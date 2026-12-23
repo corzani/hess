@@ -84,13 +84,23 @@
   function moved(fk: Key, tk: Key) {
     const from = fromKey(fk), to = fromKey(tk), choices = rules.promotions(fen, from, to);
     // Only one possibility (shogi when promotion is compulsory): no question.
-    if (choices.length === 1) onmove(from + to + choices[0]);
+    if (choices.length === 1) finish(from, to, choices[0] ?? '');
     else if (choices.length) promo = { from, to, color: turn, choices };
-    else onmove(from + to);
+    else finish(from, to, '');
   }
+  /** Duck chess, the Amazons, isolation: after the move a wall is placed; with a choice, the squares are shown to click. */
+  let wall = $state<{ from: string; to: string; promo: string; choices: string[] } | null>(null);
+  function finish(from: string, to: string, p: string) {
+    const ws = rules.walls?.(fen, from, to, p) ?? [];
+    if (ws.length > 1) { wall = { from, to, promo: p, choices: ws }; return; }
+    onmove(from + to + p + (ws[0] ? `,${to}${ws[0]}` : ''));
+  }
+  function placeWall(sq: string) { const w = wall; wall = null; if (w) onmove(`${w.from}${w.to}${w.promo},${w.to}${sq}`); }
+  function noWall() { wall = null; place(); }
+  const wallWord = fy?.wall === 'duck' ? 'THE_DUCK' : game === 'amazons' ? 'THE_ARROW' : 'THE_BLOCK';
   /** Shogi drop: chessgroundx gives the piece ({ role: 'b-piece' }); the move is "B@" + square. */
   const dropped = (piece: { role: string }, tk: Key) => onmove(`${piece.role.replace(/-piece$/, '').toUpperCase()}@${fromKey(tk)}`);
-  function choose(r: string) { const p = promo!; promo = null; onmove(p.from + p.to + r); }
+  function choose(r: string) { const p = promo; promo = null; if (p) finish(p.from, p.to, r); }
   function cancel() { promo = null; place(); }
 
   /** chessground clears a field only when it gets undefined (an omitted field keeps the old value), but its types do not allow undefined. */
@@ -129,7 +139,7 @@
     ro.observe(el);
     return () => { ro.disconnect(); api?.destroy(); };
   });
-  $effect(() => { promo = null; place(); });
+  $effect(() => { promo = null; wall = null; place(); });
   const path = (pts: [number, number][]) => pts.map(p => p.map(n => n.toFixed(3)).join()).join(' ');
   const ink = (a: Arrow) => a.color === 'threat' ? '#d12f2f' : `var(--e${a.color})`;
   const drawn = $derived(layoutArrows(arrows, orientation === 'black', size.files, size.ranks));
@@ -185,6 +195,17 @@
     {#each drawn as a (a.uci + a.color)}<polygon class="halo" points={path(a.head)} /><polygon points={path(a.head)} fill={ink(a)} stroke={ink(a)} />{/each}
     {#if mark}{@const [cx, cy] = centerOf(mark, orientation === 'black', size.files, size.ranks)}<circle class="mark" cx={cx} cy={cy} r=".44" data-square={mark} />{/if}
   </svg>
+  {#if wall}
+    <!-- The second half of the move: where the wall goes (the duck, the arrow, the removed square). -->
+    <svg class="walls" viewBox="0 0 {size.files} {size.ranks}" role="group" aria-label={t('PLACE_WALL', { wall: t(wallWord) })}>
+      {#each wall.choices as sq (sq)}{@const [cx, cy] = centerOf(sq, orientation === 'black', size.files, size.ranks)}
+        <!-- svelte-ignore a11y_click_events_have_key_events -->
+        <rect role="button" tabindex="-1" aria-label={sq} data-wall={sq} x={cx - .5} y={cy - .5} width="1" height="1" onclick={() => placeWall(sq)} />
+        <circle cx={cx} cy={cy} r=".17" />
+      {/each}
+    </svg>
+    <div class="wallbar"><span>{t('PLACE_WALL', { wall: t(wallWord) })}</span><button onclick={noWall}>{t('CANCEL')}</button></div>
+  {/if}
   {#each badges as b (b.sq)}
     <span class="badge num {b.tone}" style:left="{b.x * 12.5}%" style:top="{b.y * 12.5}%">
       {plain(b.v)}{b.tone === 'up' ? '▲' : b.tone === 'down' ? '▼' : ''}
@@ -210,7 +231,7 @@
       {/each}
       <button class="x" onclick={cancel}>{t('CANCEL')}</button>
     </div>
-  {:else if promo && game === 'shogi'}
+  {:else if promo && (game === 'shogi' || (fy?.board === 'shogi' && promo.choices.every(c => c === '+' || c === '')))}
     <div class="promo words" role="dialog" aria-label={t('PROMOTE_PIECE')}>
       <button onclick={() => choose('+')}>{t('PROMOTE')}</button>
       <button onclick={() => choose('')}>{t('DO_NOT_PROMOTE')}</button>
@@ -254,6 +275,11 @@
   .pk .n { position: absolute; right: 2px; bottom: 0; z-index: 3; padding: 0 4px; border-radius: 8px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; }
   .frozen { outline: 3px dashed var(--accent); outline-offset: 2px; border-radius: 4px; }
   .arrows { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 4; pointer-events: none; }
+  .walls { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 6; }
+  .walls rect { fill: transparent; cursor: pointer; }
+  .walls rect:hover { fill: rgb(245 197 24 / .35); }
+  .walls circle { fill: rgb(20 85 30 / .55); pointer-events: none; }
+  .wallbar { position: absolute; z-index: 7; left: 50%; bottom: 4px; transform: translateX(-50%); display: flex; gap: 8px; align-items: center; padding: 4px 8px; font-size: 13px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 4px 14px rgb(0 0 0 / .25); white-space: nowrap; }
   .arrows .mark { fill: none; stroke: var(--e3); stroke-width: .07; stroke-opacity: .9; }
   .arrows polygon { stroke-width: .02; stroke-linejoin: round; }
   .arrows polygon.halo { fill: #fff; stroke: #fff; stroke-width: .075; opacity: .92; }

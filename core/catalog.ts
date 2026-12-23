@@ -1,6 +1,6 @@
 /** What can be installed and from where. Only the projects' own official sources. Texts are English keys, translated when sent. */
 import { LICHESS } from '../shared/games/lichess.ts';
-import { FAIRY } from '../shared/games/fairy.ts';
+import { FAIRY, type FairyDef } from '../shared/games/fairy.ts';
 import type { Dialect } from '../shared/games/dialect.ts';
 import type { GameId } from '../shared/games/types.ts';
 import { t, tx, type Key } from '../shared/i18n.ts';
@@ -37,10 +37,13 @@ const auto = (assets: Build['assets']): Build[] => [{ id: 'auto', label: '', ass
 const FAIRY_REPO = 'corzani/Fairy-Stockfish';
 /** Fairy-Stockfish 14.0.1 XQ's xiangqi net (the name is the start of its SHA-256): some 500 Elo in xiangqi. */
 export const XIANGQI_NET = 'xiangqi-83f16c17fe26.nnue';
+/** Janggi's net, from the same release: given as EvalFile to the four janggi rule sets. */
+export const JANGGI_NET = 'janggi-85de3dae670a.nnue';
+const NET_RE = (n: string) => new RegExp(`^${n.replace('.', '\\.')}$`);
 const FAIRY_BUILDS: Build[] = auto({
   'linux-x64': [{ re: /^fairy-stockfish-largeboard_x86-64-bmi2$/, needs: ['avx2', 'bmi2'] }, { re: /^fairy-stockfish-largeboard_x86-64-modern$/, needs: ['popcnt', 'sse4_1'] }, { re: /^fairy-stockfish-largeboard_x86-64$/ }],
   'win32-x64': [{ re: /^fairy-stockfish-largeboard_x86-64-bmi2\.exe$/ }, { re: /^fairy-stockfish-largeboard_x86-64-modern\.exe$/ }, { re: /^fairy-stockfish-largeboard_x86-64\.exe$/ }],
-}).map(b => ({ ...b, beside: [new RegExp(`^${XIANGQI_NET.replace('.', '\\.')}$`)] }));
+}).map(b => ({ ...b, beside: [NET_RE(XIANGQI_NET), NET_RE(JANGGI_NET)] }));
 
 export const ENGINES: CatalogEngine[] = [
   {
@@ -134,8 +137,9 @@ export const ENGINES: CatalogEngine[] = [
     unsupported: { darwin: 'PROJECT_DOES_NOT_PUBLISH_MACOS_VERSION' },
   })),
   // The other Fairy-Stockfish variants: still the same file (the variant's name may differ from the game's).
-  ...FAIRY.map((v): CatalogEngine => ({
-    id: `fairy-${v.id}`, name: 'Fairy-Stockfish', repo: FAIRY_REPO, license: 'GPL-3.0', game: v.id, dialect: { variant: v.variant }, same: 'fairy',
+  ...(FAIRY as readonly FairyDef[]).map((v): CatalogEngine => ({
+    id: `fairy-${v.id}`, name: 'Fairy-Stockfish', repo: FAIRY_REPO, license: 'GPL-3.0', game: v.id as GameId, same: 'fairy',
+    dialect: v.board === 'janggi' ? { variant: v.variant, evalFile: JANGGI_NET } : { variant: v.variant },
     about: 'STOCKFISH_OF_VARIANTS_IT_KNOWS',
     exe: /^fairy-stockfish/,
     builds: FAIRY_BUILDS,

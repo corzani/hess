@@ -5,7 +5,7 @@ import { GAMES, gameDef, isGame, rulesFor, variantGroups, variantOf } from '../s
 import { START } from './support/util.ts';
 
 test('list of games: chess, xiangqi, shogi and draughts, all with their rules', () => {
-  assert.deepEqual(GAMES.filter(g => !g.parent).map(g => g.id), ['chess', 'capablanca', 'makruk', 'xiangqi', 'shogi', 'draughts']);
+  assert.deepEqual(GAMES.filter(g => !g.parent).map(g => g.id), ['chess', 'capablanca', 'makruk', 'xiangqi', 'shogi', 'draughts', 'flipello']);
   assert.deepEqual([gameDef('draughts').size, gameDef('draughts').maia, gameDef('draughts').ffish], [{ files: 10, ranks: 10 }, false, undefined]);
   assert.equal(rulesFor('chess'), chess);
   for (const g of GAMES) assert.equal(rulesFor(g.id).id, g.id);
@@ -71,13 +71,14 @@ test('chess: PGN read and written back, with a starting position; a wrong FEN re
   assert.deepEqual(two.map(x => x.start), [null, START]);
 });
 
-test('variants: chess has Standard, Fischer Random (starting from one of the 960, never the normal one) and the Lichess ones; the other games none', () => {
+test('variants: chess has Standard, Fischer Random (starting from one of the 960, never the normal one) and the Lichess ones; xiangqi and shogi start from their usual game', () => {
   assert.deepEqual(gameDef('chess').variants!.map(v => v.id).slice(0, 2), ['standard', '960']);
   assert.equal(variantOf('chess')!.id, 'standard'); assert.equal(variantOf('chess', 'nope')!.id, 'standard');
   assert.equal(variantOf('chess', 'standard')!.start, undefined, 'standard starts from the usual position');
   const fr = variantOf('chess', '960')!;
   for (let i = 0; i < 50; i++) { const n = chess960Number(fr.start!()); assert.ok(n !== null && n !== 518, String(n)); }
-  for (const g of ['xiangqi', 'shogi', 'draughts'] as const) assert.equal(variantOf(g, '960'), null);
+  for (const g of ['xiangqi', 'shogi'] as const) assert.equal(variantOf(g, '960')?.id, 'standard', 'an unknown variant: the usual game');
+  assert.equal(variantOf('draughts', '960'), null);
 });
 
 test('variant picker: chess variants in three groups, in order; Big chess has only one', () => {

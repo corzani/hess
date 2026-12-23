@@ -4,8 +4,9 @@ import { FAIRY } from '../shared/games/fairy.ts';
 import { oldPiece } from '../src/lib/oldArt.ts';
 
 test('old and Asian chess: every game has a traditional set, with a drawing for each of its pieces in both colours', () => {
-  const old = FAIRY.filter(v => v.family === 'makruk');
-  assert.equal(old.length, 9);
+  // Maldivian chess is played with the usual pieces and their usual moves: no traditional set.
+  const old = FAIRY.filter(v => v.family === 'makruk' && v.id !== 'raazuvaa');
+  assert.equal(old.length, 11);
   for (const v of old) {
     const look = 'look' in v ? v.look : undefined;
     assert.ok(look, `${v.id} has a traditional set`);
@@ -15,9 +16,9 @@ test('old and Asian chess: every game has a traditional set, with a drawing for 
       assert.notEqual(white, black, `${v.id}: ${name} in two colours`);
     }
   }
-  assert.deepEqual(old.filter(v => 'look' in v && v.look === 'thai').map(v => v.id), ['makruk', 'makpong', 'asean', 'aiwok', 'sittuyin']);
+  assert.deepEqual(old.filter(v => 'look' in v && v.look === 'thai').map(v => v.id), ['makruk', 'makpong', 'cambodian', 'karouk', 'asean', 'aiwok', 'sittuyin']);
   // The other games keep the chess pieces.
-  assert.ok(FAIRY.filter(v => v.family !== 'makruk').every(v => !('look' in v)));
+  assert.ok(FAIRY.filter(v => v.family !== 'makruk' || v.id === 'raazuvaa').every(v => !('look' in v)));
   assert.equal(oldPiece('thai', 'QUEEN', true), null);
 });
 

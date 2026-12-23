@@ -58,6 +58,10 @@ export interface Rules {
   canMate?(fen: string, side: Side): boolean;
   /** The position as copied for other programs (shogi uses SFEN); absent = the FEN itself. */
   shareFen?(fen: string): string;
+  /** Games where a wall is placed after the move (duck, amazons): the squares it can go to, after from→to (and promotion). */
+  walls?(fen: string, from: string, to: string, promo?: string): string[];
+  /** The move that passes the turn, where passing is allowed (janggi: the king «moves» onto its own square); null otherwise. */
+  pass?(fen: string): string | null;
   /** The position for the board (chessgroundx), if the game's FEN does not fit as it is (draughts). */
   boardFen?(fen: string): string;
 }

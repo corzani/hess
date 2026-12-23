@@ -37,7 +37,7 @@ export interface FairyDef {
   /** picture on the card */
   icon: string;
   /** the game that lists it among its variants */
-  family: 'chess' | 'capablanca' | 'makruk';
+  family: 'chess' | 'capablanca' | 'makruk' | 'shogi' | 'xiangqi' | 'board';
   /** starting position, as Fairy-Stockfish writes it (checked in the tests) */
   start: string;
   pieces: Pieces;
@@ -51,6 +51,18 @@ export interface FairyDef {
   bare?: boolean;
   /** the traditional set it is drawn with by default (Western pieces on request) */
   look?: 'thai' | 'arab';
+  /** how board and pieces are drawn when not as chess: shogi = wooden grid and wedge pieces with the characters in `kanji` */
+  board?: 'shogi' | 'xiangqi' | 'janggi' | 'minixiangqi' | 'othello';
+  /** xiangqi-style round pieces: chessgroundx role → its character for White (who moves first) and for Black */
+  glyphs?: Record<string, [string, string]>;
+  /** shogi-style pieces: chessgroundx role ("p", promoted "pp") → its character; the king is 玉 for Sente and 王 for Gote */
+  kanji?: Record<string, string>;
+  /** ataxx: a new stone is made by «moving» a stone onto a neighbouring square (a drop for the engine) */
+  clone?: boolean;
+  /** what a wall ("*") looks like: a stone block, a duck, a burnt square */
+  wall?: 'duck' | 'burnt';
+  /** why it ends when the side to move is checkmated, where that is not a plain loss (misère: being mated wins) */
+  mated?: string;
 }
 
 const P = (over: Pieces = {}, drop: string[] = []): Pieces => {
@@ -60,6 +72,22 @@ const P = (over: Pieces = {}, drop: string[] = []): Pieces => {
 };
 const HAND_CHESS = ['p', 'n', 'b', 'r', 'q'];
 const OLD: Pieces = P({ q: ['FERZ', '-q'], b: ['ALFIL', '-b'] });
+const AMAZ: [string, Art] = ['AMAZON', 'q+n'], CHAMP: [string, Art] = ['CHAMPION', '@C'], WIZ: [string, Art] = ['WIZARD', '@W'];
+const CH8 = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR';
+/** Shogi pieces, named and drawn (the chess-like art is used only for names in menus; the board shows the characters). */
+const SHOGI: Pieces = { k: ['KING', 'k'], g: ['GOLD', 'g'], s: ['SILVER', 's'], b: ['BISHOP', 'b'], r: ['ROOK', 'r'], p: ['PAWN', 'p'] };
+const SHOGI_MORE: Pieces = { l: ['LANCE', 'l'], n: ['KNIGHT', 'n'] };
+const pick = (from: Pieces, ...keys: string[]): Pieces => Object.fromEntries(keys.flatMap(k => (from[k] ? [[k, from[k]]] : [])));
+/** Xiangqi pieces: chariot, horse, elephant, advisor, general, cannon, soldier; Red (White) has its own characters. */
+const XQ_PIECES: Pieces = { r: ['CHARIOT', 'r'], n: ['HORSE', 'n'], b: ['ELEPHANT', 'b'], a: ['ADVISOR', 'q'], k: ['GENERAL', 'k'], c: ['CANNON', '@C'], p: ['SOLDIER', 'p'] };
+const XQ_GLYPHS: Record<string, [string, string]> = { r: ['俥', '車'], n: ['傌', '馬'], b: ['相', '象'], a: ['仕', '士'], k: ['帥', '將'], c: ['炮', '砲'], p: ['兵', '卒'] };
+/** Janggi: Cho (blue, moves first) and Han (red); the elephant moves differently, the cannon jumps to move too. */
+const JANGGI = 'rnba1abnr/4k4/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C5C1/4K4/RNBA1ABNR w - - 0 1';
+const JANGGI_PIECES: Pieces = XQ_PIECES;
+const JANGGI_GLYPHS: Record<string, [string, string]> = { r: ['車', '車'], n: ['馬', '馬'], b: ['象', '象'], a: ['士', '士'], k: ['楚', '漢'], c: ['包', '包'], p: ['卒', '兵'] };
+/** Plain stones (Reversi, Ataxx, Clobber…): a white and a black disc. */
+const STONES: Pieces = { p: ['STONE', 'o'] };
+const KANJI: Record<string, string> = { k: '玉', g: '金', s: '銀', ps: '全', b: '角', pb: '馬', r: '飛', pr: '龍', p: '歩', pp: 'と', l: '香', pl: '杏', n: '桂', pn: '圭' };
 
 export const FAIRY = [
   // 8×8 chess with different rules.
@@ -91,6 +119,21 @@ export const FAIRY = [
   { id: 'placement', variant: 'placement', name: 'PLACEMENT', blurb: 'FIRST_PIECES_ARE_PLACED_IN', icon: '↓', family: 'chess', start: '8/pppppppp/8/8/8/8/PPPPPPPP/8[KQRRBBNNkqrrbbnn] w - - 0 1', pieces: CHESS, hand: ['k', 'q', 'r', 'b', 'n'] },
   { id: 'gardner', variant: 'gardner', name: 'GARDNER_MINICHESS', blurb: 'ON_5_5_BOARD_WITH', icon: '▦', family: 'chess', start: 'rnbqk/ppppp/5/PPPPP/RNBQK w - - 0 1', pieces: CHESS },
   { id: 'losalamos', variant: 'losalamos', name: 'Los Alamos', blurb: 'ON_6_6_BOARD_WITHOUT', icon: '▩', family: 'chess', start: 'rnqknr/pppppp/6/6/PPPPPP/RNQKNR w - - 0 1', pieces: P({}, ['b']) },
+  { id: 'duck', variant: 'duck', name: 'DUCK_CHESS', blurb: 'DUCK_BLURB', icon: '⊛', family: 'chess', start: `${CH8} w KQkq - 0 1`, pieces: CHESS, wall: 'duck', why: 'KING_WAS_CAPTURED' },
+  { id: 'atomar', variant: 'atomar', name: 'Atomar', blurb: 'ATOMAR_BLURB', icon: '✹', family: 'chess', start: `${CH8} w KQkq - 0 1`, pieces: CHESS, why: 'KING_WAS_CAPTURED' },
+  { id: 'misere', variant: 'misere', name: 'MISERE', blurb: 'MISERE_BLURB', icon: '♚', family: 'chess', start: `${CH8} w KQkq - 0 1`, pieces: CHESS, mated: 'CHECKMATED_SO_WINS' },
+  { id: 'torpedo', variant: 'torpedo', name: 'Torpedo', blurb: 'TORPEDO_BLURB', icon: '⇈', family: 'chess', start: `${CH8} w KQkq - 0 1`, pieces: CHESS },
+  { id: 'berolina', variant: 'berolina', name: 'Berolina', blurb: 'BEROLINA_BLURB', icon: '⤢', family: 'chess', start: `${CH8} w KQkq - 0 1`, pieces: CHESS },
+  { id: 'pawnsideways', variant: 'pawnsideways', name: 'PAWN_SIDEWAYS', blurb: 'PAWN_SIDEWAYS_BLURB', icon: '⇆', family: 'chess', start: `${CH8} w KQkq - 0 1`, pieces: CHESS },
+  { id: 'pawnback', variant: 'pawnback', name: 'PAWN_BACK', blurb: 'PAWN_BACK_BLURB', icon: '⇅', family: 'chess', start: `${CH8} w KQkq - 0 1`, pieces: CHESS },
+  { id: 'petrified', variant: 'petrified', name: 'PETRIFIED', blurb: 'PETRIFIED_BLURB', icon: '■', family: 'chess', start: `${CH8} w KQkq - 0 1`, pieces: CHESS, why: 'KING_WAS_CAPTURED' },
+  { id: 'legan', variant: 'legan', name: 'Legan', blurb: 'LEGAN_BLURB', icon: '◩', family: 'chess', start: 'knbrp3/bqpp4/npp5/rp1p3P/p3P1PR/5PPN/4PPQB/3PRBNK w - - 0 1', pieces: CHESS },
+  { id: 'georgian', variant: 'georgian', name: 'GEORGIAN', blurb: 'GEORGIAN_BLURB', icon: '♛', family: 'chess', start: 'rnbakbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBAKBNR w - - 0 1', pieces: P({ a: AMAZ }, ['q']) },
+  { id: 'sortofalmost', variant: 'sortofalmost', name: 'SORT_OF_ALMOST', blurb: 'SORT_OF_ALMOST_BLURB', icon: '♜', family: 'chess', start: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBCKBNR w KQkq - 0 1', pieces: P({ c: CHANC }) },
+  { id: 'paradigm', variant: 'paradigm', name: 'Paradigm', blurb: 'PARADIGM_BLURB', icon: '♝', family: 'chess', start: `${CH8} w KQkq - 0 1`, pieces: P({ b: ['BISHOP', 'b+n'] }) },
+  { id: 'perfect', variant: 'perfect', name: 'PERFECT', blurb: 'PERFECT_BLURB', icon: '♛', family: 'chess', start: 'cmqgkbnr/pppppppp/8/8/8/8/PPPPPPPP/CMQGKBNR w KQkq - 0 1', pieces: P({ c: CHANC, m: ARCH, g: AMAZ }) },
+  { id: 'dragon', variant: 'dragon', name: 'DRAGON_CHESS', blurb: 'DRAGON_BLURB', icon: '🜂', family: 'chess', start: `${CH8}[Dd] w KQkq - 0 1`, pieces: P({ d: ['DRAGON', 'b+n'] }), hand: ['d'] },
+  { id: 'spartan', variant: 'spartan', name: 'SPARTAN', blurb: 'SPARTAN_BLURB', icon: '⛉', family: 'chess', start: 'lgkcckwl/hhhhhhhh/8/8/8/8/PPPPPPPP/RNBQKBNR w KQ - 0 1', pieces: P({ g: ['GENERAL', 'r+k'], w: ['WARLORD', 'b+n'], h: ['HOPLITE', 'p'], l: ['LIEUTENANT', '@L'], c: ['CAPTAIN', '@C'] }) },
   // Chess on bigger boards, with compound pieces.
   { id: 'capablanca', variant: 'capablanca', name: 'Capablanca', blurb: 'N10_8_WITH_ARCHBISHOP_BISHOP', icon: '♜', family: 'capablanca', start: 'rnabqkbcnr/pppppppppp/10/10/10/10/PPPPPPPPPP/RNABQKBCNR w KQkq - 0 1', pieces: P({ a: ARCH, c: CHANC }) },
   { id: 'capahouse', variant: 'capahouse', name: 'Capahouse', blurb: 'CAPABLANCA_AND_CRAZYHOUSE_TOGETHER_CAPTURED', icon: '♘', family: 'capablanca', start: 'rnabqkbcnr/pppppppppp/10/10/10/10/PPPPPPPPPP/RNABQKBCNR[] w KQkq - 0 1', pieces: P({ a: ARCH, c: CHANC }), hand: [...HAND_CHESS, 'a', 'c'] },
@@ -104,14 +147,58 @@ export const FAIRY = [
   // Old and Asian chess.
   { id: 'makruk', variant: 'makruk', name: 'Makruk', blurb: 'MAKRUK_BLURB', icon: '♘', family: 'makruk', start: 'rnsmksnr/8/pppppppp/8/8/PPPPPPPP/8/RNSKMSNR w - - 0 1', pieces: MAKRUK, why: 'COUNTING_RULE', look: 'thai' },
   { id: 'makpong', variant: 'makpong', name: 'Makpong', blurb: 'MAKPONG_BLURB', icon: '♚', family: 'makruk', start: 'rnsmksnr/8/pppppppp/8/8/PPPPPPPP/8/RNSKMSNR w - - 0 1', pieces: MAKRUK, why: 'COUNTING_RULE', look: 'thai' },
+  { id: 'cambodian', variant: 'cambodian', name: 'CAMBODIAN', blurb: 'CAMBODIAN_BLURB', icon: '♔', family: 'makruk', start: 'rnsmksnr/8/pppppppp/8/8/PPPPPPPP/8/RNSKMSNR w DEde - 0 1', pieces: MAKRUK, why: 'COUNTING_RULE', look: 'thai' },
+  { id: 'karouk', variant: 'karouk', name: 'Kar Ouk', blurb: 'KAROUK_BLURB', icon: '+1', family: 'makruk', start: 'rnsmksnr/8/pppppppp/8/8/PPPPPPPP/8/RNSKMSNR w DEde - 1+1 0 1', pieces: MAKRUK, why: 'FIRST_CHECK', look: 'thai' },
   { id: 'asean', variant: 'asean', name: 'ASEAN', blurb: 'ASEAN_BLURB', icon: '♗', family: 'makruk', start: 'rnbqkbnr/8/pppppppp/8/8/PPPPPPPP/8/RNBQKBNR w - - 0 1', pieces: P({ q: ['MET', '-q'], b: ['KHON', '-b'] }), look: 'thai' },
   { id: 'aiwok', variant: 'ai-wok', name: 'Ai-wok', blurb: 'AIWOK_BLURB', icon: '♜', family: 'makruk', start: 'rnsaksnr/8/pppppppp/8/8/PPPPPPPP/8/RNSKASNR w - - 0 1', pieces: { ...MAKRUK, a: ['AI_WOK', 'r+n'] }, why: 'COUNTING_RULE', look: 'thai' },
   { id: 'sittuyin', variant: 'sittuyin', name: 'Sittuyin', blurb: 'SITTUYIN_BLURB', icon: '↓', family: 'makruk', start: '8/8/4pppp/pppp4/4PPPP/PPPP4/8/8[KSSFRRNNkssfrrnn] w - - 0 1', pieces: { k: ['KING', 'k'], f: ['GENERAL', '-q'], s: ['ELEPHANT', '-b'], n: ['KNIGHT', 'n'], r: ['ROOK', 'r'], p: ['PAWN', 'p'] }, hand: ['r', 'n', 's', 'f', 'k'], look: 'thai' },
   { id: 'shatranj', variant: 'shatranj', name: 'Shatranj', blurb: 'SHATRANJ_BLURB', icon: '♞', family: 'makruk', start: 'rnbkqbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBKQBNR w - - 0 1', pieces: OLD, why: 'ONLY_KING_IS_LEFT', bare: true, look: 'arab' },
   { id: 'chaturanga', variant: 'chaturanga', name: 'Chaturanga', blurb: 'CHATURANGA_BLURB', icon: '♙', family: 'makruk', start: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w - - 0 1', pieces: OLD, look: 'arab' },
   { id: 'shatar', variant: 'shatar', name: 'Shatar', blurb: 'SHATAR_BLURB', icon: '♖', family: 'makruk', start: 'rnbjkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBJKBNR w - - 0 1', pieces: P({ j: ['BERS', 'r+b'] }, ['q']), look: 'arab' },
+  { id: 'raazuvaa', variant: 'raazuvaa', name: 'MALDIVIAN', blurb: 'MALDIVIAN_BLURB', icon: '♖', family: 'makruk', start: `${CH8} w - - 0 1`, pieces: CHESS },
   { id: 'courier', variant: 'courier', name: 'Courier', blurb: 'COURIER_BLURB', icon: '♝', family: 'makruk', start: 'rnebmk1wbenr/1ppppp1pppp1/6f5/p5p4p/P5P4P/6F5/1PPPPP1PPPP1/RNEBMK1WBENR w - - 0 1', pieces: P({ e: ['ALFIL', '-b'], b: ['COURIER', 'b'], m: ['MAN', '-k'], w: ['WAZIR', '-r'], f: ['FERZ', '-q'] }, ['q']), why: 'ONLY_KING_IS_LEFT', bare: true, look: 'arab' },
+  { id: 'gustav3', variant: 'gustav3', name: 'GUSTAV_III', blurb: 'GUSTAV_III_BLURB', icon: '♛', family: 'capablanca', start: 'arnbqkbnra/*pppppppp*/*8*/*8*/*8*/*8*/*PPPPPPPP*/ARNBQKBNRA w KQkq - 0 1', pieces: P({ a: AMAZ }) },
+  { id: 'wolf', variant: 'wolf', name: 'WOLF_CHESS', blurb: 'WOLF_BLURB', icon: '♞', family: 'capablanca', start: 'qwfrbbnk/pssppssp/1pp2pp1/8/8/8/8/1PP2PP1/PSSPPSSP/KNBBRFWQ w - - 0 1', pieces: P({ w: ['WOLF', 'r+n'], f: ['FOX', 'b+n'], s: ['SERGEANT', '@S'], n: ['NIGHTRIDER', 'n+n'], e: ['ELEPHANT', 'q+n'] }) },
+  { id: 'troitzky', variant: 'troitzky', name: 'Troitzky', blurb: 'TROITZKY_BLURB', icon: '⬣', family: 'capablanca', start: '****qk****/**rnbbnr**/*pppppppp*/*8*/10/10/*8*/*PPPPPPPP*/**RNBBNR**/****QK**** w - - 0 1', pieces: CHESS },
+  { id: 'tencubed', variant: 'tencubed', name: 'Tencubed', blurb: 'TENCUBED_BLURB', icon: '▦', family: 'capablanca', start: '2cwamwc2/1rnbqkbnr1/pppppppppp/10/10/10/10/PPPPPPPPPP/1RNBQKBNR1/2CWAMWC2 w - - 0 1', pieces: P({ a: ARCH, m: CHANC, c: CHAMP, w: WIZ }) },
+  { id: 'opulent', variant: 'opulent', name: 'Opulent', blurb: 'OPULENT_BLURB', icon: '♕', family: 'capablanca', start: 'rw6wr/clbnqknbla/pppppppppp/10/10/10/10/PPPPPPPPPP/CLBNQKNBLA/RW6WR w - - 0 1', pieces: P({ a: ARCH, c: CHANC, n: ['KNIGHT', 'n'], w: WIZ, l: ['LION', '@L'] }) },
+  { id: 'omicron', variant: 'omicron', name: 'Omicron', blurb: 'OMICRON_BLURB', icon: 'Ο', family: 'capablanca', start: 'w**********w/*crnbqkbnrc*/*pppppppppp*/*10*/*10*/*10*/*10*/*PPPPPPPPPP*/*CRNBQKBNRC*/W**********W w KQkq - 0 1', pieces: P({ c: CHAMP, w: WIZ }) },
   { id: 'shako', variant: 'shako', name: 'Shako', blurb: 'N10_10_WITH_XIANGQI_CANNON', icon: '炮', family: 'capablanca', start: 'c8c/ernbqkbnre/pppppppppp/10/10/10/10/PPPPPPPPPP/ERNBQKBNRE/C8C w KQkq - 0 1', pieces: P({ c: ['CANNON', '@C'], e: ['ELEPHANT', '@E'] }) },
+  // The shogi family: drawn as shogi, Sente («white») moves first.
+  { id: 'minishogi', variant: 'minishogi', name: 'Minishogi', blurb: 'MINISHOGI_BLURB', icon: '歩', family: 'shogi', start: 'rbsgk/4p/5/P4/KGSBR[] w - - 0 1', pieces: SHOGI, hand: ['p', 's', 'g', 'b', 'r'], board: 'shogi', kanji: KANJI },
+  { id: 'kyotoshogi', variant: 'kyotoshogi', name: 'KYOTO_SHOGI', blurb: 'KYOTO_SHOGI_BLURB', icon: '京', family: 'shogi', start: 'p+nks+l/5/5/5/+LSK+NP[] w - - 0 1', pieces: { ...SHOGI, ...pick(SHOGI_MORE, 'l', 'n') }, hand: ['p', 'l', 'n', 's', 'g', 'b', 'r'], board: 'shogi', kanji: { ...KANJI, pp: '飛', ps: '角', pn: '金', pl: '金' } },
+  { id: 'micro', variant: 'micro', name: 'MICRO_SHOGI', blurb: 'MICRO_SHOGI_BLURB', icon: '微', family: 'shogi', start: 'kb+r+l/p3/4/3P/+L+RBK[] w - - 0 1', pieces: { ...SHOGI, ...pick(SHOGI_MORE, 'l', 'n') }, hand: ['p', 'l', 'n', 's', 'g', 'b', 'r'], board: 'shogi', kanji: { ...KANJI, pp: '桂', pl: '銀', pb: '金', pr: '金' } },
+  { id: 'dobutsu', variant: 'dobutsu', name: 'DOBUTSU', blurb: 'DOBUTSU_BLURB', icon: '獅', family: 'shogi', start: 'gle/1c1/1C1/ELG[] w - - 0 1', pieces: { l: ['LION', 'k'], g: ['GIRAFFE', 'r'], e: ['ELEPHANT', 'b'], c: ['CHICK', 'p'], h: ['HEN', 'g'] }, hand: ['c', 'e', 'g'], board: 'shogi', kanji: { l: '獅', g: '麒', e: '象', c: '雛', pc: '鶏', h: '鶏' }, why: 'LION_CAUGHT_OR_HOME' },
+  { id: 'gorogoro', variant: 'gorogoro', name: 'GOROGORO', blurb: 'GOROGORO_BLURB', icon: '銀', family: 'shogi', start: 'sgkgs/5/1ppp1/1PPP1/5/SGKGS[] w - - 0 1', pieces: SHOGI, hand: ['p', 's', 'g'], board: 'shogi', kanji: KANJI },
+  { id: 'judkins', variant: 'judkins', name: 'JUDKINS_SHOGI', blurb: 'JUDKINS_SHOGI_BLURB', icon: '桂', family: 'shogi', start: 'rbnsgk/5p/6/6/P5/KGSNBR[] w - - 0 1', pieces: { ...SHOGI, ...pick(SHOGI_MORE, 'n') }, hand: ['p', 'n', 's', 'g', 'b', 'r'], board: 'shogi', kanji: KANJI },
+  { id: 'euroshogi', variant: 'euroshogi', name: 'EuroShogi', blurb: 'EUROSHOGI_BLURB', icon: '桂', family: 'shogi', start: '1nbgkgn1/1r4b1/pppppppp/8/8/PPPPPPPP/1B4R1/1NGKGBN1[] w - - 0 1', pieces: { ...SHOGI, ...pick(SHOGI_MORE, 'n') }, hand: ['p', 'n', 'g', 'b', 'r'], board: 'shogi', kanji: KANJI },
+  { id: 'torishogi', variant: 'torishogi', name: 'TORI_SHOGI', blurb: 'TORI_SHOGI_BLURB', icon: '鵬', family: 'shogi', start: 'rpckcpl/3f3/sssssss/2s1S2/SSSSSSS/3F3/LPCKCPR[] w - - 0 1', pieces: { k: ['PHOENIX', 'k'], s: ['SWALLOW', 'p'], f: ['FALCON', 'q'], c: ['CRANE', 'b'], l: ['LEFT_QUAIL', 'r'], r: ['RIGHT_QUAIL', 'r'], p: ['PHEASANT', 'n'], g: ['GOOSE', 'g'], e: ['EAGLE', 'q'] }, hand: ['s', 'p', 'c', 'l', 'r', 'f'], board: 'shogi', kanji: { k: '鵬', s: '燕', ps: '鴈', g: '鴈', f: '鷹', pf: '鵰', e: '鵰', c: '鶴', l: '鶉', r: '鶉', p: '雉' } },
+  { id: 'yarishogi', variant: 'yarishogi', name: 'YARI_SHOGI', blurb: 'YARI_SHOGI_BLURB', icon: '槍', family: 'shogi', start: 'rnnkbbr/7/ppppppp/7/7/7/PPPPPPP/7/RBBKNNR[] w - - 0 1', pieces: { k: ['KING', 'k'], p: ['PAWN', 'p'], l: ['ROOK', 'r'], n: ['YARI_KNIGHT', 'n'], b: ['YARI_BISHOP', 'b'], r: ['YARI_ROOK', 'r'], g: ['YARI_GOLD', 'g'], s: ['YARI_SILVER', 's'] }, hand: ['p', 'n', 'b', 'r', 'l', 's', 'g'], board: 'shogi', kanji: { k: '玉', p: '歩', pp: '銀', s: '銀', l: '飛', n: '桂', pn: '金', b: '角', pb: '金', g: '金', r: '車', pr: '飛' } },
+  { id: 'okisakishogi', variant: 'okisakishogi', name: 'OKISAKI_SHOGI', blurb: 'OKISAKI_SHOGI_BLURB', icon: '后', family: 'shogi', start: 'lnsgkqgsnl/1r6b1/pppppppppp/10/10/10/10/PPPPPPPPPP/1B6R1/LNSGQKGSNL[] w - - 0 1', pieces: { ...SHOGI, l: ['LANCE', 'l'], n: ['KNIGHT', 'n'], q: ['QUEEN', 'q'] }, hand: ['p', 'l', 'n', 's', 'g', 'b', 'r', 'q'], board: 'shogi', kanji: { ...KANJI, l: '香', pl: '杏', n: '馬', pn: '圭', q: '后' } },
+  { id: 'checkshogi', variant: 'checkshogi', name: 'CHECK_SHOGI', blurb: 'CHECK_SHOGI_BLURB', icon: '王', family: 'shogi', start: 'lnsgkgsnl/1r5b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL[] w - - 1+1 0 1', pieces: { ...SHOGI, ...pick(SHOGI_MORE, 'l', 'n') }, hand: ['p', 'l', 'n', 's', 'g', 'b', 'r'], board: 'shogi', kanji: KANJI, why: 'FIRST_CHECK' },
+  { id: 'shoshogi', variant: 'shoshogi', name: 'SHO_SHOGI', blurb: 'SHO_SHOGI_BLURB', icon: '酔', family: 'shogi', start: 'lnsgkgsnl/1r2e2b1/ppppppppp/9/9/9/PPPPPPPPP/1B2E2R1/LNSGKGSNL w - - 0 1', pieces: { ...SHOGI, ...pick(SHOGI_MORE, 'l', 'n'), e: ['DRUNK_ELEPHANT', 'b'] }, board: 'shogi', kanji: { ...KANJI, e: '酔', pe: '太' }, why: 'KING_WAS_CAPTURED' },
+  // The xiangqi family: pieces on the points, as in xiangqi.
+  { id: 'janggi', variant: 'janggi', name: 'Janggi', blurb: 'JANGGI_BLURB', icon: '漢', family: 'xiangqi', start: JANGGI, pieces: JANGGI_PIECES, board: 'janggi', glyphs: JANGGI_GLYPHS },
+  { id: 'janggimodern', variant: 'janggimodern', name: 'JANGGI_MODERN', blurb: 'JANGGI_MODERN_BLURB', icon: '楚', family: 'xiangqi', start: JANGGI, pieces: JANGGI_PIECES, board: 'janggi', glyphs: JANGGI_GLYPHS },
+  { id: 'janggitraditional', variant: 'janggitraditional', name: 'JANGGI_TRADITIONAL', blurb: 'JANGGI_TRADITIONAL_BLURB', icon: '將', family: 'xiangqi', start: JANGGI, pieces: JANGGI_PIECES, board: 'janggi', glyphs: JANGGI_GLYPHS },
+  { id: 'janggicasual', variant: 'janggicasual', name: 'JANGGI_CASUAL', blurb: 'JANGGI_CASUAL_BLURB', icon: '兵', family: 'xiangqi', start: JANGGI, pieces: JANGGI_PIECES, board: 'janggi', glyphs: JANGGI_GLYPHS },
+  { id: 'manchu', variant: 'manchu', name: 'MANCHU', blurb: 'MANCHU_BLURB', icon: '旗', family: 'xiangqi', start: 'rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/9/9/M1BAKAB2 w - - 0 1', pieces: { ...XQ_PIECES, m: ['BANNER', 'q'] }, board: 'xiangqi', glyphs: { ...XQ_GLYPHS, m: ['旗', '旗'] } },
+  { id: 'minixiangqi', variant: 'minixiangqi', name: 'MINIXIANGQI', blurb: 'MINIXIANGQI_BLURB', icon: '帥', family: 'xiangqi', start: 'rcnkncr/p1ppp1p/7/7/7/P1PPP1P/RCNKNCR w - - 0 1', pieces: XQ_PIECES, board: 'minixiangqi', glyphs: XQ_GLYPHS },
+  // Other board games Fairy-Stockfish plays: stones, walls and races.
+  { id: 'flipello', variant: 'flipello', name: 'Flipello', blurb: 'FLIPELLO_BLURB', icon: '◐', family: 'board', start: `8/8/8/3pP3/3Pp3/8/8/8[${'P'.repeat(60)}${'p'.repeat(60)}] w - - 0 1`, pieces: STONES, hand: ['p'], board: 'othello', why: 'MORE_STONES' },
+  { id: 'flipello10', variant: 'flipello10', name: 'FLIPELLO_10', blurb: 'FLIPELLO_10_BLURB', icon: '◑', family: 'board', start: `10/10/10/10/4pP4/4Pp4/10/10/10/10[${'P'.repeat(96)}${'p'.repeat(96)}] w - - 0 1`, pieces: STONES, hand: ['p'], board: 'othello', why: 'MORE_STONES' },
+  { id: 'flipersi', variant: 'flipersi', name: 'Flipersi', blurb: 'FLIPERSI_BLURB', icon: '◒', family: 'board', start: `8/8/8/8/8/8/8/8[${'P'.repeat(32)}${'p'.repeat(32)}] w - - 0 1`, pieces: STONES, hand: ['p'], board: 'othello', why: 'MORE_STONES' },
+  { id: 'ataxx', variant: 'ataxx', name: 'Ataxx', blurb: 'ATAXX_BLURB', icon: '⬢', family: 'board', start: 'P5p/7/7/7/7/7/p5P w - - 0 1', pieces: STONES, clone: true, why: 'MORE_STONES' },
+  { id: 'amazons', variant: 'amazons', name: 'AMAZONS', blurb: 'AMAZONS_BLURB', icon: '♛', family: 'board', start: '3q2q3/10/10/q8q/10/10/Q8Q/10/10/3Q2Q3 w - - 0 1', pieces: { q: ['QUEEN', 'q'] }, wall: 'burnt', why: 'LAST_MOVE_WINS' },
+  { id: 'breakthrough', variant: 'breakthrough', name: 'Breakthrough', blurb: 'BREAKTHROUGH_BLURB', icon: '⇧', family: 'board', start: 'pppppppp/pppppppp/8/8/8/8/PPPPPPPP/PPPPPPPP w - - 0 1', pieces: { p: ['PAWN', 'p'] }, why: 'REACHED_GOAL' },
+  { id: 'clobber', variant: 'clobber', name: 'Clobber', blurb: 'CLOBBER_BLURB', icon: '●', family: 'board', start: 'PpPpP/pPpPp/PpPpP/pPpPp/PpPpP/pPpPp w - - 0 1', pieces: STONES, why: 'LAST_MOVE_WINS' },
+  { id: 'clobber10', variant: 'clobber10', name: 'CLOBBER_10', blurb: 'CLOBBER_10_BLURB', icon: '○', family: 'board', start: 'PpPpPpPpPp/pPpPpPpPpP/PpPpPpPpPp/pPpPpPpPpP/PpPpPpPpPp/pPpPpPpPpP/PpPpPpPpPp/pPpPpPpPpP/PpPpPpPpPp/pPpPpPpPpP w - - 0 1', pieces: STONES, why: 'LAST_MOVE_WINS' },
+  { id: 'isolation', variant: 'isolation', name: 'ISOLATION', blurb: 'ISOLATION_BLURB', icon: '⊡', family: 'board', start: '3p2/6/6/6/6/6/6/2P3 w - - 0 1', pieces: STONES, wall: 'burnt', why: 'LAST_MOVE_WINS' },
+  { id: 'isolation7x7', variant: 'isolation7x7', name: 'ISOLATION_7', blurb: 'ISOLATION_7_BLURB', icon: '⊞', family: 'board', start: '3p3/7/7/7/7/7/3P3 w - - 0 1', pieces: STONES, wall: 'burnt', why: 'LAST_MOVE_WINS' },
+  { id: 'snailtrail', variant: 'snailtrail', name: 'Snailtrail', blurb: 'SNAILTRAIL_BLURB', icon: '∿', family: 'board', start: '6p/7/7/7/7/7/P6 w - - 0 1', pieces: STONES, wall: 'burnt', why: 'LAST_MOVE_WINS' },
+  { id: 'joust', variant: 'joust', name: 'JOUST', blurb: 'JOUST_BLURB', icon: '♘', family: 'board', start: '8/8/8/4n3/3N4/8/8/8 w - - 0 1', pieces: { n: ['KNIGHT', 'n'] }, wall: 'burnt', why: 'LAST_MOVE_WINS' },
+  { id: 'jesonmor', variant: 'jesonmor', name: 'Jeson Mor', blurb: 'JESONMOR_BLURB', icon: '♞', family: 'board', start: 'nnnnnnnnn/9/9/9/9/9/9/9/NNNNNNNNN w - - 0 1', pieces: { n: ['KNIGHT', 'n'] }, why: 'REACHED_GOAL' },
+  { id: 'foxandhounds', variant: 'fox-and-hounds', name: 'FOX_AND_HOUNDS', blurb: 'FOX_AND_HOUNDS_BLURB', icon: '⋏', family: 'board', start: '1h1h1h1h/8/8/8/8/8/8/4F3 w - - 0 1', pieces: { f: ['FOX', 'n'], h: ['HOUND', 'p'] }, why: 'REACHED_GOAL' },
 ] as const satisfies readonly FairyDef[];
 
 export type FairyId = (typeof FAIRY)[number]['id'];
@@ -119,15 +206,16 @@ export const isFairy = (id: string): id is FairyId => FAIRY.some(v => v.id === i
 export const fairyDef = (id: FairyId): FairyDef => FAIRY.find(v => v.id === id)!;
 
 const SQ = '[a-l](?:10|[1-9])';
-/** "e2e4", "b7b8q", "e1g1h" (with a piece coming in), "N@e4" (piece dropped from the hand), "b2b1+" */
-const MOVE = new RegExp(`^(?:(${SQ})|([A-Z])@)(${SQ})([a-z+-]?)$`);
+/** "e2e4", "b7b8q", "e1g1h" (with a piece coming in), "N@e4" (piece dropped from the hand), "b2b1+",
+ *  "e2e4,e4e5" (then a wall placed: the duck moves to e5; an amazon's arrow; a square removed) */
+const MOVE = new RegExp(`^(?:(${SQ})|([A-Z])@)(${SQ})([a-z+-]?)(?:,(${SQ})(${SQ}))?$`);
 const turnOf = (fen: string): Side => (field(fen, 1) === 'b' ? 'black' : 'white');
 const legal = (b: Board) => (b.legalMoves() || '').split(' ').filter(Boolean);
 const boardPart = (fen: string) => field(fen, 0).replace(/\[.*$/, '');
 
 export function sizeOf(start: string) {
   const ranks = boardPart(start).split('/');
-  const files = field(boardPart(start), 0, '/').replace(/\d+/g, n => '.'.repeat(Number(n))).replace(/[+~*]/g, '').length;
+  const files = field(boardPart(start), 0, '/').replace(/\d+/g, n => '.'.repeat(Number(n))).replace(/[+~]/g, '').length;
   return { files, ranks: ranks.length };
 }
 
@@ -156,6 +244,34 @@ function flip(fen: string) {
   return f.join(' ');
 }
 
+/** The squares around one, on the board. */
+function neighbours(sq: string): string[] {
+  const f = sq.charCodeAt(0) - 97, r = Number(sq.slice(1)), out: string[] = [];
+  for (let df = -1; df <= 1; df++) for (let dr = -1; dr <= 1; dr++) if ((df || dr) && f + df >= 0 && r + dr >= 1) out.push(String.fromCharCode(97 + f + df) + (r + dr));
+  return out;
+}
+/** The pieces of the side to move on the squares around `sq` (ataxx: the stones that can grow onto it). */
+function ownNeighbours(fen: string, sq: string): string[] {
+  const rows = boardPart(fen).split('/'), white = turnOf(fen) === 'white';
+  const at = (s: string) => {
+    const row = rows[rows.length - Number(s.slice(1))];
+    if (!row) return '';
+    let col = 0;
+    for (const m of row.matchAll(/(\d+)|([+~]?)([a-zA-Z*])~?/g)) {
+      if (m[1]) col += Number(m[1]);
+      else { if (col === s.charCodeAt(0) - 97) return m[3] ?? ''; col++; }
+    }
+    return '';
+  };
+  return neighbours(sq).filter(s => { const p = at(s); return /[a-z]/i.test(p) && (p === p.toUpperCase()) === white; });
+}
+/** Ataxx: "g1f1" (a step to a neighbour) is the drop "P@f1". */
+function cloneOf(legalMoves: string[], uci: string): string | null {
+  const x = MOVE.exec(uci);
+  if (!x?.[1] || !x[3] || !neighbours(x[1]).includes(x[3])) return null;
+  return legalMoves.find(m => m.endsWith('@' + x[3])) ?? null;
+}
+
 export function fairyRules(def: FairyDef): Rules {
   const V = def.variant, size = sizeOf(def.start);
   function valid(text: string): string {
@@ -174,7 +290,7 @@ export function fairyRules(def: FairyDef): Rules {
       const counted = /^(0\+\d+|\d+\+0)$/.test(b.fen().split(' ').find(x => x.includes('+') && !x.includes('/')) ?? '');
       if (counted || !withBoard(V, flip(b.fen()), x => legal(x).length)) return { winner, why: def.why ?? 'END_BY_VARIANTS_RULES' };
       if (def.bare && winner && bareKing(b.fen(), winner === 'white' ? 'black' : 'white')) return { winner, why: 'ONLY_KING_IS_LEFT' };
-      if (b.isCheck()) return { winner, why: 'CHECKMATE' };
+      if (b.isCheck()) return { winner, why: def.mated ?? 'CHECKMATE' };
       return { winner, why: winner === null ? 'STALEMATE' : def.stuck ?? (winner === turn ? 'NO_LEGAL_MOVE_SIDE_TO' : 'NO_LEGAL_MOVE_SIDE_TO_MOVE') };
     }
     if (winner === null && b.isInsufficientMaterial()) return { winner, why: 'INSUFFICIENT_MATERIAL_TO_WIN' };
@@ -190,20 +306,32 @@ export function fairyRules(def: FairyDef): Rules {
       const f = fen.split(' '), full = Number(f.at(-1)) || 1;
       return (full - 1) * 2 + (f[1] === 'b' ? 1 : 0);
     },
-    play(fen, uci) {
-      if (!MOVE.test(uci)) return null;
+    play(fen, uci0) {
+      if (!MOVE.test(uci0)) return null;
       return withBoard(V, fen, b => {
-        if (!legal(b).includes(uci)) return null;
+        const all = legal(b);
+        // Ataxx: a step onto a neighbouring square is a new stone dropped there ("g1f1" → "P@f1").
+        const uci = all.includes(uci0) ? uci0 : def.clone ? cloneOf(all, uci0) : null;
+        if (!uci) return null;
         const san = b.sanMove(uci);
         b.push(uci);
         return { uci, san, fen: b.fen() };
       });
     },
+    pass: fen => withBoard(V, fen, legal).find(m => { const [, sq, , to, x] = MOVE.exec(m) ?? []; return sq !== undefined && sq === to && !x; }) ?? null,
     dests(fen) {
-      const out = new Map<string, string[]>();
-      for (const m of withBoard(V, fen, legal)) {
-        const [, sq, drop, to] = MOVE.exec(m) ?? [];
+      const out = new Map<string, string[]>(), all = withBoard(V, fen, legal);
+      // Ataxx: the new stone is placed by moving a stone one square: each stone gets its empty neighbours as destinations.
+      if (def.clone) for (const m of all) {
+        const to = /^[A-Z]@(.+)$/.exec(m)?.[1];
         if (!to) continue;
+        for (const from of ownNeighbours(fen, to)) { const list = out.get(from) ?? []; if (!list.includes(to)) list.push(to); out.set(from, list); }
+      }
+      for (const m of all) {
+        if (def.clone && m.includes('@')) continue;
+        const [, sq, drop, to] = MOVE.exec(m) ?? [];
+        // A piece «moving» onto its own square passes the turn: a button, not a move on the board.
+        if (!to || sq === to) continue;
         const from = sq ?? `${drop}@`, list = out.get(from) ?? [];
         if (!list.includes(to)) list.push(to);
         out.set(from, list);
@@ -213,9 +341,15 @@ export function fairyRules(def: FairyDef): Rules {
     /** The choices when arriving on `to`: promotion piece or piece coming in (Seirawan); '' = none. */
     promotions(fen, from, to) {
       const all = withBoard(V, fen, legal).filter(m => m.startsWith(from + to) && MOVE.exec(m)?.[3] === to);
-      // First the pieces, then '' (none), if allowed.
-      const extra = all.map(m => m.slice((from + to).length)).sort((a, b) => Number(!a) - Number(!b));
+      // First the pieces, then '' (none), if allowed; the wall placed after the move does not count here.
+      const extra = [...new Set(all.map(m => (MOVE.exec(m)?.[4] ?? '')))].sort((a, b) => Number(!a) - Number(!b));
       return extra.some(Boolean) ? extra : [];
+    },
+    walls(fen, from, to, promo = '') {
+      return withBoard(V, fen, legal).flatMap(m => {
+        const x = MOVE.exec(m);
+        return x && x[1] === from && x[3] === to && (x[4] ?? '') === promo && x[6] ? [x[6]] : [];
+      });
     },
     squares(uci) { const [, from, , to] = MOVE.exec(uci) ?? []; return to ? [from ?? to, to] : null; },
     isCheck: fen => withBoard(V, fen, b => b.isCheck()),

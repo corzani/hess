@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { ENGINES } from '../core/catalog.ts';
+import { ENGINES, JANGGI_NET } from '../core/catalog.ts';
 import { Manager } from '../core/manager.ts';
 import { Registry, type Entry, type NewEntry } from '../core/registry.ts';
 import { openSession } from '../core/session.ts';
@@ -28,7 +28,8 @@ test('Fairy-Stockfish variants: start as ffish writes it, size, named pieces, fi
     for (const c of new Set(d.start.split(' ')[0].toLowerCase().replace(/[^a-z]/g, ''))) assert.ok(fairyDef(d.id).pieces[c], `${d.id}: piece ${c} missing`);
     const dests = r.dests(d.start);
     assert.ok(dests.size, `${d.id}: no move`);
-    const [from, [to]] = [...dests][0], uci = from.endsWith('@') ? from + to : from + to + (r.promotions(d.start, from, to)[0] ?? '');
+    const [from, [to]] = [...dests][0], promo = r.promotions(d.start, from, to)[0] ?? '', wall = r.walls?.(d.start, from, to, promo)[0];
+    const plain = from.endsWith('@') ? from + to : from + to + promo, uci = wall ? `${plain},${to}${wall}` : plain;
     const step = r.play(d.start, uci);
     assert.ok(step && step.san, `${d.id}: ${uci}`);
     assert.equal(r.turn(step.fen), 'black');
@@ -36,12 +37,13 @@ test('Fairy-Stockfish variants: start as ffish writes it, size, named pieces, fi
     const pgn = r.writeGame({ headers: new Map(), start: d.start, moves: [{ san: step.san, children: [] }] });
     assert.ok(pgn.includes(`[Variant "${d.variant}"]`) && !pgn.includes('[FEN'), pgn);
     const back = r.readGames(pgn)[0];
-    assert.deepEqual([back.start, r.fromSan(d.start, back.moves[0].san)], [d.start, uci], d.id);
+    // Ataxx: the step onto a neighbour is the drop the engine knows.
+    assert.deepEqual([back.start, r.fromSan(d.start, back.moves[0].san)], [d.start, step.uci], d.id);
   }
 });
 
 test('choice at startup: the 8×8 variants under chess, the big ones under «Big chess» with Capablanca first, the old ones under «Old and Asian chess» with makruk first', () => {
-  assert.deepEqual(TOP_GAMES.map(g => g.card?.name ?? g.name), ['CHESS', 'BIG_CHESS', 'OLD_CHESS', 'Xiangqi', 'Shogi', 'DRAUGHTS']);
+  assert.deepEqual(TOP_GAMES.map(g => g.card?.name ?? g.name), ['CHESS', 'BIG_CHESS', 'OLD_CHESS', 'Xiangqi', 'Shogi', 'DRAUGHTS', 'BOARD_GAMES']);
   const old = gameDef('makruk');
   assert.deepEqual(old.variants!.map(v => v.game ?? v.id), FAIRY.filter(v => v.family === 'makruk').map(v => v.id));
   assert.equal(old.variants![0].game, undefined, 'makruk is the game itself');
@@ -52,7 +54,10 @@ test('choice at startup: the 8×8 variants under chess, the big ones under «Big
   assert.equal(big.variants![0].game, undefined, 'Capablanca is the game itself');
   assert.equal(variantOf('capablanca')!.id, 'capablanca');
   for (const v of FAIRY.filter(x => x.family === 'chess')) assert.ok(gameDef('chess').variants!.some(x => x.game === v.id), v.id);
-  for (const v of FAIRY.filter(x => x.id !== 'capablanca' && x.id !== 'makruk')) assert.equal(gameDef(v.id).parent, v.family);
+  for (const v of FAIRY.filter(x => x.id !== 'capablanca' && x.id !== 'makruk' && x.id !== 'flipello')) assert.equal(gameDef(v.id).parent, v.family === 'board' ? 'flipello' : v.family);
+  // «Other board games» opens with flipello, the others among its variants.
+  assert.deepEqual(gameDef('flipello').variants!.map(v => v.game ?? v.id), FAIRY.filter(v => v.family === 'board').map(v => v.id));
+  assert.equal(gameDef('flipello').parent, undefined);
   assert.deepEqual([gameDef('grand').size, gameDef('gardner').size, gameDef('chancellor').size], [{ files: 10, ranks: 10 }, { files: 5, ranks: 5 }, { files: 9, ranks: 9 }]);
   assert.deepEqual(gameDef('seirawan').hands, ['h', 'e']);
 });
@@ -99,7 +104,7 @@ test('game end: five-check, extinction, three kings, losers, armageddon', () => 
 });
 
 test('engines: Fairy-Stockfish gets the variant by its name, analyses, threatens and plays Capablanca too', async () => {
-  for (const v of FAIRY) assert.deepEqual(((c => [c.game, c.dialect, c.same]))(ENGINES.find(e => e.id === `fairy-${v.id}`)!), [v.id, { variant: v.variant }, 'fairy']);
+  for (const v of FAIRY) assert.deepEqual(((c => [c.game, c.dialect?.variant, c.same]))(ENGINES.find(e => e.id === `fairy-${v.id}`)!), [v.id, v.variant, 'fairy']);
   const log = join(tmp(), 'l'), sl = join(tmp(), 's'), reg = new Registry(tmp()), got: ServerMsg[] = [];
   const fz: NewEntry = { ...fake('fz', 'Fairy-Stockfish 14', '--variants', '--log', log), game: 'capablanca', dialect: { variant: 'capablanca' } };
   for (const e of [fz, fake('sf', 'Stockfish 19', '--log', sl)]) reg.put(e);
@@ -151,4 +156,64 @@ test('old and Asian chess: makruk promotes on the sixth rank by itself, sittuyin
   assert.deepEqual(rulesFor('shatranj').ending('4k3/P7/8/8/8/8/8/4K3 w - - 0 1'), { winner: 'white', why: 'ONLY_KING_IS_LEFT' });
   // Courier: 12 files, its own pieces.
   assert.ok(rulesFor('courier').play(fairyDef('courier').start, 'b2b3'));
+});
+
+test('more chess variants: misère, Kar Ouk, petrified walls, Cambodian first moves, walls on the bigger boards', () => {
+  // Misère: being checkmated wins (fool's mate: White is mated and wins).
+  assert.deepEqual(rulesFor('misere').ending(after('misere', fairyDef('misere').start, 'f2f3', 'e7e5', 'g2g4', 'd8h4')), { winner: 'white', why: 'CHECKMATED_SO_WINS' });
+  // Kar Ouk: the first check wins.
+  assert.deepEqual(rulesFor('karouk').ending(after('karouk', '4k3/8/8/8/8/8/8/R3K3 w - - 1+1 0 1', 'a1a8')), { winner: 'white', why: 'FIRST_CHECK' });
+  // Petrified: the knight that captures on e5 turns to stone, a wall that nobody can enter.
+  const pe = after('petrified', fairyDef('petrified').start, 'g1f3', 'e7e5', 'f3e5');
+  assert.equal(pe.split(' ')[0], 'rnbqkbnr/pppp1ppp/8/4*3/8/8/PPPPPPPP/RNBQKB1R');
+  assert.ok(![...rulesFor('petrified').dests(pe).values()].some(t => t.includes('e5')), 'nobody moves onto the stone');
+  // Cambodian: the king's first move may be a knight's leap, the queen's a two-square step.
+  const cam = rulesFor('cambodian').dests(fairyDef('cambodian').start);
+  assert.ok(cam.get('d1')?.includes('b2') && cam.get('e1')?.includes('e3') === false && cam.get('e1')?.includes('d2'), JSON.stringify([...cam]));
+  // Walls count as squares: the boards keep their size.
+  assert.deepEqual(['gustav3', 'omicron', 'troitzky', 'wolf'].map(id => gameDef(id as FairyId).size), [{ files: 10, ranks: 8 }, { files: 12, ranks: 10 }, { files: 10, ranks: 10 }, { files: 8, ranks: 10 }]);
+  // Dragon chess: the dragon in hand goes only onto an empty square of your first rank.
+  const dr = after('dragon', fairyDef('dragon').start, 'g1f3', 'g8f6');
+  assert.deepEqual(rulesFor('dragon').dests(dr).get('D@'), ['g1']);
+});
+
+test('the xiangqi family under Xiangqi, the shogi family under Shogi; janggi passes with a button and gets its net', () => {
+  assert.deepEqual(gameDef('xiangqi').variants!.map(v => v.game ?? v.id), ['standard', 'janggi', 'janggimodern', 'janggitraditional', 'janggicasual', 'manchu', 'minixiangqi']);
+  assert.deepEqual(gameDef('shogi').variants!.map(v => v.game ?? v.id)[0], 'standard');
+  assert.ok(FAIRY.filter(v => v.family === 'shogi').every(v => gameDef(v.id).parent === 'shogi' && gameDef(v.id).sides.white === 'Sente'));
+  const j = rulesFor('janggi'), s = fairyDef('janggi').start;
+  assert.deepEqual(gameDef('janggi').sides, { white: 'CHO', black: 'HAN' });
+  assert.equal(j.pass?.(s), 'e2e2', 'the general «moves» onto its own square');
+  assert.ok(!j.dests(s).get('e2')?.includes('e2'), 'not a move on the board');
+  assert.equal(j.turn(after('janggi', s, 'e2e2')), 'black');
+  assert.equal(rulesFor('nocastle').pass?.(fairyDef('nocastle').start), null, 'no passing in chess');
+  for (const v of FAIRY) {
+    const d = ENGINES.find(e => e.id === `fairy-${v.id}`)!.dialect;
+    assert.deepEqual(d, v.id.startsWith('janggi') ? { variant: v.variant, evalFile: JANGGI_NET } : { variant: v.variant }, v.id);
+  }
+});
+
+test('walls and stones: the duck and the arrow are placed after the move, ataxx grows by stepping, reversi passes and counts', () => {
+  const duck = rulesFor('duck'), d0 = fairyDef('duck').start;
+  // After e2-e4 the duck can go on any empty square: the board asks where.
+  assert.equal(duck.walls?.(d0, 'e2', 'e4').length, 32);
+  assert.deepEqual(duck.dests(d0).get('e2'), ['e3', 'e4'], 'the board moves the piece first');
+  assert.equal(after('duck', d0, 'e2e4,e4e5').split(' ')[0], 'rnbqkbnr/pppppppp/8/4*3/4P3/8/PPPP1PPP/RNBQKBNR');
+  assert.equal(duck.play(d0, 'e2e4'), null, 'not without the duck');
+  assert.deepEqual(duck.squares('e2e4,e4e5'), ['e2', 'e4']);
+  // Snailtrail: the wall can only go where the piece was: no question.
+  assert.deepEqual(rulesFor('snailtrail').walls?.(fairyDef('snailtrail').start, 'a1', 'b1'), ['a1']);
+  assert.ok(rulesFor('amazons').walls?.(fairyDef('amazons').start, 'd1', 'd5').includes('d1'), 'the arrow may go back where the queen was');
+  // Ataxx: a step onto a neighbour is a new stone (a drop for the engine), a jump of two moves the stone.
+  const ax = rulesFor('ataxx'), a0 = fairyDef('ataxx').start;
+  assert.deepEqual(ax.dests(a0).get('g1')?.sort(), ['e1', 'e2', 'e3', 'f1', 'f2', 'f3', 'g2', 'g3']);
+  assert.deepEqual([ax.play(a0, 'g1f2')?.uci, ax.play(a0, 'g1e1')?.uci], ['P@f2', 'g1e1']);
+  assert.equal(after('ataxx', a0, 'g1f2').split(' ')[0], 'P5p/7/7/7/7/5P1/p5P', 'the stone stays on g1');
+  // Reversi: no place to put a stone, so the side passes (a button); a full board is counted.
+  const fl = 'pppppppp/pppppppp/pppppppp/pppppppp/pppppppp/pppppppp/pppppppp/PPPPPPP1[Pp] w - - 0 1';
+  assert.equal(rulesFor('flipello').pass?.(fl), 'a1a1');
+  assert.deepEqual(rulesFor('flipello').ending('pppppppp/pppppppp/pppppppp/pppppppp/pppppppp/pppppppp/pppppppp/PPPPPPPp[Pp] w - - 0 1'), { winner: 'black', why: 'MORE_STONES' });
+  // Breakthrough: the first pawn on the far side wins; Clobber: whoever cannot move has lost.
+  assert.deepEqual(rulesFor('breakthrough').ending(after('breakthrough', '8/P7/8/8/8/8/p7/8 w - - 0 1', 'a7a8')), { winner: 'white', why: 'REACHED_GOAL' });
+  assert.deepEqual(rulesFor('clobber').ending(after('clobber', '5/5/5/5/5/Pp3 w - - 0 1', 'a1b1')), { winner: 'white', why: 'LAST_MOVE_WINS' });
 });

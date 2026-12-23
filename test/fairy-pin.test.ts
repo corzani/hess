@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { ENGINES, XIANGQI_NET, pickAssets, type Release } from '../core/catalog.ts';
+import { ENGINES, JANGGI_NET, XIANGQI_NET, pickAssets, type Release } from '../core/catalog.ts';
 import TESTED from '../core/tested.json' with { type: 'json' };
 import { FFISH_FILES } from '../scripts/ffish-files.ts';
 
@@ -24,11 +24,11 @@ test('the rules in the page (ffish) and the Fairy-Stockfish the app installs com
     assert.ok(a, `${name} pinned with the engine`);
     assert.equal(sha(readFileSync(new URL(`../vendor/ffish-es6/${name}`, import.meta.url))), a.digest, `${name} is the release's`);
   }
-  // Every system gets its engine and the xiangqi net from that release.
+  // Every system gets its engine and the xiangqi and janggi nets from that release.
   for (const b of c.builds) for (const key of Object.keys(b.assets)) {
     const [platform = '', arch = ''] = key.split('-');
     const p = pickAssets(b, [r], { platform, arch, flags: null });
     assert.ok(p && p.assets.length, key);
-    assert.deepEqual(p.beside.map(x => x.name), [XIANGQI_NET], key);
+    assert.deepEqual(p.beside.map(x => x.name), [XIANGQI_NET, JANGGI_NET], key);
   }
 });
