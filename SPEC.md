@@ -7,6 +7,8 @@ Update this file when a decision changes.
 
 - The app is called **Hess** (December 2026; before, «Analysis Board»): title, window, packages and program (`hess`). The data folder (`~/.config/chess-gui`) and the saved keys keep their names, so nothing is lost.
 
+- **Icon** (December 2026, chosen by the user): five pieces scattered on a square with black slanted lines, each from a different game: the Thai king of makruk (large), a xiangqi chariot with its character in red, a chess knight, a shogi rook and a draughts piece. Black and white with the xiangqi red, smooth vector shapes; the characters are paths, so it needs no font. The browser tab has a simpler version (few shapes, the same colours). Before: a cream H with a gold checkered bar.
+
 A chess analysis GUI better than the existing ones, built by looking at what engines (Stockfish and the others) really write and at what people analysing need.
 
 ## Language

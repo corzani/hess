@@ -23,5 +23,9 @@ test('the icon: every file the packages use exists, PNGs at their stated size, d
       assert.deepEqual([w, h], m ? [Number(m[1]), Number(m[2])] : [512, 512], f);
     } else assert.ok(b.length > 1000, f);
   }
-  assert.match(read('src-tauri/icons/icon.svg'), /<svg[^>]+viewBox="0 0 1024 1024"/);
+  const svg = read('src-tauri/icons/icon.svg');
+  assert.match(svg, /<svg[^>]+viewBox="0 0 1024 1024"/);
+  // The characters of the xiangqi and shogi pieces are paths: the icon looks the same without CJK fonts.
+  assert.doesNotMatch(svg, /<text/);
+  assert.doesNotMatch(read('index.html'), /<link rel="icon"[^>]*<text/);
 });
