@@ -153,7 +153,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: hess-Linux, path: app }
       - run: install -m 755 app/hess packaging/flatpak/hess
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends flatpak flatpak-builder dbus
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends flatpak flatpak-builder ostree dbus
       - uses: actions/cache@v4
         with:
           path: ~/.local/share/flatpak
@@ -171,6 +171,21 @@ jobs:
           dbus-run-session -- sh -c "flatpak install --user -y --noninteractive hess.flatpak && flatpak run --command=sh io.github.corzani.Hess -c 'ldd /app/bin/hess'" | tee ldd.txt
           ! grep 'not found' ldd.txt
           grep -q libwebkit2gtk-4.1 ldd.txt
+      # The archive for GitHub Pages, as the release makes it, but signed with a throwaway key: Flatpak must accept it
+      # with that key, install from it, and refuse it with another one.
+      - name: The Flatpak archive for GitHub Pages works
+        run: |
+          export GNUPGHOME=$(mktemp -d) FLATPAK_USER_DIR=$(mktemp -d)
+          gpg --batch --quiet --pinentry-mode loopback --passphrase '' --quick-gen-key 'Throwaway' rsa2048 sign never
+          gpg --export > test.gpg && cp test.gpg packaging/flatpak/hess-repo.gpg
+          scripts/flatpak-pages.sh hess.flatpak pages "$(gpg --list-keys --with-colons | awk -F: '/^fpr/{print $10; exit}')"
+          git checkout packaging/flatpak/hess-repo.gpg
+          test -s pages/hess.flatpakrepo && test -s pages/io.github.corzani.Hess.flatpakref && test -s pages/index.html
+          dbus-run-session -- sh -ec '
+            flatpak remote-add --user --gpg-import=test.gpg hess "file://$PWD/pages/repo"
+            flatpak install --user -y --noninteractive --no-deps hess io.github.corzani.Hess
+            flatpak info --user io.github.corzani.Hess | grep -q "Origin: hess"
+            ! flatpak remote-add --user --gpg-import=packaging/flatpak/hess-repo.gpg wrong "file://$PWD/pages/repo"'
       - uses: actions/upload-artifact@v4
         with: { name: hess-Flatpak, path: hess.flatpak, if-no-files-found: error }
 
@@ -181,6 +196,8 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+    outputs:
+      pages: ${{ steps.flatpakrepo.outputs.built }}
     env:
       VERSION: ${{ needs.plan.outputs.version }}
     steps:
@@ -198,6 +215,24 @@ jobs:
           git push origin HEAD:refs/heads/release "v$VERSION"
       - uses: actions/download-artifact@v4
         with: { path: out, pattern: hess-*, merge-multiple: true }
+      # The Flatpak archive on GitHub Pages, signed with the key in the FLATPAK_GPG_KEY secret (public half in
+      # packaging/flatpak/hess-repo.gpg); the release gets the bundle made from it, which updates from the archive.
+      - name: The Flatpak archive for GitHub Pages
+        id: flatpakrepo
+        env: { FLATPAK_GPG_KEY: '${{ secrets.FLATPAK_GPG_KEY }}' }
+        run: |
+          if [ -z "$FLATPAK_GPG_KEY" ]; then echo "::warning::no FLATPAK_GPG_KEY secret: no Flatpak archive, the bundle does not update by itself"; exit 0; fi
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends flatpak ostree
+          export GNUPGHOME=$(mktemp -d)
+          printf '%s\n' "$FLATPAK_GPG_KEY" | gpg --batch --quiet --import
+          key=$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr/{print $10; exit}')
+          [ "$key" = "$(gpg --show-keys --with-colons packaging/flatpak/hess-repo.gpg | awk -F: '/^fpr/{print $10; exit}')" ]
+          scripts/flatpak-pages.sh out/hess.flatpak pages "$key"
+          mv pages/Hess.flatpak out/hess.flatpak
+          echo "built=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.flatpakrepo.outputs.built == 'true'
+        with: { path: pages }
       - name: Publish the release with the packages
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
@@ -206,3 +241,18 @@ jobs:
           # The list goes through -print0, in case a package name has spaces.
           find out -type f -print0 | xargs -0 gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --generate-notes \
             --title "v$VERSION" "hess_${VERSION}_linux_x86_64.tar.gz"
+
+  pages:
+    name: Flatpak archive on GitHub Pages
+    needs: release
+    if: needs.release.outputs.pages == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4
