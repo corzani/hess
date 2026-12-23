@@ -1,0 +1,14 @@
+# Where the tests on the real app run, here and on GitHub alike: the same WebKit, compositor, fonts and Node,
+# pinned (images by digest, Ubuntu packages from the archive's snapshot of one day), so what the tests measure
+# (sizes, layout) does not change with the machine. A new version: change the digests or the date.
+FROM docker.io/library/node:24-bookworm-slim@sha256:1e2a191da7ef812346099744c3eabe9206ad21fdde53e9c2f5d2eaa76aeb60e0 AS node
+FROM docker.io/library/ubuntu:24.04@sha256:2cdbdced2e493da98397988c0b9d4da21e8d4e4294a9bda51ee17d2df95e246a
+ARG SNAPSHOT=20261220T000000Z
+# The certificates first, from the normal archive: the snapshot is served over https only. They draw nothing.
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
+ && apt-get update --snapshot "$SNAPSHOT" \
+ && apt-get install -y --no-install-recommends --snapshot "$SNAPSHOT" \
+      libwebkit2gtk-4.1-0 webkit2gtk-driver mutter dbus fontconfig fonts-noto-core fonts-noto-cjk \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+ENV LANG=C.UTF-8 XDG_RUNTIME_DIR=/tmp/xdg

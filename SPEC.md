@@ -101,7 +101,7 @@ A chess analysis GUI better than the existing ones, built by looking at what eng
 
 ## Tests
 
-- Automated tests for everything: `npm test` (logic, engines, server, installation), `npm run test:e2e` (the real Tauri window, driven with WebKitWebDriver in an invisible compositor), `scripts/build.sh cargo test` (Rust).
+- Automated tests for everything: `npm test` (logic, engines, server, installation), `npm run test:e2e` (the real Tauri window, driven with WebKitWebDriver in an invisible compositor; always inside the same pinned container, here and on GitHub, so results do not depend on the machine: December 2026, the user's decision after a layout test passed here and failed on GitHub because of different fonts), `scripts/build.sh cargo test` (Rust).
 - Tests **do not go online** (downloads from a local server, no GitHub), use a deterministic fake engine (`test/support/fake-uci.mjs`) or the local Stockfish, and show no windows.
 - Never touch the real data in `~/.config/chess-gui` during tests.
 
