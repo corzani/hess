@@ -42,7 +42,7 @@ export const maias = (dir: string, elos: number[], ...flags: string[]): NewEntry
 });
 /** The same, as a single executable file (Linux and macOS only). */
 export const script = (name = 'Stockfish 19', ...flags: string[]) =>
-  `#!/bin/sh\nexec "${process.execPath}" "${FAKE}" --name "${name}" ${flags.map(f => `"${f}"`).join(' ')}\n`;
+  `#!/bin/sh\nexec "${process.execPath}" "${FAKE}" --name "${name}" --dir "$(dirname "$0")" ${flags.map(f => `"${f}"`).join(' ')}\n`;
 export function writeExe(file: string, text: string) { writeFileSync(file, text); chmodSync(file, 0o755); return file; }
 
 /** Waits until f gives a truthy value (a promise too: its result is awaited). */

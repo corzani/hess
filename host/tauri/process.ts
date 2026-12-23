@@ -1,6 +1,6 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 
-import { fromEngine, toEngine, type Dialect, type Talk } from '../../shared/games/dialect.ts';
+import { dialectOptions, fromEngine, toEngine, type Dialect, type Talk } from '../../shared/games/dialect.ts';
 import { fromRust } from './sys.ts';
 import { t } from '../../shared/i18n.ts';
 import { field } from '../../shared/fp.ts';
@@ -69,7 +69,7 @@ export class UciProcess {
   }
   async init() {
     await this.request('uci', l => l.trim() === 'uciok', 30_000);
-    if (this.dialect?.variant) this.setOption('UCI_Variant', this.dialect.variant);
+    for (const [k, v] of dialectOptions(this.dialect)) this.setOption(k, v);
   }
   ready() { return this.request('isready', l => l.trim() === 'readyok', 180_000); }
   /** Rust sends "quit" and, if it is still alive after half a second, kills it. */

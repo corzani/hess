@@ -1,0 +1,10 @@
+{
+  "name": "ffish-es6",
+  "version": "0.0.0-hess",
+  "description": "ffish.js, the rules of Fairy-Stockfish, built from the same commit as the engine Hess installs",
+  "type": "module",
+  "main": "ffish.js",
+  "types": "ffish.d.ts",
+  "license": "GPL-3.0",
+  "repository": { "type": "git", "url": "git+https://github.com/corzani/Fairy-Stockfish.git#hess" }
+}

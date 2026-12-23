@@ -6,7 +6,11 @@ import type { GameId } from '../shared/games/types.ts';
 import { t, tx, type Key } from '../shared/i18n.ts';
 export interface CpuTarget { platform: string; arch: string; /** null = unknown (Windows, macOS): try and test */ flags: Set<string> | null }
 interface Variant { re: RegExp; needs?: string[] }
-export interface Build { id: string; label: Key | ''; /** "linux-x64" → variants, from the fastest to the most compatible */ assets: Record<string, Variant[]> }
+export interface Build {
+  id: string; label: Key | ''; /** "linux-x64" → variants, from the fastest to the most compatible */ assets: Record<string, Variant[]>;
+  /** files of the same release put beside the executable (nets); a release without them is not suitable */
+  beside?: RegExp[];
+}
 export interface CatalogEngine {
   id: string; name: string; about: Key; repo: string; license: string;
   /** uses external nets: it does not play alone */
@@ -28,10 +32,15 @@ export const siblings = (c: CatalogEngine) => ENGINES.filter(x => (x.same ?? x.i
 
 const A512 = ['avx512f', 'avx512bw', 'avx512vl', 'avx512dq'];
 const auto = (assets: Build['assets']): Build[] => [{ id: 'auto', label: '', assets }];
-const FAIRY_BUILDS = auto({
+/** Fairy-Stockfish built by the app's project from the same code as the rules in the page (ffish.js), so the two
+ *  always agree (see https://github.com/corzani/Fairy-Stockfish/tree/hess): engine and ffish come from one release. */
+const FAIRY_REPO = 'corzani/Fairy-Stockfish';
+/** Fairy-Stockfish 14.0.1 XQ's xiangqi net (the name is the start of its SHA-256): some 500 Elo in xiangqi. */
+export const XIANGQI_NET = 'xiangqi-83f16c17fe26.nnue';
+const FAIRY_BUILDS: Build[] = auto({
   'linux-x64': [{ re: /^fairy-stockfish-largeboard_x86-64-bmi2$/, needs: ['avx2', 'bmi2'] }, { re: /^fairy-stockfish-largeboard_x86-64-modern$/, needs: ['popcnt', 'sse4_1'] }, { re: /^fairy-stockfish-largeboard_x86-64$/ }],
   'win32-x64': [{ re: /^fairy-stockfish-largeboard_x86-64-bmi2\.exe$/ }, { re: /^fairy-stockfish-largeboard_x86-64-modern\.exe$/ }, { re: /^fairy-stockfish-largeboard_x86-64\.exe$/ }],
-});
+}).map(b => ({ ...b, beside: [new RegExp(`^${XIANGQI_NET.replace('.', '\\.')}$`)] }));
 
 export const ENGINES: CatalogEngine[] = [
   {
@@ -102,7 +111,7 @@ export const ENGINES: CatalogEngine[] = [
     builds: auto(Object.fromEntries(['linux-x64', 'win32-x64', 'darwin-x64', 'darwin-arm64'].map(k => [k, [{ re: /^Pikafish\.[\d-]+\.7z$/ }]]))),
   },
   {
-    id: 'fairy', name: 'Fairy-Stockfish', repo: 'fairy-stockfish/Fairy-Stockfish', license: 'GPL-3.0', game: 'xiangqi', dialect: { variant: 'xiangqi' },
+    id: 'fairy', name: 'Fairy-Stockfish', repo: FAIRY_REPO, license: 'GPL-3.0', game: 'xiangqi', dialect: { variant: 'xiangqi', evalFile: XIANGQI_NET },
     about: 'STOCKFISH_FOR_MANY_VARIANTS_SECOND',
     exe: /^fairy-stockfish/,
     builds: FAIRY_BUILDS,
@@ -110,7 +119,7 @@ export const ENGINES: CatalogEngine[] = [
   },
   {
     // The same program as the xiangqi entry: the same file, started with UCI_Variant shogi.
-    id: 'fairy-shogi', name: 'Fairy-Stockfish', repo: 'fairy-stockfish/Fairy-Stockfish', license: 'GPL-3.0', game: 'shogi', dialect: { variant: 'shogi' }, same: 'fairy',
+    id: 'fairy-shogi', name: 'Fairy-Stockfish', repo: FAIRY_REPO, license: 'GPL-3.0', game: 'shogi', dialect: { variant: 'shogi' }, same: 'fairy',
     about: 'IT_PLAYS_SHOGI_TOO_WITH',
     exe: /^fairy-stockfish/,
     builds: FAIRY_BUILDS,
@@ -118,7 +127,7 @@ export const ENGINES: CatalogEngine[] = [
   },
   // The Lichess chess variants: always the same file, with UCI_Variant equal to the game's name.
   ...LICHESS.map((v): CatalogEngine => ({
-    id: `fairy-${v}`, name: 'Fairy-Stockfish', repo: 'fairy-stockfish/Fairy-Stockfish', license: 'GPL-3.0', game: v, dialect: { variant: v }, same: 'fairy',
+    id: `fairy-${v}`, name: 'Fairy-Stockfish', repo: FAIRY_REPO, license: 'GPL-3.0', game: v, dialect: { variant: v }, same: 'fairy',
     about: 'STOCKFISH_OF_VARIANTS_IT_KNOWS',
     exe: /^fairy-stockfish/,
     builds: FAIRY_BUILDS,
@@ -126,7 +135,7 @@ export const ENGINES: CatalogEngine[] = [
   })),
   // The other Fairy-Stockfish variants: still the same file (the variant's name may differ from the game's).
   ...FAIRY.map((v): CatalogEngine => ({
-    id: `fairy-${v.id}`, name: 'Fairy-Stockfish', repo: 'fairy-stockfish/Fairy-Stockfish', license: 'GPL-3.0', game: v.id, dialect: { variant: v.variant }, same: 'fairy',
+    id: `fairy-${v.id}`, name: 'Fairy-Stockfish', repo: FAIRY_REPO, license: 'GPL-3.0', game: v.id, dialect: { variant: v.variant }, same: 'fairy',
     about: 'STOCKFISH_OF_VARIANTS_IT_KNOWS',
     exe: /^fairy-stockfish/,
     builds: FAIRY_BUILDS,
@@ -168,13 +177,15 @@ export const cleanVersion = (tag: string) => {
   return m ? m.replace(/_/g, '.').replace(/(\.[a-z]+)+$/i, '') : tag;
 };
 
-/** Most recent stable release with at least one suitable file, and the files in order of preference. */
-export function pickAssets(build: Build, releases: Release[], t: CpuTarget): { tag: string; assets: Asset[] } | null {
-  const variants = (build.assets[platformKey(t)] ?? []).filter(v => !v.needs || !t.flags || v.needs.every(f => t.flags!.has(f)));
+/** Most recent stable release with at least one suitable file, and the files in order of preference;
+ *  beside: the files that go next to the executable, all of them, or the release is not suitable. */
+export function pickAssets(build: Build, releases: Release[], t: CpuTarget): { tag: string; assets: Asset[]; beside: Asset[] } | null {
+  const variants = (build.assets[platformKey(t)] ?? []).filter(v => !v.needs || !t.flags || v.needs.every(f => t.flags?.has(f)));
   for (const r of releases) {
     if (r.draft || r.prerelease) continue;
     const assets = variants.flatMap(v => r.assets.filter(a => v.re.test(a.name)).slice(0, 1));
-    if (assets.length) return { tag: r.tag_name, assets };
+    const beside = (build.beside ?? []).flatMap(re => r.assets.filter(a => re.test(a.name)).slice(0, 1));
+    if (assets.length && beside.length === (build.beside ?? []).length) return { tag: r.tag_name, assets, beside };
   }
   return null;
 }

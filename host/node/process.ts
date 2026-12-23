@@ -3,7 +3,7 @@ import { field } from '../../shared/fp.ts';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { dirname } from 'node:path';
 import { createInterface } from 'node:readline';
-import { fromEngine, toEngine, type Dialect, type Talk } from '../../shared/games/dialect.ts';
+import { dialectOptions, fromEngine, toEngine, type Dialect, type Talk } from '../../shared/games/dialect.ts';
 
 const live = new Set<UciProcess>();
 /** Closes every engine and waits until they have really exited (at most ~1 s). */
@@ -71,7 +71,7 @@ export class UciProcess {
 
   async init() {
     await this.request('uci', l => l.trim() === 'uciok', 30_000);
-    if (this.dialect?.variant) this.setOption('UCI_Variant', this.dialect.variant);
+    for (const [k, v] of dialectOptions(this.dialect)) this.setOption(k, v);
   }
   ready() { return this.request('isready', l => l.trim() === 'readyok', 180_000); }
 

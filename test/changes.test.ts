@@ -4,6 +4,7 @@ import { ENGINES, parseReleases, siblings } from '../core/catalog.ts';
 import { adopted, configured, homeOf, removed, reset, reusable, shared, tbFileDone, tbRemoved, tbSetDone, undeclined, unusedHome, withSettings } from '../core/changes.ts';
 import { freeSlot, parseData, withEntry, type Data, type Disk, type Entry } from '../core/registry.ts';
 import type { OptionDef } from '../shared/types.ts';
+import { dialectOptions } from '../shared/games/dialect.ts';
 
 const DIR = '/data';
 const disk = (missing: string[] = []): Disk => ({ dir: DIR, available: e => !missing.includes(e.path) });
@@ -121,6 +122,18 @@ test('engines.json read back: the right shape is taken, anything else refused wh
   for (const bad of ['{', '[]', '{"engines": {}}', '{"engines": [{"id": 1, "path": "x"}]}', '{"threads": 0, "engines": []}',
     JSON.stringify({ engines: [{ ...maia, options: {} }] }), JSON.stringify({ engines: [{ ...fairy, args: [1] }] }), '{"engines": [], "declined": "x"}'])
     assert.equal(parseData(bad, defaults).ok, false, bad);
+});
+test('engines.json read back: the net beside an engine is a bare file name, never a path', () => {
+  const defaults = base([]), withDialect = (dialect: unknown) => JSON.stringify({ engines: [{ ...fairy, dialect }] });
+  for (const d of [{ variant: 'xiangqi', evalFile: 'xiangqi-83f16c17fe26.nnue' }, { variant: 'shogi' }, { ranksFromZero: true }, { usi: true }, { hub: true }])
+    assert.ok(parseData(withDialect(d), defaults).ok, JSON.stringify(d));
+  for (const d of [{ evalFile: '/etc/passwd' }, { evalFile: '../x.nnue' }, { evalFile: 'a\\b.nnue' }, { evalFile: '..' }, { evalFile: 3 }, { variant: 1 }, { usi: 'yes' }, 'xiangqi', []])
+    assert.equal(parseData(withDialect(d), defaults).ok, false, JSON.stringify(d));
+});
+test('dialect: UCI_Variant first, then the net', () => {
+  assert.deepEqual(dialectOptions({ variant: 'xiangqi', evalFile: 'xiangqi-83f16c17fe26.nnue' }), [['UCI_Variant', 'xiangqi'], ['EvalFile', 'xiangqi-83f16c17fe26.nnue']]);
+  assert.deepEqual(dialectOptions({ variant: 'shogi' }), [['UCI_Variant', 'shogi']]);
+  assert.deepEqual([dialectOptions(undefined), dialectOptions({ usi: true })], [[], []]);
 });
 
 test('GitHub releases: only published ones, only the fields used, odd entries left out', () => {
