@@ -35,6 +35,8 @@ const auto = (assets: Build['assets']): Build[] => [{ id: 'auto', label: '', ass
 /** Fairy-Stockfish built by the app's project from the same code as the rules in the page (ffish.js), so the two
  *  always agree (see https://github.com/corzani/Fairy-Stockfish/tree/hess): engine and ffish come from one release. */
 const FAIRY_REPO = 'corzani/Fairy-Stockfish';
+/** Engines published by the app's own project: kept at the version tested with the app, without asking (see changes.ts stale). */
+export const ours = (c: CatalogEngine) => c.repo === FAIRY_REPO;
 /** Fairy-Stockfish 14.0.1 XQ's xiangqi net (the name is the start of its SHA-256): some 500 Elo in xiangqi. */
 export const XIANGQI_NET = 'xiangqi-83f16c17fe26.nnue';
 /** Janggi's net, from the same release: given as EvalFile to the four janggi rule sets. */

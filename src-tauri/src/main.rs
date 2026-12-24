@@ -6,6 +6,7 @@ mod cage;
 mod engines;
 mod files;
 mod net;
+mod update;
 
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -169,6 +170,7 @@ fn main() {
         }));
     }
     b.plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(engines::Shared::default())
         .manage(net::Cancels::default())
         .setup(move |app| {
@@ -179,7 +181,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             files::boot, files::write_text, files::set_aside, files::exists, files::make_dir, files::move_file, files::remove, files::unpack, files::make_executable, files::check_net,
-            net::get_json, net::download, net::cancel_download, engines::engine_start, engines::engine_write, engines::engine_stop, pick_engine, save_export, open_url, fullscreen, close, close_now, window_do
+            net::get_json, net::download, update::update_install, net::cancel_download, engines::engine_start, engines::engine_write, engines::engine_stop, pick_engine, save_export, open_url, fullscreen, close, close_now, window_do
         ])
         .build(tauri::generate_context!())
         .expect("startup failed")

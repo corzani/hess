@@ -455,6 +455,22 @@ test('duck chess: the move, then the duck on a highlighted square; janggi passes
   assert.equal(await p.locator('cg-board piece._-piece').count(), 36);
 });
 
+test('duck chess with Fairy-Stockfish: its lines (a move, then where the duck goes) are shown, with arrows', opt, async t => {
+  const duck = { ...fake('fairy-duck', 'Fairy-Stockfish 231226 LB', '--variants'), source: 'fairy-duck', game: 'duck' as const, dialect: { variant: 'duck' } };
+  const { p } = await launch(t, { engines: [duck], game: 'chess', variant: 'duck' });
+  await p.locator('.engine ol > li').first().waitFor();
+  assert.match(await p.locator('.engine ol > li').first().innerText(), /,/, 'the duck is part of the move');
+  assert.ok(await p.locator('.arrows polygon').count() >= 1, 'arrows drawn');
+  // And where the duck goes: a ring on its square, for the move of the arrow.
+  const best = await p.locator('.arrows polygon[data-move]').first().getAttribute('data-move');
+  assert.match(best ?? '', /,/);
+  assert.equal(await p.locator(`.arrows circle.wallmark[data-wall-of="${best}"]`).count(), 1, 'a ring where the duck goes');
+  // Arrow and ring go in pairs: the same line number on both.
+  assert.equal(await p.locator(`.arrows text[data-tag-of="${best}"]`).evaluate(e => e.textContent), '1');
+  assert.match(await p.locator('.arrows text[data-tags-of]').first().evaluate(e => e.textContent) ?? '', /\b1\b/);
+  assert.equal(await p.locator('main [role=alert]').count(), 0);
+});
+
 test('language: English by default, Italian chosen on the start page stays, and old Italian storage keys are carried over', opt, async t => {
   const one = await launch(t, { engines: [fake('sf')], game: false });
   await one.p.getByText('What are you playing?').waitFor();

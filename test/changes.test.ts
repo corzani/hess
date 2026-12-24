@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ENGINES, JANGGI_NET, parseReleases, siblings } from '../core/catalog.ts';
-import { adopted, configured, homeOf, removed, reset, reusable, shared, tbFileDone, tbRemoved, tbSetDone, undeclined, unusedHome, withSettings } from '../core/changes.ts';
+import { adopted, configured, homeOf, removed, reset, reusable, shared, stale, tbFileDone, tbRemoved, tbSetDone, undeclined, unusedHome, withSettings } from '../core/changes.ts';
 import { freeSlot, parseData, withEntry, type Data, type Disk, type Entry } from '../core/registry.ts';
 import type { OptionDef } from '../shared/types.ts';
 import { dialectOptions } from '../shared/games/dialect.ts';
@@ -154,4 +154,21 @@ test('a game added at startup on a file already installed gets its net only if t
   const jg = (nets: string[]) => shared(base, disk([], nets)).data.engines.find(e => e.id === 'fairy-janggi')?.dialect;
   assert.deepEqual(jg([]), { variant: 'janggi' }, 'an older install without the janggi net: the engine still starts');
   assert.deepEqual(jg([JANGGI_NET]), { variant: 'janggi', evalFile: JANGGI_NET });
+});
+
+test('stale: our Fairy-Stockfish older than the tested one is updated at startup, once per file; the others are left alone', () => {
+  const owned = (e: Entry) => e.path.startsWith('engines/');
+  const tested = (c: { id: string }) => (c.id.startsWith('fairy') ? '2026-12-04' : '19');
+  const shogi: Entry = { ...fairy, id: 'fairy-shogi', slot: 3, game: 'shogi', dialect: { variant: 'shogi' } };
+  const sf: Entry = { id: 'stockfish', name: 'Stockfish 18', path: 'engines/sf-18-a/sf', slot: 1, source: 'stockfish', version: '18' };
+  // Stockfish is not ours: it stays at 18 until the user updates it.
+  assert.deepEqual(stale(frozen(base([sf, fairy, shogi])), owned, tested), [{ id: 'fairy', build: 'main' }]);
+  // Only the shogi entry left: it updates the file for all.
+  assert.deepEqual(stale(frozen(base([shogi])), owned, tested), [{ id: 'fairy-shogi', build: 'main' }]);
+  // Already tested, a newer one tried by the user, a file from disk, a missing file, an unknown tested version: nothing.
+  assert.deepEqual(stale(base([{ ...fairy, version: '2026-12-04' }]), owned, tested), []);
+  assert.deepEqual(stale(base([{ ...fairy, version: '2027-01-10' }]), owned, tested), []);
+  assert.deepEqual(stale(base([{ ...fairy, path: '/opt/fsf' }]), owned, tested), []);
+  assert.deepEqual(stale(base([fairy]), () => false, tested), []);
+  assert.deepEqual(stale(base([fairy]), owned, () => undefined), []);
 });

@@ -74,3 +74,14 @@ test('UCI options: names with spaces, combos, empty ones, and those reserved to 
   assert.equal(cleanOption(elo, 'abc'), null);
   assert.equal(cleanOption(parseOption('option name SyzygyPath type string default ')!, 'x\nquit'), null);
 });
+test('duck chess and the Amazons: a move with its wall ("e2e4,e4d6") is a move, in lines and as bestmove', () => {
+  const i = parseInfo('info depth 10 seldepth 11 multipv 1 score cp 60 nodes 388332 nps 258199 time 1504 pv e2e4,e4d6 e7e5,e5c3');
+  assert.deepEqual(i?.pv, ['e2e4,e4d6', 'e7e5,e5c3']);
+  const tr = new Tracker(false);
+  assert.ok(i && tr.feed(i));
+  tr.finish('e2e4,e4d6');
+  assert.equal(tr.snapshot().lines[0]?.pv[0], 'e2e4,e4d6');
+  assert.equal(tr.snapshot().bestmove, 'e2e4,e4d6');
+  // Not a move: a comma with nothing, or two walls.
+  assert.deepEqual(parseInfo('info depth 1 score cp 0 pv e2e4, e2e4,e4d6,d6d5')?.pv, []);
+});

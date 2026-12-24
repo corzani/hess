@@ -1,8 +1,8 @@
 import type { Snapshot } from '../../shared/types.ts';
 import { winPctFor } from '../../shared/score.ts';
 
-/** width in squares (1 = one square); color = engine number, or "threat" */
-export interface Arrow { uci: string; color: number | 'threat'; width: number }
+/** width in squares (1 = one square); color = engine number, or "threat"; tag = the line's number in its engine's box (1 = best) */
+export interface Arrow { uci: string; color: number | 'threat'; width: number; tag?: number }
 
 /** The lead engine has one arrow per line: the thinner, the more the move costs (over 10 points it is not drawn). The others always have theirs. */
 export function engineArrows(lead: { slot: number; snap?: Snapshot | undefined } | undefined, others: { slot: number; move?: string | undefined }[], white: boolean): Arrow[] {
@@ -10,19 +10,31 @@ export function engineArrows(lead: { slot: number; snap?: Snapshot | undefined }
   if (lead && head) for (const l of lines) {
     const d = winPctFor(head.score, white) - winPctFor(l.score, white);
     if (l !== head && d > 10) continue;
-    out.push({ uci: l.pv[0], color: lead.slot, width: l === head ? .2 : Math.max(.08, .14 - d * .006) });
+    out.push({ uci: l.pv[0], color: lead.slot, width: l === head ? .2 : Math.max(.08, .14 - d * .006), tag: l.mp });
   }
-  for (const { slot, move } of others) if (move) out.push({ uci: move, color: slot, width: .14 });
+  for (const { slot, move } of others) if (move) out.push({ uci: move, color: slot, width: .14, tag: 1 });
   return out;
 }
 
 type P = [number, number];
-/** head must be drawn after all arrows: so no tail crosses a tip */
-export interface Drawn extends Arrow { points: P[]; head: P[] }
+/** head must be drawn after all arrows: so no tail crosses a tip; tail = where the arrow starts */
+export interface Drawn extends Arrow { points: P[]; head: P[]; tail: P }
 interface Seg { a: Arrow; from: P; dir: P; len: number; shift: number; width: number; lane: boolean }
 
 /** Arrows are drawn thinner than the widths asked (a white halo around them makes up for it). */
 const GAP = .05, MAX = .82, SLIM = .62;
+/** Where a move puts its wall, if it has one ("e2e4,e4d6": the duck goes to d6; the Amazons' arrow, the burnt square). */
+export const wallOf = (uci: string): string | null => /,[a-z]\d+([a-z]\d+)$/.exec(uci)?.[1] ?? null;
+/** Where the walls go (duck chess…): one entry per square, with a ring for each arrow that puts its wall there (one inside the other)
+ *  and the tags of those arrows, so a ring and its arrow read as a pair. */
+export function wallRings(drawn: Drawn[]): { sq: string; rings: { a: Drawn; r: number }[]; tags: string }[] {
+  const by = new Map<string, Drawn[]>();
+  for (const a of drawn) { const w = wallOf(a.uci); if (w) by.set(w, [...by.get(w) ?? [], a]); }
+  return [...by].map(([sq, as]) => {
+    const sorted = [...as].sort((x, y) => (x.tag ?? 99) - (y.tag ?? 99));
+    return { sq, rings: sorted.map((a, i) => ({ a, r: Math.min(.44, .3 + i * .08) })), tags: [...new Set(sorted.flatMap(a => a.tag === undefined ? [] : [String(a.tag)]))].join(' ') };
+  });
+}
 /** A move → from and to squares; works for the tenth rank too (a10). */
 export const ends = (uci: string): [string, string] => { const [, from, to] = /^([a-z]\d+)([a-z]\d+)/.exec(uci) ?? []; return from && to ? [from, to] : [uci.slice(0, 2), uci.slice(2, 4)]; };
 const cross = (a: P, b: P) => a[0] * b[1] - a[1] * b[0], dot = (a: P, b: P) => a[0] * b[0] + a[1] * b[1];
@@ -74,6 +86,6 @@ export function layoutArrows(arrows: Arrow[], flip = false, files = 8, ranks = 8
     const w = g.width / 2, head = g.lane ? w + .06 : Math.max(w * 3, .11), tip = g.len - back + (g.lane || back ? 0 : .08), neck = tip - head * (g.lane ? 2 : 1.6);
     const at = (along: number, side: number): P => [g.from[0] + g.dir[0] * along - g.dir[1] * (side + g.shift), g.from[1] + g.dir[1] * along + g.dir[0] * (side + g.shift)];
     const point = [at(neck, -head), at(tip, 0), at(neck, head)];
-    return { ...g.a, width: g.width, len: g.len, head: point, points: [at(.1, -w), at(neck, -w), ...point, at(neck, w), at(.1, w)] };
+    return { ...g.a, width: g.width, len: g.len, head: point, tail: at(.1, 0), points: [at(.1, -w), at(neck, -w), ...point, at(neck, w), at(.1, w)] };
   }).sort((x, y) => y.len - x.len); // long ones underneath
 }

@@ -6,4 +6,6 @@ export const machine = await invoke<{
   tablebase: string | null;
   /** what the engines' cage can do here; null = no cage (not Linux) */
   cage: { files: boolean; network: boolean } | null;
+  /** the app's version, how it was installed, and where the latest release lists its packages (null = no check) */
+  version: string; update: string; updateUrl: string | null;
 }>('boot');

@@ -94,9 +94,12 @@ pub fn make_dir(app: State<App>, path: String) -> Result<(), String> {
     if !TOP.iter().any(|s| p == app.dir.join(s)) { check(&app, &path, &["tmp"])?; }
     fs::create_dir_all(p).map_err(text)
 }
+/// Moves start from the downloads in progress; they end in the download folders, or still in "tmp"
+/// (the nets placed beside an executable that is about to be tested, and put back if it fails).
+const MOVE_TO: [&str; 4] = ["engines", "nets", "tablebase", "tmp"];
 #[tauri::command(async)]
 pub fn move_file(app: State<App>, from: String, to: String) -> Result<(), String> {
-    fs::rename(check(&app, &from, &["tmp"])?, check(&app, &to, &TOP)?).map_err(text)
+    fs::rename(check(&app, &from, &["tmp"])?, check(&app, &to, &MOVE_TO)?).map_err(text)
 }
 /// Deleting happens inside the download folders; tablebases also all together, folder included.
 pub fn removable(dir: &Path, p: &Path) -> bool { p == dir.join("tablebase") || inside(dir, p, &["tmp", "engines", "nets", "tablebase"]) }
@@ -222,6 +225,11 @@ pub fn boot(handle: tauri::AppHandle, app: State<App>) -> Value {
         "cage": if cfg!(target_os = "linux") { cage() } else { Value::Null },
         // Tests only: the fake tablebases to download from the local server.
         "tablebase": if app.testing { read("tablebase-test.json") } else { None },
+        // Updating the app: its version, how it was installed, where the latest release lists its packages
+        // (tests: only the address in update-test.txt, a local server; none = no check).
+        "version": handle.package_info().version.to_string(),
+        "update": crate::update::this_kind(),
+        "updateUrl": if app.testing { read("update-test.txt").map(|t| t.trim().to_string()) } else { Some(crate::update::ENDPOINT.to_string()) },
     })
 }
 
@@ -246,6 +254,12 @@ mod tests {
         for p in ["/data", "/data/tmp", "/data/engines.json", "/data/tmp/../../etc/passwd", "/data/engines/../engines.json", "/etc/passwd", "tmp/a", "/datax/tmp/a", "/data/nets/a"] {
             assert!(!inside(d, Path::new(p), &["tmp", "engines"]), "{p}");
         }
+    }
+    #[test]
+    fn a_net_can_go_beside_an_executable_still_under_test() {
+        let d = Path::new("/data");
+        for p in ["/data/tmp/abc/x/fsf/xiangqi.nnue", "/data/tmp/abc/nets/xiangqi.nnue", "/data/engines/fairy/x", "/data/nets/n.pb.gz"] { assert!(inside(d, Path::new(p), &MOVE_TO), "{p}"); }
+        for p in ["/data/engines.json", "/data/page.json", "/data/tmp", "/data/tmp/../page.json", "/etc/x"] { assert!(!inside(d, Path::new(p), &MOVE_TO), "{p}"); }
     }
     #[test]
     fn only_downloaded_files_and_the_tablebase_folder_can_be_removed() {

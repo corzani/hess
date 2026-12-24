@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { engineArrows, layoutArrows, type Arrow } from '../src/lib/arrows.ts';
+import { engineArrows, layoutArrows, wallOf, wallRings, type Arrow } from '../src/lib/arrows.ts';
 import { posOf } from '../shared/games/chess.ts';
 import type { Line, Snapshot } from '../shared/types.ts';
 
@@ -58,4 +58,24 @@ test('real positions: any combination of three lines and two other engines stays
       check([...lines.map((u, k) => A(u, 1, k ? .12 : .2)), A(all[rnd(all.length)], 2), A(lines[0], 3)], `${fen} #${i}`, .3);
     }
   }
+});
+test('duck chess: the arrow is the piece\'s move, and the wall\'s square is read from the second half', () => {
+  assert.equal(wallOf('e2e4,e4d6'), 'd6');
+  assert.equal(wallOf('a1a10,a10j10'), 'j10');
+  assert.equal(wallOf('e2e4'), null);
+  assert.equal(wallOf('P@e5'), null);
+  // The arrow itself is drawn as for e2e4: it ends on e4, not on the duck's square.
+  const [a] = layoutArrows([{ uci: 'e2e4,e4d6', color: 1, width: .2 }]), [b] = layoutArrows([{ uci: 'e2e4', color: 1, width: .2 }]);
+  assert.deepEqual(a?.points, b?.points);
+});
+
+test('duck chess: each arrow and its ring carry the line number, so they read as a pair; two lines putting the duck on one square share it', () => {
+  const a = engineArrows(sf(['e2e4,e4d6', 30], ['d2d4,d4d6', 25], ['g1f3,f3c6', 20]), [{ slot: 2, move: 'c2c4,c4h5' }], true);
+  assert.deepEqual(a.map(x => x.tag), [1, 2, 3, 1]);
+  const rings = wallRings(layoutArrows(a));
+  assert.deepEqual(rings.map(w => [w.sq, w.tags, w.rings.map(r => r.a.uci)]), [['c6', '3', ['g1f3,f3c6']], ['d6', '1 2', ['e2e4,e4d6', 'd2d4,d4d6']], ['h5', '1', ['c2c4,c4h5']]]);
+  const d6 = rings[1]; assert.ok(d6 && d6.rings[0] && d6.rings[1] && d6.rings[1].r > d6.rings[0].r, 'one ring inside the other');
+  // The arrow's number sits where the arrow starts.
+  const e4 = layoutArrows(a).find(x => x.uci === 'e2e4,e4d6');
+  assert.deepEqual(e4?.tail.map(n => +n.toFixed(2)), [4.5, 6.4]);
 });

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import type { ClientMsg, OptionDef } from '../shared/types.ts';
 import { cleanOption } from '../shared/uci.ts';
 import { defined } from '../shared/fp.ts';
-import { ENGINES, siblings, type CatalogEngine } from './catalog.ts';
+import { ENGINES, compareVersions, ours, siblings, type CatalogEngine } from './catalog.ts';
 import { absIn, ownedIn, relIn, withEntry, withoutEntry, type Data, type Disk, type Entry, type TbSetId } from './registry.ts';
 
 /** A new list, and the paths it no longer needs: they are deleted only if nothing else still uses them (see unusedHome). */
@@ -74,6 +74,23 @@ export function shared(d: Data, disk: Disk): Change {
     if (!owned(main) || !owned(dup) || !disk.available(main)) return ch;
     return { data: withEntry(ch.data, { ...dup, path: main.path }), trash: [...ch.trash, dup.path] };
   }, same(added));
+}
+
+/** At startup: the engines of the app's own project (our Fairy-Stockfish) that the app installed in a version older
+ *  than the one tested with this app. They are updated without asking: the rules in the page come from the same
+ *  release, and an older engine may not know the newer variants. One per file (the others using it follow), each with
+ *  the build it has. usable = installed by the app and still there; tested gives the version tested for a build
+ *  (none known = left alone). A version newer than the tested one (tried by the user) stays. */
+export function stale(d: Data, usable: (e: Entry) => boolean, tested: (c: CatalogEngine, build: string) => string | undefined): { id: string; build: string }[] {
+  const seen = new Set<string>();
+  return ENGINES.flatMap(c => {
+    const e = d.engines.find(x => x.id === c.id), file = c.same ?? c.id;
+    if (!ours(c) || !e?.version || !usable(e) || seen.has(file)) return [];
+    const build = e.build ?? c.builds[0]?.id, want = build && tested(c, build);
+    if (!build || !want || compareVersions(e.version, want) >= 0) return [];
+    seen.add(file);
+    return [{ id: c.id, build }];
+  });
 }
 
 /** Removing an entry (by its id, or a net by the net's id). With Leela go the nets that run on it. A program shared by

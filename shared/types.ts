@@ -142,4 +142,6 @@ export type ServerMsg =
   | { t: 'review-end'; job: number; error?: string }
   | { t: 'played'; job: number; move: string; reason?: undefined } | { t: 'played'; job: number; move: null; reason: string }
   | { t: 'mgr'; state: ManagerState }
+  /** the engines updating by themselves at startup (empty = none, or all done): shown before the game picker */
+  | { t: 'startup'; tasks: ManagerTask[] }
   | { t: 'error'; message: string };

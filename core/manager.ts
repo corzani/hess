@@ -11,7 +11,7 @@ import { ENGINES, NETS, netName, parseReleases, siblings, cleanVersion, compareV
 import { checkNet, download, unpack } from '#host/download.ts';
 import { UciProcess } from '#host/process.ts';
 import type { Entry, Registry } from './registry.ts';
-import { LC0_ID, adopted, configured, removed, reset, reusable, shared, tbFileDone, tbFrom, tbRemoved, tbSetDone, undeclined, unusedHome, withSettings, type Change } from './changes.ts';
+import { LC0_ID, adopted, configured, removed, reset, reusable, shared, stale, tbFileDone, tbFrom, tbRemoved, tbSetDone, undeclined, unusedHome, withSettings, type Change } from './changes.ts';
 import { TABLES, TB_BASE, TB_SETS, tbDir, tbMen, tbOptions, tbUrl, type TbSet, type TbTables } from './tablebase.ts';
 import { at, defined, must } from '../shared/fp.ts';
 import { cores, exists, getJson, mkdir, randomId, readText, remove, rename, thisMachine, writeText } from '#host/sys.ts';
@@ -63,6 +63,8 @@ export class Manager extends EventEmitter {
   private readonly reg: Registry;
   private readonly target: CpuTarget;
   private readonly tasks = new Map<string, Task>();
+  /** the engines being updated by themselves at startup (updateOurs): the page shows them before anything else */
+  private readonly startup = new Set<string>();
   private releases = new Map<string, { at: number; list: Release[] }>();
   /** declared options, per executable: they change only if the file changes */
   private readonly defs = new Map<string, { list: OptionDef[]; error?: string }>();
@@ -199,14 +201,25 @@ export class Manager extends EventEmitter {
       progress: (done, total) => { running(x => ({ ...x, done, total: total || x.total })); this.soon(); },
       label: text => running(x => ({ ...x, label: text })),
     };
-    try { await f(job); this.tasks.delete(id); }
+    try { await f(job); this.tasks.delete(id); this.startup.delete(id); }
     catch (e) {
       if (abort.signal.aborted) this.tasks.delete(id);
       else this.setTask(id, x => ({ id, label: x.label, state: 'failed', error: (e as Error).message }));
     }
     this.changed();
   }
+  /** The jobs of updateOurs, running or failed: what the start screen shows. */
+  startupTasks(): ManagerTask[] { return [...this.startup].flatMap(id => { const x = this.tasks.get(id); if (!x) return []; const { abort: _a, ...job } = x; return [job]; }); }
+  /** At startup: the app's own engines go to the version tested with this app (see stale), without asking. */
+  async updateOurs() {
+    const tested = (c: CatalogEngine, id: string) => { const b = c.builds.find(x => x.id === id), p = b && this.choices(c, b).tested; return p && cleanVersion(p.tag); };
+    const list = stale(this.reg.data, e => this.reg.owns(e.path) && this.reg.available(e), tested);
+    for (const x of list) this.startup.add(x.id);
+    if (list.length) this.changed();
+    await Promise.all(list.map(x => this.install(x.id, x.build)));
+  }
   cancel(id: string) {
+    if (this.startup.delete(id)) this.changed();
     const job = this.tasks.get(id);
     if (!job) return;
     if (job.state === 'failed') { this.tasks.delete(id); this.changed(); } else job.abort?.abort();
