@@ -42,3 +42,11 @@ test('killAll also closes those that ignore "quit"', async () => {
   await killAll();
   await until(() => !alive(a.log).length && !alive(b.log).length, 'processi chiusi');
 });
+test('an engine that does not list the variant it is asked for is refused, not left to play chess', async () => {
+  // The fake engine, like Fairy-Stockfish, lists its variants: an older version lacks the newer ones.
+  const known = new UciProcess(process.execPath, [FAKE, '--variants'], { variant: 'duck' });
+  await known.init();
+  known.kill();
+  const old = new UciProcess(process.execPath, [FAKE, '--variants'], { variant: 'nosuchvariant' });
+  try { await assert.rejects(old.init(), /does not know nosuchvariant: update it/); } finally { old.kill(); }
+});

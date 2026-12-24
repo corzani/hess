@@ -1,3 +1,4 @@
+import { missingVariant } from '../shared/games/dialect.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
@@ -216,4 +217,12 @@ test('walls and stones: the duck and the arrow are placed after the move, ataxx 
   // Breakthrough: the first pawn on the far side wins; Clobber: whoever cannot move has lost.
   assert.deepEqual(rulesFor('breakthrough').ending(after('breakthrough', '8/P7/8/8/8/8/p7/8 w - - 0 1', 'a7a8')), { winner: 'white', why: 'REACHED_GOAL' });
   assert.deepEqual(rulesFor('clobber').ending(after('clobber', '5/5/5/5/5/Pp3 w - - 0 1', 'a1b1')), { winner: 'white', why: 'LAST_MOVE_WINS' });
+});
+test('missingVariant: only a variant the engine lists among its UCI_Variant choices is accepted', () => {
+  const old = ['id name Fairy-Stockfish 14.0.1', 'option name UCI_Variant type combo default chess var chess var xiangqi', 'uciok'];
+  assert.equal(missingVariant({ variant: 'duck' }, old), 'duck');
+  assert.equal(missingVariant({ variant: 'xiangqi' }, old), null);
+  assert.equal(missingVariant(undefined, old), null);
+  // An engine without the option (Pikafish) is not judged here.
+  assert.equal(missingVariant({ variant: 'xiangqi' }, ['id name Pikafish', 'uciok']), null);
 });

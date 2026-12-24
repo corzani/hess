@@ -728,6 +728,7 @@ export const EN = {
   PATH_NOT_ALLOWED: 'path not allowed',
   CANCELLED: 'cancelled',
   NO_ANSWER_TO_CMD: 'no answer to "{cmd}"',
+  ENGINE_LACKS_VARIANT: 'this version of the engine does not know {variant}: update it in Manage engines',
   SETTINGS_NOT_SAVED_ERROR: 'Settings not saved: {error}',
   ENGINE_MATCH_LINK: "Or let engines play each other…",
   MATCH_TITLE: 'Engines play each other: who is stronger, and by how much',
