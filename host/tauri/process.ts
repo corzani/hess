@@ -1,6 +1,6 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 
-import { dialectOptions, fromEngine, toEngine, type Dialect, type Talk } from '../../shared/games/dialect.ts';
+import { dialectOptions, missingVariant, fromEngine, toEngine, type Dialect, type Talk } from '../../shared/games/dialect.ts';
 import { fromRust } from './sys.ts';
 import { t } from '../../shared/i18n.ts';
 import { field } from '../../shared/fp.ts';
@@ -68,7 +68,9 @@ export class UciProcess {
     });
   }
   async init() {
-    await this.request('uci', l => l.trim() === 'uciok', 30_000);
+    const hello = await this.request('uci', l => l.trim() === 'uciok', 30_000);
+    const missing = missingVariant(this.dialect, hello);
+    if (missing) throw new Error(t('ENGINE_LACKS_VARIANT', { variant: missing }));
     for (const [k, v] of dialectOptions(this.dialect)) this.setOption(k, v);
   }
   ready() { return this.request('isready', l => l.trim() === 'readyok', 180_000); }

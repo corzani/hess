@@ -730,6 +730,7 @@ export const IT: Record<Key, string> = {
   PATH_NOT_ALLOWED: 'percorso non permesso',
   CANCELLED: 'annullato',
   NO_ANSWER_TO_CMD: 'nessuna risposta a "{cmd}"',
+  ENGINE_LACKS_VARIANT: 'questa versione del motore non conosce {variant}: aggiornala in Gestisci motori',
   SETTINGS_NOT_SAVED_ERROR: 'Impostazioni non salvate: {error}',
   ENGINE_MATCH_LINK: "Oppure fai giocare i motori tra loro…",
   MATCH_TITLE: 'I motori giocano tra loro: chi è più forte, e di quanto',

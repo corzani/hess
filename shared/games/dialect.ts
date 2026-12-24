@@ -2,6 +2,7 @@ import { fenAfter, is960, movesFor960, movesFrom960, posOf } from './chess.ts';
 import { fromHub, toHub, type HubState } from './hub.ts';
 import { fenToSfen, moveFromUsi, moveToUsi } from './usi.ts';
 import { attempt, orElse } from '../fp.ts';
+import { parseOption } from '../uci.ts';
 
 /**
  * How an engine talks, when not like the app. Applied to the process's incoming and outgoing lines,
@@ -21,6 +22,14 @@ export const dialectOptions = (d: Dialect | undefined): [string, string][] => [
   ...(d?.variant ? [['UCI_Variant', d.variant] as [string, string]] : []),
   ...(d?.evalFile ? [['EvalFile', d.evalFile] as [string, string]] : []),
 ];
+/** The variant asked of an engine that does not list it among its UCI_Variant choices (an older Fairy-Stockfish:
+ *  14.0.1 knows no duck chess), or null. Such an engine would quietly play chess instead. */
+export function missingVariant(d: Dialect | undefined, hello: readonly string[]): string | null {
+  const want = d?.variant;
+  if (!want) return null;
+  const def = hello.map(parseOption).find(o => o?.name === 'UCI_Variant');
+  return def?.type === 'combo' && !def.vars.includes(want) ? want : null;
+}
 /** What a dialect must remember for a process (Hub: whether the engine is ready, the last line). */
 export type Talk = HubState & ChessState;
 /** Chess: whether UCI_Chess960 is on and, if so, the position the engine is thinking about. */
