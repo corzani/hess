@@ -5,7 +5,7 @@
  * never gets a package it cannot check.
  */
 import { readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** Which installs each package updates: the key the updater looks for (os-arch-installer). Only copies the user owns
@@ -22,11 +22,18 @@ export function latestJson(version: string, files: readonly { name: string; sig:
   return { version, pub_date: date.toISOString(), platforms };
 }
 
+/** The packages anywhere under the folder, each with its signature (or null). The CI's downloaded artifacts keep their
+ *  folders (out/bundle/appimage/…), so the search goes into subfolders. */
+export function packagesIn(dir: string): { name: string; path: string; sig: string | null }[] {
+  const sig = (p: string) => { try { return readFileSync(p + '.sig', 'utf8'); } catch { return null; } };
+  return readdirSync(dir, { recursive: true, withFileTypes: true }).filter(e => e.isFile() && !e.name.endsWith('.sig'))
+    .map(e => { const path = join(e.parentPath, e.name); return { name: basename(path), path, sig: sig(path) }; });
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [version, dir] = process.argv.slice(2);
   if (!version || !dir) { console.error('usage: latest-json.ts <version> <folder>'); process.exit(1); }
-  const sig = (n: string) => { try { return readFileSync(join(dir, n + '.sig'), 'utf8'); } catch { return null; } };
-  const out = latestJson(version, readdirSync(dir).filter(n => !n.endsWith('.sig')).map(name => ({ name, sig: sig(name) })), process.env.GITHUB_REPOSITORY);
+  const out = latestJson(version, packagesIn(dir), process.env.GITHUB_REPOSITORY);
   if (!Object.keys(out.platforms).length) { console.error('no signed package'); process.exit(1); }
   console.log(JSON.stringify(out, null, 2));
 }

@@ -241,7 +241,8 @@ jobs:
         run: |
           if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then echo "::warning::no TAURI_SIGNING_PRIVATE_KEY secret: installed copies will not update themselves to this release"; exit 0; fi
           npm ci --ignore-scripts
-          for f in out/*.AppImage out/*.msi out/*-setup.exe; do if [ -e "$f" ]; then npx tauri signer sign -p "" "$f"; fi; done
+          # The artifacts keep their folders (out/bundle/appimage/…): the packages are looked for in all of them.
+          find out -type f \( -name '*.AppImage' -o -name '*.msi' -o -name '*-setup.exe' \) -print0 | xargs -0 -r -n1 npx tauri signer sign -p ""
           node scripts/latest-json.ts "$VERSION" out > latest.json && mv latest.json out/latest.json
       - name: Publish the release with the packages
         env: { GH_TOKEN: '${{ github.token }}' }
