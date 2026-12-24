@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { arrowTags, engineArrows, layoutArrows, wallOf, wallRings, type Arrow } from '../src/lib/arrows.ts';
+import { arrowTags, engineArrows, oneArrowPerMove, layoutArrows, wallOf, wallRings, type Arrow } from '../src/lib/arrows.ts';
 import { posOf } from '../shared/games/chess.ts';
 import type { Line, Snapshot } from '../shared/types.ts';
 
@@ -72,14 +72,25 @@ test('duck chess: the arrow is the piece\'s move, and the wall\'s square is read
 test('duck chess: each arrow and its ring carry the line number, so they read as a pair; two lines putting the duck on one square share it', () => {
   const a = engineArrows(sf(['e2e4,e4d6', 30], ['d2d4,d4d6', 25], ['g1f3,f3c6', 20]), [{ slot: 2, move: 'c2c4,c4h5' }], true);
   assert.deepEqual(a.map(x => x.tag), [1, 2, 3, 1]);
-  const rings = wallRings(layoutArrows(a));
-  assert.deepEqual(rings.map(w => [w.sq, w.tags, w.rings.map(r => r.a.uci)]), [['c6', '3', ['g1f3,f3c6']], ['d6', '1 2', ['e2e4,e4d6', 'd2d4,d4d6']], ['h5', '1', ['c2c4,c4h5']]]);
-  const d6 = rings[1]; assert.ok(d6 && d6.rings[0] && d6.rings[1] && d6.rings[1].r > d6.rings[0].r, 'one ring inside the other');
-  // The arrow's number: bottom right of the arrival square, not along the arrow; two arrows to one square side by side.
-  const at = (b: Arrow[], flip = false) => arrowTags(b, flip).map(g => [g.a.uci, g.tag, +g.x.toFixed(2), +g.y.toFixed(2)]);
-  assert.deepEqual(at(a), [['e2e4,e4d6', 1, 4.84, 4.84], ['d2d4,d4d6', 2, 3.84, 4.84], ['g1f3,f3c6', 3, 5.84, 5.84], ['c2c4,c4h5', 1, 2.84, 4.84]]);
-  assert.deepEqual(at([{ ...A('e2e4,e4d6', 1), tag: 1 }, { ...A('f2f4,f4d6', 2), tag: 2 }]), [['e2e4,e4d6', 1, 4.84, 4.84], ['f2f4,f4d6', 2, 5.84, 4.84]], 'different arrivals: each on its own square');
-  assert.deepEqual(at([{ ...A('e2e4,e4d6', 1), tag: 1 }, { ...A('d3e4,e4c6', 2), tag: 2 }]), [['e2e4,e4d6', 1, 4.84, 4.84], ['d3e4,e4c6', 2, 4.54, 4.84]], 'same arrival: side by side');
-  assert.deepEqual(at([{ ...A('e2e4,e4d6', 1), tag: 1 }], true), [['e2e4,e4d6', 1, 3.84, 3.84]], 'flipped board: still bottom right as shown');
+  const rings = wallRings(a);
+  assert.deepEqual(rings.map(w => [w.sq, w.tags, w.rings.map(r => r.a.uci)]), [['d6', '1 2', ['e2e4,e4d6', 'd2d4,d4d6']], ['c6', '3', ['g1f3,f3c6']], ['h5', '1', ['c2c4,c4h5']]]);
+  const d6 = rings[0]; assert.ok(d6 && d6.rings[0] && d6.rings[1] && d6.rings[1].r > d6.rings[0].r, 'one ring inside the other');
+  // The arrow's number: in the bottom-right corner of the arrival square, not along the arrow; arrows to one square share "1,2".
+  const at = (b: Arrow[], flip = false) => arrowTags(b, flip).map(g => [g.sq, g.text, g.a.uci, +g.x.toFixed(2), +g.y.toFixed(2)]);
+  assert.deepEqual(at(a), [['e4', '1', 'e2e4,e4d6', 4.97, 4.97], ['d4', '2', 'd2d4,d4d6', 3.97, 4.97], ['f3', '3', 'g1f3,f3c6', 5.97, 5.97], ['c4', '1', 'c2c4,c4h5', 2.97, 4.97]]);
+  assert.deepEqual(at([{ ...A('d3e4,e4c6', 2), tag: 2 }, { ...A('e2e4,e4d6', 1), tag: 1 }, { ...A('f3e4,e4c6', 1), tag: 3 }]), [['e4', '1,2,3', 'e2e4,e4d6', 4.97, 4.97]], 'same arrival: one label, best first, its colour');
+  assert.deepEqual(at([{ ...A('e2e4,e4d6', 1), tag: 1 }], true), [['e4', '1', 'e2e4,e4d6', 3.97, 3.97]], 'flipped board: still bottom right as shown');
   assert.deepEqual(at([{ ...A('e2e4', 1), tag: 1 }]), [], 'no wall, no number');
+});
+
+test('duck chess: two lines moving the same piece the same way are one arrow with both numbers; each duck keeps its ring', () => {
+  const a = engineArrows(sf(['g8f6,f6d7', 30], ['f6h5,h5h7', 25], ['g8f6,f6a6', 20]), [{ slot: 2, move: 'g8f6,f6b6' }], true);
+  const one = oneArrowPerMove(a);
+  assert.deepEqual(one.map(x => [x.uci, x.color, x.tag, x.also]), [['g8f6,f6d7', 1, 1, [3]], ['f6h5,h5h7', 1, 2, undefined], ['g8f6,f6b6', 2, 1, undefined]], 'another engine keeps its own arrow');
+  assert.deepEqual(arrowTags(one).map(g => [g.sq, g.text]), [['f6', '1,3'], ['h5', '2']], 'one label with both numbers');
+  assert.deepEqual(wallRings(a).map(w => [w.sq, w.tags]), [['d7', '1'], ['h7', '2'], ['a6', '3'], ['b6', '1']]);
+  assert.equal(a.length, 4, 'the lines themselves are untouched');
+  // Order does not matter: the best line leads the merged arrow.
+  assert.deepEqual(oneArrowPerMove([{ ...A('g8f6,f6a6', 1, .1), tag: 3 }, { ...A('g8f6,f6d7', 1, .2), tag: 1 }]).map(x => [x.uci, x.tag, x.also, x.width]), [['g8f6,f6d7', 1, [3], .2]]);
+  assert.deepEqual(oneArrowPerMove([A('e2e4', 1), A('e2e4', 1)]).length, 2, 'without walls nothing is merged');
 });
