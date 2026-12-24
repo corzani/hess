@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { appUpdate, isKind, parseLatest } from '../shared/update.ts';
-import { latestJson } from '../scripts/latest-json.ts';
+import { latestJson, packagesIn } from '../scripts/latest-json.ts';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 test('latest.json: only a plain version counts', () => {
   assert.deepEqual(parseLatest({ version: '0.9.0', platforms: {} }), { version: '0.9.0' });
@@ -34,4 +37,16 @@ test('latest.json: every signed package that updates itself, under the key the u
   });
   // What the app reads of it.
   assert.deepEqual(parseLatest(j), { version: '0.9.0' });
+});
+
+test('the packages are found in the subfolders the CI downloads them into, each with the signature beside it', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'latest-'));
+  try {
+    mkdirSync(join(dir, 'bundle', 'appimage'), { recursive: true });
+    writeFileSync(join(dir, 'bundle', 'appimage', 'Hess_0.9.0_amd64.AppImage'), 'x'); writeFileSync(join(dir, 'bundle', 'appimage', 'Hess_0.9.0_amd64.AppImage.sig'), 'SIG');
+    writeFileSync(join(dir, 'Hess_0.9.0_x64-setup.exe'), 'x');
+    const found = packagesIn(dir).sort((a, b) => a.name.localeCompare(b.name));
+    assert.deepEqual(found.map(f => [f.name, f.sig]), [['Hess_0.9.0_amd64.AppImage', 'SIG'], ['Hess_0.9.0_x64-setup.exe', null]]);
+    assert.deepEqual(Object.keys(latestJson('0.9.0', found).platforms), ['linux-x86_64-appimage']);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

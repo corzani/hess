@@ -1,8 +1,9 @@
 import type { Snapshot } from '../../shared/types.ts';
 import { winPctFor } from '../../shared/score.ts';
 
-/** width in squares (1 = one square); color = engine number, or "threat"; tag = the line's number in its engine's box (1 = best) */
-export interface Arrow { uci: string; color: number | 'threat'; width: number; tag?: number }
+/** width in squares (1 = one square); color = engine number, or "threat"; tag = the line's number in its engine's box (1 = best);
+ *  also = the numbers of other lines making the same move with the wall elsewhere, drawn as this one arrow (see oneArrowPerMove) */
+export interface Arrow { uci: string; color: number | 'threat'; width: number; tag?: number; also?: number[] }
 
 /** The lead engine has one arrow per line: the thinner, the more the move costs (over 10 points it is not drawn). The others always have theirs. */
 export function engineArrows(lead: { slot: number; snap?: Snapshot | undefined } | undefined, others: { slot: number; move?: string | undefined }[], white: boolean): Arrow[] {
@@ -27,23 +28,38 @@ const GAP = .05, MAX = .82, SLIM = .62;
 export const wallOf = (uci: string): string | null => /,[a-z]\d+([a-z]\d+)$/.exec(uci)?.[1] ?? null;
 /** Where the walls go (duck chess…): one entry per square, with a ring for each arrow that puts its wall there (one inside the other)
  *  and the tags of those arrows, so a ring and its arrow read as a pair. */
-export function wallRings(drawn: Drawn[]): { sq: string; rings: { a: Drawn; r: number }[]; tags: string }[] {
-  const by = new Map<string, Drawn[]>();
+export function wallRings(drawn: Arrow[]): { sq: string; rings: { a: Arrow; r: number }[]; tags: string }[] {
+  const by = new Map<string, Arrow[]>();
   for (const a of drawn) { const w = wallOf(a.uci); if (w) by.set(w, [...by.get(w) ?? [], a]); }
   return [...by].map(([sq, as]) => {
     const sorted = [...as].sort((x, y) => (x.tag ?? 99) - (y.tag ?? 99));
     return { sq, rings: sorted.map((a, i) => ({ a, r: Math.min(.44, .3 + i * .08) })), tags: [...new Set(sorted.flatMap(a => a.tag === undefined ? [] : [String(a.tag)]))].join(' ') };
   });
 }
-/** Where each arrow's number goes: in the bottom-right corner of its arrival square (as the board is shown), never along the arrow,
- *  where several of them would get tangled; arrows reaching the same square line their numbers up leftwards, best first. */
-export function arrowTags(drawn: Arrow[], flip = false, files = 8, ranks = 8): { a: Arrow; tag: number; x: number; y: number }[] {
-  const by = new Map<string, { a: Arrow; tag: number }[]>();
-  for (const a of drawn) if (a.tag !== undefined && wallOf(a.uci)) { const to = ends(a.uci)[1]; by.set(to, [...by.get(to) ?? [], { a, tag: a.tag }]); }
+/** Each arrow's number: in a small square in the bottom-right corner of its arrival square (as the board is shown), never along the arrow,
+ *  where several get tangled. Arrows reaching the same square share one label, "1,2,3", in the colour of the best. x, y = its bottom-right corner. */
+export function arrowTags(drawn: Arrow[], flip = false, files = 8, ranks = 8): { sq: string; a: Arrow; text: string; x: number; y: number }[] {
+  const by = new Map<string, Arrow[]>();
+  for (const a of drawn) if (a.tag !== undefined && wallOf(a.uci)) { const to = ends(a.uci)[1]; by.set(to, [...by.get(to) ?? [], a]); }
   return [...by].flatMap(([sq, as]) => {
+    const [first, ...rest] = [...as].sort((x, y) => (x.tag ?? 0) - (y.tag ?? 0) || String(x.color).localeCompare(String(y.color)));
+    if (!first) return [];
     const [cx, cy] = centerOf(sq, flip, files, ranks);
-    return [...as].sort((x, y) => x.tag - y.tag || String(x.a.color).localeCompare(String(y.a.color))).map((t, i) => ({ ...t, x: cx + .34 - i * .3, y: cy + .34 }));
+    return [{ sq, a: first, text: [...new Set([first, ...rest].flatMap(a => [a.tag, ...a.also ?? []]))].sort((x, y) => (x ?? 0) - (y ?? 0)).join(','), x: cx + .47, y: cy + .47 }];
   });
+}
+/** Duck chess and the like: lines of one engine moving the same piece the same way, with the wall in different places, are one arrow,
+ *  the best line's, carrying the others' numbers; each wall keeps its own ring and number. */
+export function oneArrowPerMove(arrows: Arrow[]): Arrow[] {
+  const out: Arrow[] = [], kept = new Map<string, Arrow>();
+  for (const a of arrows) {
+    const move = a.uci.split(',')[0] ?? a.uci, key = `${move} ${a.color}`, first = kept.get(key);
+    if (!wallOf(a.uci) || a.tag === undefined) { out.push(a); continue; }
+    if (!first) { const copy = { ...a }; kept.set(key, copy); out.push(copy); continue; }
+    if (a.tag < (first.tag ?? 0)) { first.also = [...first.also ?? [], ...first.tag === undefined ? [] : [first.tag]]; first.tag = a.tag; first.uci = a.uci; first.width = Math.max(first.width, a.width); }
+    else first.also = [...first.also ?? [], a.tag];
+  }
+  return out;
 }
 /** A move → from and to squares; works for the tenth rank too (a10). */
 export const ends = (uci: string): [string, string] => { const [, from, to] = /^([a-z]\d+)([a-z]\d+)/.exec(uci) ?? []; return from && to ? [from, to] : [uci.slice(0, 2), uci.slice(2, 4)]; };
