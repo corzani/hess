@@ -14,7 +14,7 @@
   import { squareNumber } from '../../shared/games/draughts';
   import { untrack } from 'svelte';
   import type { Xray } from '../../shared/types';
-  import { centerOf, layoutArrows, type Arrow } from '../lib/arrows';
+  import { centerOf, layoutArrows, wallOf, wallRings, type Arrow } from '../lib/arrows';
   import { posOf } from '../../shared/games/chess';
   import type { Rules } from '../../shared/games';
   import { explain, round, vital, worths } from '../lib/worth';
@@ -193,6 +193,14 @@
     <!-- Each arrow on a white halo: it stands out from the pieces and from the arrows underneath. -->
     {#each drawn as a (a.uci + a.color)}<polygon class="halo" points={path(a.points)} /><polygon points={path(a.points)} data-move={a.uci} data-color={a.color} fill={ink(a)} stroke={ink(a)} />{/each}
     {#each drawn as a (a.uci + a.color)}<polygon class="halo" points={path(a.head)} /><polygon points={path(a.head)} fill={ink(a)} stroke={ink(a)} />{/each}
+    <!-- Duck chess and the like: a ring of the arrow's colour where the move puts its wall, and the line's number on both, as they go in pairs. -->
+    {#each wallRings(drawn) as w (w.sq)}{@const [cx, cy] = centerOf(w.sq, orientation === 'black', size.files, size.ranks)}
+      {#each w.rings as { a, r } (a.uci + a.color)}<circle class="wallmark halo" cx={cx} cy={cy} r={r} stroke-width={a.width + .06} /><circle class="wallmark" cx={cx} cy={cy} r={r} stroke={ink(a)} stroke-width={a.width} data-wall-of={a.uci} />{/each}
+      {#if w.tags}<text class="tag ring" x={cx} y={cy} data-tags-of={w.sq}>{w.tags}</text>{/if}
+    {/each}
+    {#each drawn as a (a.uci + a.color)}{#if a.tag !== undefined && wallOf(a.uci)}
+      <circle class="tagdot" cx={a.tail[0]} cy={a.tail[1]} r=".15" fill={ink(a)} /><text class="tag" x={a.tail[0]} y={a.tail[1]} data-tag-of={a.uci}>{a.tag}</text>
+    {/if}{/each}
     {#if mark}{@const [cx, cy] = centerOf(mark, orientation === 'black', size.files, size.ranks)}<circle class="mark" cx={cx} cy={cy} r=".44" data-square={mark} />{/if}
   </svg>
   {#if wall}
@@ -280,6 +288,10 @@
   .walls rect:hover { fill: rgb(245 197 24 / .35); }
   .walls circle { fill: rgb(20 85 30 / .55); pointer-events: none; }
   .wallbar { position: absolute; z-index: 7; left: 50%; bottom: 4px; transform: translateX(-50%); display: flex; gap: 8px; align-items: center; padding: 4px 8px; font-size: 13px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 4px 14px rgb(0 0 0 / .25); white-space: nowrap; }
+  .arrows .tagdot { stroke: #fff; stroke-width: .03; }
+  .arrows .tag { fill: #fff; font: 700 .2px system-ui, sans-serif; text-anchor: middle; dominant-baseline: central; }
+  .arrows .tag.ring { fill: #222; font-size: .24px; stroke: #fff; stroke-width: .06; paint-order: stroke; }
+  .arrows .wallmark { fill: none; } .arrows .wallmark.halo { stroke: #fff; opacity: .92; }
   .arrows .mark { fill: none; stroke: var(--e3); stroke-width: .07; stroke-opacity: .9; }
   .arrows polygon { stroke-width: .02; stroke-linejoin: round; }
   .arrows polygon.halo { fill: #fff; stroke: #fff; stroke-width: .075; opacity: .92; }

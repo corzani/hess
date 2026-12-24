@@ -15,6 +15,8 @@
   import { useFairyCss } from './lib/fairyArt';
   import { s, type Tab } from './lib/session.svelte';
   import GamePicker from './ui/GamePicker.svelte';
+  import Startup from './ui/Startup.svelte';
+  import { appUpdate } from './lib/appupdate.svelte';
   import Board from './ui/Board.svelte';
   import Consensus from './ui/Consensus.svelte';
   import Engine from './ui/Engine.svelte';
@@ -43,6 +45,8 @@
 
   const titleBar = window.engineBridge?.bar;
   $effect(() => { s.connect(); });
+  // In the app: first a look for a new version of Hess (the start screen shows it).
+  appUpdate.start();
   $effect(() => s.sync());
   $effect(() => s.syncThreat());
   $effect(() => s.syncXray());
@@ -219,7 +223,7 @@
 
 <svelte:window onkeydown={key} onpaste={paste} ondrop={drop} ondragover={e => e.preventDefault()} />
 
-{#if !s.game}<GamePicker />{:else}
+{#if s.startup.length || appUpdate.shown}<Startup />{:else if !s.game}<GamePicker />{:else}
 <Manager />
 <PlaySetup bind:open={setup} onduel={() => (duel = true)} />
 <Profile bind:open={profile} />

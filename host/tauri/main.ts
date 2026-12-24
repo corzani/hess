@@ -1,11 +1,12 @@
 import '../../src/lang.ts';
-import { invoke } from '@tauri-apps/api/core';
+import { Channel, invoke } from '@tauri-apps/api/core';
+import { appUpdate, isKind, parseLatest } from '../../shared/update.ts';
 import { Manager } from '../../core/manager.ts';
 import { Registry } from '../../core/registry.ts';
 import { openSession, type Session } from '../../core/session.ts';
 import type { ClientMsg, ServerMsg } from '../../shared/types.ts';
 import { machine } from './machine.ts';
-import { allWritten, onFilesChanged, onWriteError, recheck, writePage } from './sys.ts';
+import { allWritten, call, getJson, onFilesChanged, onWriteError, recheck, writePage } from './sys.ts';
 import { keepIn } from '../../src/lib/store.ts';
 import { t } from '../../shared/i18n.ts';
 
@@ -22,6 +23,8 @@ if (reg.data.lc0) mgr.state();
 await recheck();
 onFilesChanged(() => reg.emit('change'));
 addEventListener('focus', () => void recheck());
+// The app's own engines follow the app: updated before the game picker (the page shows it).
+void mgr.updateOurs();
 
 // The "bridge" between interface and engines; in the browser a WebSocket takes its place. Messages are copied and arrive later, as if crossing two processes.
 let session: Session | null = null;
@@ -39,6 +42,18 @@ window.engineBridge = {
     watch(on) { const ask = () => void invoke<boolean>('window_do', { what: 'state' }).then(on); addEventListener('resize', ask); ask(); },
   },
   save: (name, bytes) => invoke<string | null>('save_export', bytes, { headers: { name } }),
+  update: {
+    async check() {
+      if (!machine.updateUrl || !isKind(machine.update)) return { t: 'none' };
+      const r = await getJson(machine.updateUrl);
+      return appUpdate(machine.update, machine.version, r.status === 200 ? parseLatest(r.json) : null);
+    },
+    install(progress) {
+      const ch = new Channel<{ done: number; total: number }>();
+      ch.onmessage = p => progress(p.done, p.total);
+      return call<void>('update_install', { on: ch });
+    },
+  },
   pickEngine() { void invoke<string | null>('pick_engine', { title: t('CHOOSE_EXECUTABLE_OF_UCI_ENGINE'), programs: t('PROGRAMS') }).then(p => { if (p) void mgr.addCustom(p); }); },
 };
 

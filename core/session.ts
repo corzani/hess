@@ -87,7 +87,12 @@ export function openSession(reg: Registry, mgr: Manager, emit: (m: ServerMsg) =>
     engines: reg.data.engines.map(e => ({ id: e.id, name: e.name, available: reg.available(e), slot: e.slot,
       rev: JSON.stringify([revOf(e), e.threads ?? reg.data.threads, e.hash ?? reg.data.hash]), human: !!e.nodes, game: e.game ?? 'chess', ...defined({ strength: strengthOf(e) }) })),
   });
-  const sendManager = () => { if (managing) send({ t: 'mgr', state: mgr.state() }); };
+  let startup = '';
+  const sendManager = () => {
+    const tasks = mgr.startupTasks(), k = JSON.stringify(tasks);
+    if (k !== startup) { startup = k; send({ t: 'startup', tasks }); }
+    if (managing) send({ t: 'mgr', state: mgr.state() });
+  };
   /** Engines added, updated or removed: those running an old version must be closed. */
   const onChange = () => {
     for (const [id, { rev, en }] of engines) {
@@ -232,6 +237,7 @@ export function openSession(reg: Registry, mgr: Manager, emit: (m: ServerMsg) =>
   }
 
   hello();
+  sendManager();
   return {
     receive: m => { if (!closed) handle(m).catch(e => { if (!(e instanceof Cancelled)) send({ t: 'error', message: (e as Error).message }); }); },
     close: () => { closed = true; reviewJob = -1; reg.off('change', onChange); mgr.off('state', sendManager); for (const { en } of engines.values()) en.dispose(); aux?.dispose(); humans?.dispose(); for (const o of opponents.values()) o.en.dispose(); },

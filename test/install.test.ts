@@ -304,3 +304,30 @@ test('Fairy-Stockfish already installed: new games using the same file show as i
   assert.equal(again.state().engines.find(e => e.id === 'fairy-atomic')!.installed, undefined);
   m.removeAllListeners(); again.removeAllListeners();
 });
+test('at startup our old Fairy-Stockfish updates by itself, shown as a startup job; Stockfish is not touched; a failure waits for the user', { skip: !posix }, async () => {
+  const reg = new Registry(tmp()), a = writeExe(join(mkdirSync(join(reg.dir, 'engines', 'fairy-14.0.1-aaa'), { recursive: true })!, 'fairy-stockfish'), script('Fairy-Stockfish 14.0.1 XQ', '--variants'));
+  const sfExe = writeExe(join(mkdirSync(join(reg.dir, 'engines', 'stockfish-18-a'), { recursive: true })!, 'stockfish'), script('Stockfish 18'));
+  reg.put({ id: 'fairy', name: 'F', path: reg.rel(a), source: 'fairy', version: '14.0.1', build: 'auto', game: 'xiangqi', dialect: { variant: 'xiangqi' } });
+  reg.put({ id: 'stockfish', name: 'Stockfish 18', path: reg.rel(sfExe), source: 'stockfish', stockfish: true, version: '18', build: 'auto' });
+  const f = fsf(), s = await serve(byPath(f));
+  const tested = { fairy: [release(FSF_TAG, s.url, f, b => (b === f[XIANGQI_NET] ? 'sha256:' + '0'.repeat(64) : sha(b)))], stockfish: [release('sf_19', s.url, {})] };
+  // A net that does not match: the job fails and stays on the start screen until the user closes it.
+  const m = new Manager(reg, linux(), tested), shown: string[] = [];
+  m.on('state', () => shown.push(m.startupTasks().map(x => x.state).join()));
+  await m.updateOurs();
+  assert.ok(shown.includes('running'), 'shown while it runs');
+  assert.match(failure(m.startupTasks()), /does not match/);
+  m.cancel('fairy'); assert.deepEqual(m.startupTasks(), []);
+  // Fixed: the next start updates it, and only it.
+  tested.fairy = [release(FSF_TAG, s.url, f)];
+  const again = new Manager(reg, linux(), tested);
+  await again.updateOurs();
+  assert.deepEqual(again.startupTasks(), []);
+  assert.equal(reg.data.engines.find(e => e.id === 'fairy')?.version, '2026-12-04');
+  assert.equal(reg.data.engines.find(e => e.id === 'stockfish')?.version, '18', 'not ours: left alone');
+  // Up to date: nothing to do at the next start.
+  const third = new Manager(reg, linux(), tested); let jobs = 0;
+  third.on('state', () => { jobs += third.startupTasks().length; });
+  await third.updateOurs(); assert.equal(jobs, 0);
+  s.close();
+});

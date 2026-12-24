@@ -1,5 +1,5 @@
 import { defined, isNonEmpty } from '../../shared/fp.ts';
-import type { ClientMsg, EngineInfo, EngineStatus, ManagerState, Opponent, ReviewPoint, Score, ServerMsg, Snapshot } from '../../shared/types.ts';
+import type { ClientMsg, EngineInfo, EngineStatus, ManagerState, ManagerTask, Opponent, ReviewPoint, Score, ServerMsg, Snapshot } from '../../shared/types.ts';
 import { fromForecast } from '../../shared/score.ts';
 import { chess } from '../../shared/games/chess.ts';
 import { gameDef, isGame, rulesFor, variantOf, type GameId } from '../../shared/games/index.ts';
@@ -61,6 +61,8 @@ class Session {
   connected = $state(false);
   managing = $state(false);
   manager = $state.raw<ManagerState | null>(null);
+  /** engines updating by themselves at startup: the start screen shows them before the game picker */
+  startup = $state.raw<ManagerTask[]>([]);
   /** all installed engines, of every game */
   allEngines = $state.raw<EngineInfo[]>([]);
   threads = $state(0);
@@ -252,6 +254,7 @@ class Session {
         break;
       }
       case 'mgr': this.manager = m.state; break;
+      case 'startup': this.startup = m.tasks; break;
       case 'error': this.error = m.message; break;
     }
   }

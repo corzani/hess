@@ -5,8 +5,9 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
 import { join } from 'node:path';
-import type { Release } from '../../core/catalog.ts';
+import { JANGGI_NET, XIANGQI_NET, type Release } from '../../core/catalog.ts';
 import { alive, fake, hubScript, logOf, maias, posix, script, serve, tmp, until, writeExe } from '../support/util.ts';
+import { must } from '../../shared/fp.ts';
 import { launch, tab, verdict, type Page } from './app.ts';
 
 const opt = { timeout: 60_000 };
@@ -210,4 +211,54 @@ test('engines run in a cage: an engine that tries to read your files, write or g
   await verdict(p).waitFor();
   await openManager(p, 'Common settings');
   await p.getByText('Engines run in a cage: no network').waitFor();
+});
+test('Fairy-Stockfish with its nets beside it installs in the app too (the nets wait beside the program under test)', { ...opt, skip: process.platform !== 'linux' || process.arch !== 'x64' }, async t => {
+  const exe = 'fairy-stockfish-largeboard_x86-64', f: Record<string, Buffer> = {
+    [exe]: Buffer.from(script('Fairy-Stockfish 231226 LB', '--variants')), [XIANGQI_NET]: Buffer.from('a net'), [JANGGI_NET]: Buffer.from('a janggi net'),
+  };
+  const s = await serve(Object.fromEntries(Object.entries(f).map(([k, v]) => ['/' + k, v]))); t.after(() => s.close());
+  const r: Release = { tag_name: 'Fairy-Stockfish-2026-12-20', draft: false, prerelease: false, assets: Object.entries(f).map(([name, b]) => ({ name, size: b.length, digest: 'sha256:' + createHash('sha256').update(b).digest('hex'), browser_download_url: `${s.url}/${name}` })) };
+  const { p, data, dir } = await launch(t, { game: 'xiangqi', releases: { fairy: [r] } });
+  await openManager(p, 'Fairy-Stockfish'); await p.getByRole('button', { name: /^Try 2026-12-20/ }).click();
+  const failed = p.locator('.detail [role=alert]', { hasText: 'Failed' });
+  await until(async () => data().engines.some(x => x.id === 'fairy') || await failed.count(), 'installed or failed', 30_000);
+  assert.equal(await failed.count() && await failed.innerText(), 0, 'no failure');
+  const e = must(data().engines.find(x => x.id === 'fairy'), 'the fairy entry');
+  assert.deepEqual(readFileSync(join(dir, e.path, '..', XIANGQI_NET)), f[XIANGQI_NET], 'the net is beside the engine');
+});
+test('start screen: our old Fairy-Stockfish updates before the game picker; if it cannot, you go on without it', { ...opt, skip: !posix }, async t => {
+  const dir = tmp(), home = join(dir, 'engines', 'fairy-14.0.1-aaa'); mkdirSync(home, { recursive: true });
+  const exe = writeExe(join(home, 'fairy-stockfish'), script('Fairy-Stockfish 14.0.1 XQ', '--variants'));
+  const old = { id: 'fairy', name: 'Fairy-Stockfish 14.0.1 XQ', path: exe.slice(dir.length + 1), slot: 1, source: 'fairy', version: '14.0.1', build: 'auto', game: 'xiangqi', dialect: { variant: 'xiangqi' } };
+  writeFileSync(join(dir, 'engines.json'), JSON.stringify({ threads: 2, hash: 64, engines: [old] }));
+  // The tested version comes from GitHub, which tests cannot reach: the update fails, and says so.
+  const { p, data } = await launch(t, { dir, game: false });
+  await p.getByRole('heading', { name: 'Getting Hess ready' }).waitFor();
+  await p.getByText('Updating Fairy-Stockfish').waitFor();
+  await p.locator('[role=alert]', { hasText: 'Failed' }).waitFor();
+  assert.equal(await p.locator('.picker').count(), 0, 'the game picker waits');
+  await p.getByRole('button', { name: 'Continue without updating' }).click();
+  await p.locator('.picker [data-game="xiangqi"]').waitFor();
+  assert.equal(data().engines.find(x => x.id === 'fairy')?.version, '14.0.1', 'the old one is still there');
+});
+test('a new version of Hess: this copy (not a package) says where it is, once; an older or equal one says nothing', opt, async t => {
+  const version = JSON.parse(readFileSync(join(import.meta.dirname, '../../package.json'), 'utf8')).version as string;
+  const files = { '/latest.json': Buffer.from(JSON.stringify({ version: '99.0.0' })) }, s = await serve(files); t.after(() => s.close());
+  const first = await launch(t, { game: false, files: { 'update-test.txt': `${s.url}/latest.json` } });
+  await first.p.getByText('Hess 99.0.0 is out').waitFor();
+  assert.equal(await first.p.getByRole('link', { name: 'release page' }).getAttribute('href'), 'https://github.com/corzani/hess/releases/tag/v99.0.0');
+  assert.equal(await first.p.locator('.picker').count(), 0, 'the game picker waits');
+  await first.p.getByRole('button', { name: 'Continue', exact: true }).click();
+  await first.p.locator('.picker [data-game="chess"]').waitFor();
+  await first.quit();
+  // The same version again: not told twice.
+  const again = await launch(t, { dir: first.dir, game: false });
+  await again.p.locator('.picker [data-game="chess"]').waitFor(); await again.p.waitForTimeout(800);
+  assert.equal(await again.p.getByText('is out').count(), 0);
+  await again.quit();
+  files['/latest.json'] = Buffer.from(JSON.stringify({ version }));
+  const same = await launch(t, { game: false, files: { 'update-test.txt': `${s.url}/latest.json` } });
+  await same.p.locator('.picker [data-game="chess"]').waitFor(); await same.p.waitForTimeout(800);
+  assert.equal(await same.p.getByText('is out').count(), 0);
+  assert.ok(s.hits.length >= 3, 'it did ask');
 });

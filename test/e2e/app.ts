@@ -20,7 +20,8 @@ export async function launch(t: TestContext, o: { engines?: NewEntry[]; dir?: st
   if (!o.dir) {
     writeFileSync(join(dir, 'engines.json'), JSON.stringify({ threads: 2, hash: 64, engines: (o.engines ?? []).map((e, i) => ({ ...e, args: e.args && [...e.args, '--log', log], slot: i + 1 })) }));
     // A version list that is already "fresh": the app has no reason to call GitHub.
-    writeFileSync(join(dir, 'releases.json'), JSON.stringify(ENGINES.map(c => [c.repo, { at: Date.now(), list: o.releases?.[c.id] ?? [] }])));
+    writeFileSync(join(dir, 'releases.json'), JSON.stringify(ENGINES.map(c => [c.repo, { at: Date.now(), list: o.releases?.[c.id] ?? (c.same ? o.releases?.[c.same] : undefined) ?? [] }])));
+    // (the entries sharing a file share the repository too: they take the list given for the main one)
   }
   for (const [name, text] of Object.entries(o.files ?? {})) writeFileSync(join(dir, name), text);
   if (!existsSync(bin)) throw new Error(`${bin} missing: run npm run dist first`);

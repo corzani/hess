@@ -16,6 +16,8 @@ const DEV = process.argv.includes('--dev');
 
 const reg = new Registry(process.env.CHESS_DATA ?? join(ROOT, 'data'), join(ROOT, 'engines.json'));
 const mgr = new Manager(reg);
+// The app's own engines follow the app: updated before the game picker (the page shows it).
+void mgr.updateOurs();
 
 // The server launches executables: it answers only this machine and only its own page.
 const HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`]);

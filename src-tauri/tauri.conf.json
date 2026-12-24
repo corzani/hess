@@ -9,6 +9,13 @@
     "windows": [],
     "security": { "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost" }
   },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IENFMEE0REU4MEI2OUQ0MDUKUldRRjFHa0w2RTBLemxmNEFBZmJsbndydERvYXBpczZuVHpFTFNOb3owY0hhS2Q1ejUvcWV3NTkK",
+      "endpoints": ["https://github.com/corzani/hess/releases/latest/download/latest.json"],
+      "windows": { "installMode": "passive" }
+    }
+  },
   "bundle": {
     "active": true, "targets": ["deb", "rpm"], "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.png", "icons/icon.icns", "icons/icon.ico"],
     "category": "Game", "shortDescription": "Analysis board with several engines", "license": "GPL-3.0-or-later"
