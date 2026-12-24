@@ -173,7 +173,7 @@ test('Fischer Random is chosen at startup: its own game, «New» at random, numb
   assert.ok(first >= 0 && first <= 959 && first !== 518);
   // The fake engine, like Stockfish, exits if it gets 960 without UCI_Chess960: here it must think.
   await p.locator('.engine ol > li').first().waitFor();
-  assert.ok(logOf(log).includes('setoption name UCI_Chess960 value true'));
+  await until(async () => logOf(log).includes('setoption name UCI_Chess960 value true'), 'UCI_Chess960 in the log');
   // «New» gives another one at random (if the same comes out by chance, try again).
   await until(async () => { await p.getByRole('button', { name: 'New', exact: true }).click(); return await number() !== first; }, 'new position');
   await p.getByRole('button', { name: 'Choose number' }).click();

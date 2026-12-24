@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { engineArrows, layoutArrows, wallOf, wallRings, type Arrow } from '../src/lib/arrows.ts';
+import { arrowTags, engineArrows, layoutArrows, wallOf, wallRings, type Arrow } from '../src/lib/arrows.ts';
 import { posOf } from '../shared/games/chess.ts';
 import type { Line, Snapshot } from '../shared/types.ts';
 
@@ -75,7 +75,11 @@ test('duck chess: each arrow and its ring carry the line number, so they read as
   const rings = wallRings(layoutArrows(a));
   assert.deepEqual(rings.map(w => [w.sq, w.tags, w.rings.map(r => r.a.uci)]), [['c6', '3', ['g1f3,f3c6']], ['d6', '1 2', ['e2e4,e4d6', 'd2d4,d4d6']], ['h5', '1', ['c2c4,c4h5']]]);
   const d6 = rings[1]; assert.ok(d6 && d6.rings[0] && d6.rings[1] && d6.rings[1].r > d6.rings[0].r, 'one ring inside the other');
-  // The arrow's number sits where the arrow starts.
-  const e4 = layoutArrows(a).find(x => x.uci === 'e2e4,e4d6');
-  assert.deepEqual(e4?.tail.map(n => +n.toFixed(2)), [4.5, 6.4]);
+  // The arrow's number: bottom right of the arrival square, not along the arrow; two arrows to one square side by side.
+  const at = (b: Arrow[], flip = false) => arrowTags(b, flip).map(g => [g.a.uci, g.tag, +g.x.toFixed(2), +g.y.toFixed(2)]);
+  assert.deepEqual(at(a), [['e2e4,e4d6', 1, 4.84, 4.84], ['d2d4,d4d6', 2, 3.84, 4.84], ['g1f3,f3c6', 3, 5.84, 5.84], ['c2c4,c4h5', 1, 2.84, 4.84]]);
+  assert.deepEqual(at([{ ...A('e2e4,e4d6', 1), tag: 1 }, { ...A('f2f4,f4d6', 2), tag: 2 }]), [['e2e4,e4d6', 1, 4.84, 4.84], ['f2f4,f4d6', 2, 5.84, 4.84]], 'different arrivals: each on its own square');
+  assert.deepEqual(at([{ ...A('e2e4,e4d6', 1), tag: 1 }, { ...A('d3e4,e4c6', 2), tag: 2 }]), [['e2e4,e4d6', 1, 4.84, 4.84], ['d3e4,e4c6', 2, 4.54, 4.84]], 'same arrival: side by side');
+  assert.deepEqual(at([{ ...A('e2e4,e4d6', 1), tag: 1 }], true), [['e2e4,e4d6', 1, 3.84, 3.84]], 'flipped board: still bottom right as shown');
+  assert.deepEqual(at([{ ...A('e2e4', 1), tag: 1 }]), [], 'no wall, no number');
 });
