@@ -14,7 +14,7 @@
   import { squareNumber } from '../../shared/games/draughts';
   import { untrack } from 'svelte';
   import type { Xray } from '../../shared/types';
-  import { centerOf, layoutArrows, wallOf, wallRings, type Arrow } from '../lib/arrows';
+  import { arrowTags, centerOf, layoutArrows, wallRings, type Arrow } from '../lib/arrows';
   import { posOf } from '../../shared/games/chess';
   import type { Rules } from '../../shared/games';
   import { explain, round, vital, worths } from '../lib/worth';
@@ -198,9 +198,9 @@
       {#each w.rings as { a, r } (a.uci + a.color)}<circle class="wallmark halo" cx={cx} cy={cy} r={r} stroke-width={a.width + .06} /><circle class="wallmark" cx={cx} cy={cy} r={r} stroke={ink(a)} stroke-width={a.width} data-wall-of={a.uci} />{/each}
       {#if w.tags}<text class="tag ring" x={cx} y={cy} data-tags-of={w.sq}>{w.tags}</text>{/if}
     {/each}
-    {#each drawn as a (a.uci + a.color)}{#if a.tag !== undefined && wallOf(a.uci)}
-      <circle class="tagdot" cx={a.tail[0]} cy={a.tail[1]} r=".15" fill={ink(a)} /><text class="tag" x={a.tail[0]} y={a.tail[1]} data-tag-of={a.uci}>{a.tag}</text>
-    {/if}{/each}
+    {#each arrowTags(drawn, orientation === 'black', size.files, size.ranks) as g (g.a.uci + g.a.color)}
+      <circle class="tagdot" cx={g.x} cy={g.y} r=".14" fill={ink(g.a)} /><text class="tag" x={g.x} y={g.y} data-tag-of={g.a.uci}>{g.tag}</text>
+    {/each}
     {#if mark}{@const [cx, cy] = centerOf(mark, orientation === 'black', size.files, size.ranks)}<circle class="mark" cx={cx} cy={cy} r=".44" data-square={mark} />{/if}
   </svg>
   {#if wall}

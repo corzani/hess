@@ -17,8 +17,8 @@ export function engineArrows(lead: { slot: number; snap?: Snapshot | undefined }
 }
 
 type P = [number, number];
-/** head must be drawn after all arrows: so no tail crosses a tip; tail = where the arrow starts */
-export interface Drawn extends Arrow { points: P[]; head: P[]; tail: P }
+/** head must be drawn after all arrows: so no tail crosses a tip */
+export interface Drawn extends Arrow { points: P[]; head: P[] }
 interface Seg { a: Arrow; from: P; dir: P; len: number; shift: number; width: number; lane: boolean }
 
 /** Arrows are drawn thinner than the widths asked (a white halo around them makes up for it). */
@@ -33,6 +33,16 @@ export function wallRings(drawn: Drawn[]): { sq: string; rings: { a: Drawn; r: n
   return [...by].map(([sq, as]) => {
     const sorted = [...as].sort((x, y) => (x.tag ?? 99) - (y.tag ?? 99));
     return { sq, rings: sorted.map((a, i) => ({ a, r: Math.min(.44, .3 + i * .08) })), tags: [...new Set(sorted.flatMap(a => a.tag === undefined ? [] : [String(a.tag)]))].join(' ') };
+  });
+}
+/** Where each arrow's number goes: in the bottom-right corner of its arrival square (as the board is shown), never along the arrow,
+ *  where several of them would get tangled; arrows reaching the same square line their numbers up leftwards, best first. */
+export function arrowTags(drawn: Arrow[], flip = false, files = 8, ranks = 8): { a: Arrow; tag: number; x: number; y: number }[] {
+  const by = new Map<string, { a: Arrow; tag: number }[]>();
+  for (const a of drawn) if (a.tag !== undefined && wallOf(a.uci)) { const to = ends(a.uci)[1]; by.set(to, [...by.get(to) ?? [], { a, tag: a.tag }]); }
+  return [...by].flatMap(([sq, as]) => {
+    const [cx, cy] = centerOf(sq, flip, files, ranks);
+    return [...as].sort((x, y) => x.tag - y.tag || String(x.a.color).localeCompare(String(y.a.color))).map((t, i) => ({ ...t, x: cx + .34 - i * .3, y: cy + .34 }));
   });
 }
 /** A move → from and to squares; works for the tenth rank too (a10). */
@@ -86,6 +96,6 @@ export function layoutArrows(arrows: Arrow[], flip = false, files = 8, ranks = 8
     const w = g.width / 2, head = g.lane ? w + .06 : Math.max(w * 3, .11), tip = g.len - back + (g.lane || back ? 0 : .08), neck = tip - head * (g.lane ? 2 : 1.6);
     const at = (along: number, side: number): P => [g.from[0] + g.dir[0] * along - g.dir[1] * (side + g.shift), g.from[1] + g.dir[1] * along + g.dir[0] * (side + g.shift)];
     const point = [at(neck, -head), at(tip, 0), at(neck, head)];
-    return { ...g.a, width: g.width, len: g.len, head: point, tail: at(.1, 0), points: [at(.1, -w), at(neck, -w), ...point, at(neck, w), at(.1, w)] };
+    return { ...g.a, width: g.width, len: g.len, head: point, points: [at(.1, -w), at(neck, -w), ...point, at(neck, w), at(.1, w)] };
   }).sort((x, y) => y.len - x.len); // long ones underneath
 }
