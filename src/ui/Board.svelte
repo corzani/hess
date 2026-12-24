@@ -14,7 +14,7 @@
   import { squareNumber } from '../../shared/games/draughts';
   import { untrack } from 'svelte';
   import type { Xray } from '../../shared/types';
-  import { arrowTags, centerOf, layoutArrows, wallRings, type Arrow } from '../lib/arrows';
+  import { arrowTags, centerOf, layoutArrows, oneArrowPerMove, wallRings, type Arrow } from '../lib/arrows';
   import { posOf } from '../../shared/games/chess';
   import type { Rules } from '../../shared/games';
   import { explain, round, vital, worths } from '../lib/worth';
@@ -142,7 +142,7 @@
   $effect(() => { promo = null; wall = null; place(); });
   const path = (pts: [number, number][]) => pts.map(p => p.map(n => n.toFixed(3)).join()).join(' ');
   const ink = (a: Arrow) => a.color === 'threat' ? '#d12f2f' : `var(--e${a.color})`;
-  const drawn = $derived(layoutArrows(arrows, orientation === 'black', size.files, size.ranks));
+  const drawn = $derived(layoutArrows(oneArrowPerMove(arrows), orientation === 'black', size.files, size.ranks));
 
   const placed = <T extends { sq: string }>(w: T) => {
     const file = w.sq.charCodeAt(0) - 97, rank = Number(w.sq[1]) - 1;
@@ -194,12 +194,14 @@
     {#each drawn as a (a.uci + a.color)}<polygon class="halo" points={path(a.points)} /><polygon points={path(a.points)} data-move={a.uci} data-color={a.color} fill={ink(a)} stroke={ink(a)} />{/each}
     {#each drawn as a (a.uci + a.color)}<polygon class="halo" points={path(a.head)} /><polygon points={path(a.head)} fill={ink(a)} stroke={ink(a)} />{/each}
     <!-- Duck chess and the like: a ring of the arrow's colour where the move puts its wall, and the line's number on both, as they go in pairs. -->
-    {#each wallRings(drawn) as w (w.sq)}{@const [cx, cy] = centerOf(w.sq, orientation === 'black', size.files, size.ranks)}
-      {#each w.rings as { a, r } (a.uci + a.color)}<circle class="wallmark halo" cx={cx} cy={cy} r={r} stroke-width={a.width + .06} /><circle class="wallmark" cx={cx} cy={cy} r={r} stroke={ink(a)} stroke-width={a.width} data-wall-of={a.uci} />{/each}
-      {#if w.tags}<text class="tag ring" x={cx} y={cy} data-tags-of={w.sq}>{w.tags}</text>{/if}
+    {#each wallRings(arrows) as w (w.sq)}{@const [cx, cy] = centerOf(w.sq, orientation === 'black', size.files, size.ranks)}
+      {#each w.rings as { a, r } (a.uci + a.color)}<circle class="wallmark halo" cx={cx} cy={cy} r={r} stroke-width={a.width * .62 + .06} /><circle class="wallmark" cx={cx} cy={cy} r={r} stroke={ink(a)} stroke-width={a.width * .62} data-wall-of={a.uci} />{/each}
+      {#if w.tags}<g transform="translate({cx} {cy}) scale(.01)"><text class="tag ring" data-tags-of={w.sq}>{w.tags}</text></g>{/if}
     {/each}
-    {#each arrowTags(drawn, orientation === 'black', size.files, size.ranks) as g (g.a.uci + g.a.color)}
-      <circle class="tagdot" cx={g.x} cy={g.y} r=".14" fill={ink(g.a)} /><text class="tag" x={g.x} y={g.y} data-tag-of={g.a.uci}>{g.tag}</text>
+    {#each arrowTags(drawn, orientation === 'black', size.files, size.ranks) as g (g.sq)}{@const w = .1 + .12 * g.text.length}
+      <rect class="tagbox" x={g.x - w} y={g.y - .28} width={w} height=".28" rx=".04" fill={ink(g.a)} />
+      <!-- The text is drawn at a normal size and scaled down: WebKit draws fonts a fraction of a pixel high badly. -->
+      <g transform="translate({g.x - w / 2} {g.y - .14}) scale(.01)"><text class="tag" data-tag-of={g.sq}>{g.text}</text></g>
     {/each}
     {#if mark}{@const [cx, cy] = centerOf(mark, orientation === 'black', size.files, size.ranks)}<circle class="mark" cx={cx} cy={cy} r=".44" data-square={mark} />{/if}
   </svg>
@@ -288,9 +290,9 @@
   .walls rect:hover { fill: rgb(245 197 24 / .35); }
   .walls circle { fill: rgb(20 85 30 / .55); pointer-events: none; }
   .wallbar { position: absolute; z-index: 7; left: 50%; bottom: 4px; transform: translateX(-50%); display: flex; gap: 8px; align-items: center; padding: 4px 8px; font-size: 13px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 4px 14px rgb(0 0 0 / .25); white-space: nowrap; }
-  .arrows .tagdot { stroke: #fff; stroke-width: .03; }
-  .arrows .tag { fill: #fff; font: 700 .2px system-ui, sans-serif; text-anchor: middle; dominant-baseline: central; }
-  .arrows .tag.ring { fill: #222; font-size: .24px; stroke: #fff; stroke-width: .06; paint-order: stroke; }
+  .arrows .tagbox { stroke: #fff; stroke-width: .03; }
+  .arrows .tag { fill: #fff; font: 700 21px system-ui, sans-serif; text-anchor: middle; dominant-baseline: central; }
+  .arrows .tag.ring { fill: #222; font-size: 24px; stroke: #fff; stroke-width: 6px; paint-order: stroke; }
   .arrows .wallmark { fill: none; } .arrows .wallmark.halo { stroke: #fff; opacity: .92; }
   .arrows .mark { fill: none; stroke: var(--e3); stroke-width: .07; stroke-opacity: .9; }
   .arrows polygon { stroke-width: .02; stroke-linejoin: round; }

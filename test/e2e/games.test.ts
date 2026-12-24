@@ -466,7 +466,8 @@ test('duck chess with Fairy-Stockfish: its lines (a move, then where the duck go
   assert.match(best ?? '', /,/);
   assert.equal(await p.locator(`.arrows circle.wallmark[data-wall-of="${best}"]`).count(), 1, 'a ring where the duck goes');
   // Arrow and ring go in pairs: the same line number on both.
-  assert.equal(await p.locator(`.arrows text[data-tag-of="${best}"]`).evaluate(e => e.textContent), '1');
+  const to = /^[a-z]\d+([a-z]\d+)/.exec(best ?? '')?.[1];
+  assert.match(await p.locator(`.arrows text[data-tag-of="${to}"]`).evaluate(e => e.textContent) ?? '', /^1(,|$)/, 'the best line\'s number at its arrival square');
   assert.match(await p.locator('.arrows text[data-tags-of]').first().evaluate(e => e.textContent) ?? '', /\b1\b/);
   assert.equal(await p.locator('main [role=alert]').count(), 0);
 });
