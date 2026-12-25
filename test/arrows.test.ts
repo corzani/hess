@@ -94,3 +94,8 @@ test('duck chess: two lines moving the same piece the same way are one arrow wit
   assert.deepEqual(oneArrowPerMove([{ ...A('g8f6,f6a6', 1, .1), tag: 3 }, { ...A('g8f6,f6d7', 1, .2), tag: 1 }]).map(x => [x.uci, x.tag, x.also, x.width]), [['g8f6,f6d7', 1, [3], .2]]);
   assert.deepEqual(oneArrowPerMove([A('e2e4', 1), A('e2e4', 1)]).length, 2, 'without walls nothing is merged');
 });
+
+test('a drop of the promoted side ("+L@e1") is drawn like any drop: a short arrow into the square', () => {
+  const [plain] = layoutArrows([A('L@e1', 1)], false, 5, 5), [up] = layoutArrows([A('+L@e1', 1)], false, 5, 5);
+  assert.deepEqual(up?.points, plain?.points);
+});

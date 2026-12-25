@@ -226,3 +226,24 @@ test('missingVariant: only a variant the engine lists among its UCI_Variant choi
   // An engine without the option (Pikafish) is not judged here.
   assert.equal(missingVariant({ variant: 'xiangqi' }, ['id name Pikafish', 'uciok']), null);
 });
+
+test('Kyoto and micro shogi: a piece from the hand may go down promoted; the board asks, the engine writes "+L@e1"', () => {
+  for (const [id, fen, drop] of [['kyotoshogi', '1+n1sP/+pk3/5/5/+LSK+N1[L] w - - 1 3', 'L@e1'], ['micro', 'kb1rp/1s3/5/3S1/PR2K[Bb] w - - 0 4', 'B@c4']] as const) {
+    const r = rulesFor(id), sq = drop.slice(2), piece = drop.slice(0, 2);
+    assert.ok(r.dests(fen).get(piece)?.includes(sq), `${id}: ${piece} can go to ${sq}`);
+    assert.deepEqual(r.promotions(fen, piece, sq), ['+', ''], `${id}: promote or not`);
+    assert.equal(r.play(fen, `${drop}+`), null, '"+" after a drop is a check in the notation, not a promotion');
+    assert.equal(r.play(fen, `+${drop}`)?.uci, `+${drop}`, 'as the engine writes it');
+    assert.equal(r.play(fen, drop)?.uci, drop);
+    assert.deepEqual(r.squares(`+${drop}`), [sq, sq]);
+    // Saved and read back: the promoted drop is written as the engine writes it, so two pieces promoting alike stay apart.
+    const st = r.play(fen, `+${drop}`);
+    assert.match(st?.san ?? '', new RegExp(`^\\+${piece.replace('@', '@')}${sq}[+#]?$`));
+    assert.equal(r.fromSan(fen, st?.san ?? ''), `+${drop}`);
+  }
+  // Kyoto: the lance and the knight in hand both go down as a gold; each is still its own move.
+  const two = '1+n1sP/+pk3/5/5/+LSK+N1[LN] w - - 1 3', r = rulesFor('kyotoshogi');
+  for (const m of ['+L@c3', '+N@c3']) assert.equal(r.fromSan(two, r.play(two, m)?.san ?? ''), m);
+  // Plain shogi drops ask nothing.
+  assert.deepEqual(rulesFor('minishogi').promotions('rbsgk/4p/5/P4/KGSBR[P] w - - 0 2', 'P@', 'c3'), []);
+});

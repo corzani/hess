@@ -208,7 +208,7 @@ export const fairyDef = (id: FairyId): FairyDef => FAIRY.find(v => v.id === id)!
 const SQ = '[a-l](?:10|[1-9])';
 /** "e2e4", "b7b8q", "e1g1h" (with a piece coming in), "N@e4" (piece dropped from the hand), "b2b1+",
  *  "e2e4,e4e5" (then a wall placed: the duck moves to e5; an amazon's arrow; a square removed) */
-const MOVE = new RegExp(`^(?:(${SQ})|([A-Z])@)(${SQ})([a-z+-]?)(?:,(${SQ})(${SQ}))?$`);
+const MOVE = new RegExp(`^(?:(${SQ})|(\\+?[A-Z])@)(${SQ})([a-z+-]?)(?:,(${SQ})(${SQ}))?$`);
 const turnOf = (fen: string): Side => (field(fen, 1) === 'b' ? 'black' : 'white');
 const legal = (b: Board) => (b.legalMoves() || '').split(' ').filter(Boolean);
 const boardPart = (fen: string) => field(fen, 0).replace(/\[.*$/, '');
@@ -313,7 +313,9 @@ export function fairyRules(def: FairyDef): Rules {
         // Ataxx: a step onto a neighbouring square is a new stone dropped there ("g1f1" → "P@f1").
         const uci = all.includes(uci0) ? uci0 : def.clone ? cloneOf(all, uci0) : null;
         if (!uci) return null;
-        const san = b.sanMove(uci);
+        // ffish writes a promoted drop with the promoted piece ("G@c3"), the same for two different pieces in hand
+        // (Kyoto: lance and knight): written as the engine writes it ("+N@c3"), with the check mark, it reads back the same.
+        const san0 = b.sanMove(uci), san = uci.startsWith('+') ? uci + (/[+#]$/.exec(san0)?.[0] ?? '') : san0;
         b.push(uci);
         return { uci, san, fen: b.fen() };
       });
@@ -332,7 +334,8 @@ export function fairyRules(def: FairyDef): Rules {
         const [, sq, drop, to] = MOVE.exec(m) ?? [];
         // A piece «moving» onto its own square passes the turn: a button, not a move on the board.
         if (!to || sq === to) continue;
-        const from = sq ?? `${drop}@`, list = out.get(from) ?? [];
+        // A drop of the promoted side (+L@e1) starts from the same piece in hand.
+        const from = sq ?? `${(drop ?? '').replace('+', '')}@`, list = out.get(from) ?? [];
         if (!list.includes(to)) list.push(to);
         out.set(from, list);
       }
@@ -340,6 +343,11 @@ export function fairyRules(def: FairyDef): Rules {
     },
     /** The choices when arriving on `to`: promotion piece or piece coming in (Seirawan); '' = none. */
     promotions(fen, from, to) {
+      // Kyoto and micro shogi: a piece from the hand may also go down promoted ("+L@e1"): asked as a promotion, '+'.
+      if (from.endsWith('@')) {
+        const moves = withBoard(V, fen, legal), up = moves.includes(`+${from}${to}`);
+        return up ? (moves.includes(from + to) ? ['+', ''] : ['+']) : [];
+      }
       const all = withBoard(V, fen, legal).filter(m => m.startsWith(from + to) && MOVE.exec(m)?.[3] === to);
       // First the pieces, then '' (none), if allowed; the wall placed after the move does not count here.
       const extra = [...new Set(all.map(m => (MOVE.exec(m)?.[4] ?? '')))].sort((a, b) => Number(!a) - Number(!b));
@@ -371,6 +379,9 @@ export function fairyRules(def: FairyDef): Rules {
     show: san => san,
     fromSan(fen, san) {
       if (rules.play(fen, san)) return san;
+      // A drop as written above ("+N@c3+", "N@c3#"): the move without its check mark.
+      const bare = san.replace(/[+#]$/, '');
+      if (bare.includes('@') && rules.play(fen, bare)) return bare;
       return withBoard(V, fen, b => (b.pushSan(san) ? b.moveStack().split(' ').at(-1)! : null));
     },
     readGames: text => readRawGames(text, def.start, valid),

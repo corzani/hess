@@ -206,6 +206,16 @@ test('shogi: 9×9 board with pieces in hand, optional promotion, drop, pasted KI
   await p.getByText('This is not a Shogi position.').waitFor();
 });
 
+test('Kyoto shogi: a piece from the hand can go down promoted, the board asks', opt, async t => {
+  const { p } = await launch(t, { engines: [fake('sf')], game: 'shogi', variant: 'kyotoshogi' });
+  await loadText(p, '1+n1sP/+pk3/5/5/+LSK+N1[L] w - - 1 3');
+  const b = (await p.locator('cg-board').boundingBox())!, at = (sq: string) => [b.x + (sq.charCodeAt(0) - 97 + .5) * b.width / 5, b.y + (5 - Number(sq.slice(1)) + .5) * b.height / 5] as const;
+  await p.locator('.pocket.bottom piece.l-piece, .hand.bottom piece.l-piece').first().click(); await p.mouse.click(...at('e1'));
+  await p.getByRole('dialog', { name: 'Promote the piece?' }).getByRole('button', { name: 'Promote', exact: true }).click();
+  await p.waitForFunction(() => document.querySelectorAll('.moves .mv').length === 1);
+  assert.match((await moves(p))[0] ?? '', /\+L/, 'dropped promoted');
+});
+
 test('shogi with its engines: a USI engine and Fairy-Stockfish analyse, and a game against the computer', opt, async t => {
   const { p, log } = await launch(t, { engines: [sfake('yane', 'usi'), sfake('fairy', 'fairy'), fake('sf', 'Stockfish 19')], game: 'shogi' });
   assert.deepEqual((await p.locator('.chips > button').allInnerTexts()).map(x => x.trim()).filter(Boolean).sort(), ['Fairy-Stockfish 14', 'YaneuraOu 9']);

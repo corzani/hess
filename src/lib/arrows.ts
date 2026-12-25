@@ -61,8 +61,8 @@ export function oneArrowPerMove(arrows: Arrow[]): Arrow[] {
   }
   return out;
 }
-/** A move → from and to squares; works for the tenth rank too (a10). */
-export const ends = (uci: string): [string, string] => { const [, from, to] = /^([a-z]\d+)([a-z]\d+)/.exec(uci) ?? []; return from && to ? [from, to] : [uci.slice(0, 2), uci.slice(2, 4)]; };
+/** A move → from and to squares; works for the tenth rank too (a10); a drop starts from "P@" (or "+L@", promoted). */
+export const ends = (uci: string): [string, string] => { const [, from, to] = /^([a-z]\d+|\+?[A-Z]@)([a-z]\d+)/.exec(uci) ?? []; return from && to ? [from, to] : [uci.slice(0, 2), uci.slice(2, 4)]; };
 const cross = (a: P, b: P) => a[0] * b[1] - a[1] * b[0], dot = (a: P, b: P) => a[0] * b[0] + a[1] * b[1];
 /** Same straight line, overlapping by more than half a square: one would cover the other. */
 function clash(a: Seg, b: Seg) {

@@ -93,13 +93,15 @@
   function finish(from: string, to: string, p: string) {
     const ws = rules.walls?.(fen, from, to, p) ?? [];
     if (ws.length > 1) { wall = { from, to, promo: p, choices: ws }; return; }
-    onmove(from + to + p + (ws[0] ? `,${to}${ws[0]}` : ''));
+    // A drop chosen promoted (Kyoto shogi) is written as the engine writes it: "+L@e1" ("L@e1+" would read as a check).
+    if (from.endsWith('@')) onmove((p === '+' ? '+' : '') + from + to);
+    else onmove(from + to + p + (ws[0] ? `,${to}${ws[0]}` : ''));
   }
   function placeWall(sq: string) { const w = wall; wall = null; if (w) onmove(`${w.from}${w.to}${w.promo},${w.to}${sq}`); }
   function noWall() { wall = null; place(); }
   const wallWord = fy?.wall === 'duck' ? 'THE_DUCK' : game === 'amazons' ? 'THE_ARROW' : 'THE_BLOCK';
   /** Shogi drop: chessgroundx gives the piece ({ role: 'b-piece' }); the move is "B@" + square. */
-  const dropped = (piece: { role: string }, tk: Key) => onmove(`${piece.role.replace(/-piece$/, '').toUpperCase()}@${fromKey(tk)}`);
+  const dropped = (piece: { role: string }, tk: Key) => moved(`${piece.role.replace(/-piece$/, '').toUpperCase()}@` as Key, tk);
   function choose(r: string) { const p = promo; promo = null; if (p) finish(p.from, p.to, r); }
   function cancel() { promo = null; place(); }
 

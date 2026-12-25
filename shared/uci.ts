@@ -9,9 +9,9 @@ export interface Info {
 
 const INTS = new Set(['depth', 'seldepth', 'multipv', 'nodes', 'nps', 'hashfull', 'tbhits', 'time']);
 /** Move: chess (e2e4, e7e8q), bigger boards up to 16×16 (h10e10; Pikafish's a0a1 before translation), shogi drops (P@e5), promotions (b2h8+) and draughts captures with the captured pieces appended (c3e5d4). */
-/** A move as engines write it: from-to (squares up to p16), a drop (P@e5), captures through squares (draughts),
+/** A move as engines write it: from-to (squares up to p16), a drop (P@e5; +L@e1 drops it promoted, as in Kyoto shogi), captures through squares (draughts),
  *  promotion; then, in duck chess, the Amazons and the like, the wall placed after it ("e2e4,e4d6"). */
-const MOVE = /^(?:[a-p]\d{1,2}|[A-Z]@)[a-p]\d{1,2}(?:[a-p]\d{1,2})*[a-z+]?(?:,[a-p]\d{1,2}[a-p]\d{1,2})?$/;
+const MOVE = /^(?:[a-p]\d{1,2}|\+?[A-Z]@)[a-p]\d{1,2}(?:[a-p]\d{1,2})*[a-z+]?(?:,[a-p]\d{1,2}[a-p]\d{1,2})?$/;
 
 /** Parser for an "info" line. The order of fields changes from engine to engine: it is not assumed. */
 export function parseInfo(line: string): Info | null {

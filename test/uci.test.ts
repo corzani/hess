@@ -85,3 +85,8 @@ test('duck chess and the Amazons: a move with its wall ("e2e4,e4d6") is a move, 
   // Not a move: a comma with nothing, or two walls.
   assert.deepEqual(parseInfo('info depth 1 score cp 0 pv e2e4, e2e4,e4d6,d6d5')?.pv, []);
 });
+test('Kyoto shogi: a drop of the promoted side ("+R@b3") is a move, in lines and as bestmove', () => {
+  assert.deepEqual(parseInfo('info depth 8 score cp 40 pv +R@b3 c5c4 R@a2')?.pv, ['+R@b3', 'c5c4', 'R@a2']);
+  const tr = new Tracker(false); tr.finish('+R@b3'); assert.equal(tr.snapshot().bestmove, '+R@b3');
+  assert.deepEqual(parseInfo('info depth 1 score cp 0 pv ++R@b3')?.pv, []);
+});

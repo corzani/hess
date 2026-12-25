@@ -63,7 +63,7 @@ function fromChess(l: string, st: ChessState): string {
   return [...w.slice(0, i + 1), ...movesFrom960(st.at, w.slice(i + 1))].join(' ');
 }
 
-const MOVE = /^(?:[a-p]\d{1,2}|[A-Z]@)[a-p]\d{1,2}[a-z+]?$/;
+const MOVE = /^(?:[a-p]\d{1,2}|\+?[A-Z]@)[a-p]\d{1,2}[a-z+]?$/;
 const isMove = (m: string | undefined): m is string => m !== undefined && MOVE.test(m);
 const USI_MOVE = /^(?:[1-9][a-i]|[A-Z]\*)[1-9][a-i]\+?$/;
 const shift = (uci: string, by: number) => uci.replace(/\d+/g, n => String(Number(n) + by));
